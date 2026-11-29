@@ -38,6 +38,8 @@ class TestUnslothRagScope(unittest.TestCase):
             cliente_http.return_value.__enter__.return_value.post.return_value = self._resposta()
             fila_pipeline._chamar_ia("prompt", "modelo-teste")
             payload = cliente_http.return_value.__enter__.return_value.post.call_args.kwargs["json"]
+        self.assertTrue(payload["enable_tools"])
+        self.assertTrue(payload["enable_thinking"])
         self.assertEqual(payload["rag_scope"], {
             "kb_id": "kb-licitacao",
             "autoinject": True,

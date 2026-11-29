@@ -23,14 +23,14 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 
 | Variável | Finalidade |
 | --- | --- |
-| `API_UNSLOTH_URL` | URL do servidor de modelos compatível com OpenAI. |
-| `API_UNSLOTH_KEY` | Chave de acesso ao servidor de modelos. |
+| `LICITA_UNSLOTH_URL` | URL do servidor de modelos compatível com OpenAI. Quando ausente, utiliza `UNSLOTH_URL`; se ambas estiverem ausentes, o padrão é `http://127.0.0.1:8888/v1`. |
+| `LICITA_UNSLOTH_KEY` | Chave de acesso ao servidor de modelos. Quando ausente, utiliza `API_UNSLOTH`. |
 | `LICITA_UNSLOTH_RAG_KB_ID` | ID da base de conhecimento do Unsloth a ser consultada. Quando vazia ou ausente, nenhuma requisição envia `rag_scope` e o RAG permanece desativado. |
 | `LICITA_UNSLOTH_RAG_TOP_K` | Quantidade padrão de trechos recuperados pelo RAG (1 a 20; padrão: 5). Só tem efeito quando o ID da base está configurado. |
 | `AI_TIMEOUT_SECONDS` | Timeout geral das chamadas de IA. O valor recomendado para a configuração atual é 1200 segundos. |
 | `VITE_API_URL` | URL-base da API usada na compilação do front-end. |
 
-Para habilitar a base de conhecimento **Licitação**, obtenha o `kb_id` no endpoint de listagem de bases do Unsloth e configure `LICITA_UNSLOTH_RAG_KB_ID` no ambiente do serviço do backend. O backend então acrescenta explicitamente `rag_scope` às chamadas da fila e da API pontual, com `autoinject: true` e `default_top_k` configurável. A configuração é exclusivamente no servidor: o navegador não pode escolher outro `kb_id`. Sem essa variável, o payload permanece sem `rag_scope` e o Unsloth não consulta a base. Após alterar as variáveis, reinicie o serviço do backend e o worker da fila.
+Para habilitar a base de conhecimento **Licitação**, obtenha o `kb_id` no endpoint de listagem de bases do Unsloth e configure `LICITA_UNSLOTH_RAG_KB_ID` no ambiente do serviço do backend. O backend acrescenta explicitamente `rag_scope` às chamadas da fila e da API pontual, com `autoinject: true` e `default_top_k` configurável. Na etapa `CONSULTA_HABILITACAO`, a pesquisa na web permanece habilitada e o modo thinking também é ativado; quando o `kb_id` estiver configurado, a mesma chamada poderá consultar a base de conhecimento pelo RAG. A configuração é exclusivamente no servidor: o navegador não pode escolher outro `kb_id`. Sem essa variável, o payload permanece sem `rag_scope` e o Unsloth não consulta a base. Após alterar as variáveis, reinicie o serviço do backend e o worker da fila.
 
 ### SMTP e destinatário
 
@@ -74,9 +74,9 @@ Os arquivos da fila e os ZIPs precisam estar em volume persistente, com permiss�
 ## Fluxo de geração
 
 1. O front-end envia e-mail, instruções e dados estruturados do formulário.
-2. O backend exige que o endereço institucional seja confirmado por código enviado ao próprio e-mail.
+2. O backend valida o formato do endereço e aplica a lista de domínios permitidos quando `LICITA_EMAIL_ALLOWED_DOMAINS` estiver configurada. Não há confirmação por código.
 3. O backend monta as etapas e prompts. O cliente não pode substituir o prompt ou o schema.
-4. As chamadas de IA retornam dados estruturados em JSON Schema estrito.
+4. A consulta de habilitação retorna texto livre, incorporado ao contexto das etapas seguintes. A geração do DFD, ETP e TR retorna dados estruturados conforme os JSON Schemas definidos pelo servidor.
 5. DFD, ETP e TR são gerados em etapas separadas; ETP recebe DFD e TR recebe DFD e ETP.
 6. O usuário pode acompanhar o job após recarregar a página, baixar o ZIP com o token de status no cabeçalho e solicitar reenvio somente quando os documentos já foram gerados e o envio SMTP falhou. Os ZIPs permanecem no diretório da fila até a rotina de retenção removê-los.
 

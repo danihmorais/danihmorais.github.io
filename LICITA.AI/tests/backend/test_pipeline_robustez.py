@@ -84,7 +84,7 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
     def test_consulta_de_habilitacao_usa_ferramentas_sem_response_format_e_retorna_texto_contextual(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("consulta_habilitacao")
         self.assertTrue(opcoes["enable_tools"])
-        self.assertFalse(opcoes["enable_thinking"])
+        self.assertTrue(opcoes["enable_thinking"])
         self.assertNotIn("response_format", opcoes)
         self.assertTrue(opcoes["retornar_texto"])
         self.assertIn("somente como contexto", opcoes["system_prompt"])
