@@ -522,7 +522,7 @@ def _opcoes_chamada_ia_etapa(etapa_tipo: str, etapa_id: str = "", *, exigir_amos
                 "Este conteúdo será usado somente como contexto por uma etapa posterior de geração documental; "
                 "não produza JSON nem tente obedecer a um esquema de saída."
             ),
-            "enable_thinking": False,
+            "enable_thinking": True,
             "retornar_texto": True,
         }
     if tipo == "geracao_json":
