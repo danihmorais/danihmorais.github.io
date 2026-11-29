@@ -30,7 +30,7 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 | `AI_TIMEOUT_SECONDS` | Timeout geral das chamadas de IA. O valor recomendado para a configuração atual é 1200 segundos. |
 | `VITE_API_URL` | URL-base da API usada na compilação do front-end. |
 
-Para habilitar a base de conhecimento **Licitação**, obtenha o `kb_id` no endpoint de listagem de bases do Unsloth e configure `LICITA_UNSLOTH_RAG_KB_ID` no ambiente do serviço do backend. O backend então acrescenta explicitamente `rag_scope` às chamadas da fila e da API pontual, com `autoinject: true` e `default_top_k` configurável. A configuração é exclusivamente no servidor: o navegador não pode escolher outro `kb_id`. Sem essa variável, o payload permanece sem `rag_scope` e o Unsloth não consulta a base. Após alterar as variáveis, reinicie o serviço do backend e o worker da fila.
+Para habilitar a base de conhecimento **Licitação**, obtenha o `kb_id` no endpoint de listagem de bases do Unsloth e configure `LICITA_UNSLOTH_RAG_KB_ID` no ambiente do serviço do backend. O backend acrescenta explicitamente `rag_scope` às chamadas da fila e da API pontual, com `autoinject: true` e `default_top_k` configurável. Na etapa `CONSULTA_HABILITACAO`, a pesquisa na web permanece habilitada e o modo thinking também é ativado; quando o `kb_id` estiver configurado, a mesma chamada poderá consultar a base de conhecimento pelo RAG. A configuração é exclusivamente no servidor: o navegador não pode escolher outro `kb_id`. Sem essa variável, o payload permanece sem `rag_scope` e o Unsloth não consulta a base. Após alterar as variáveis, reinicie o serviço do backend e o worker da fila.
 
 ### SMTP e destinatário
 
