@@ -233,7 +233,6 @@ def _prompt_revisao_final() -> str:
         "CORREÇÃO: quando identificar erro objetivo, corrija diretamente o campo afetado no documento correspondente. Quando não houver problema, mantenha o texto original. Se não houver base segura para corrigir uma informação, não invente uma solução nem altere o dado.",
         "SAÍDA: devolva os três documentos completos, ainda que nenhum ajuste seja necessário, exclusivamente no objeto JSON do esquema estrito do servidor, com as chaves DFD, ETP e TR e todos os campos obrigatórios. Não gere relatório de conformidade, checklist, resumo, lista de pendências, justificativa das alterações, alertas ou qualquer texto fora dos documentos. Esta revisão é interna e seu único resultado aproveitado é o conteúdo final dos três documentos."
     ])
-}
 
 
 def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
