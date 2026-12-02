@@ -58,7 +58,7 @@ def _nomes_documentos_adicionais_tr(texto: str) -> list[str]:
         nome = linha.strip()
         if not nome or re.search(r"(?i)^não há documentos adicionais\.?$", nome):
             continue
-        nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)]\s*)", "", nome)
+        nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)\-–—:]\s*)", "", nome)
         nome = re.sub(
             r"^\s*\(?\s*documento\s*(?:n[ºo.]?\s*)?(?:\d{1,3}|xx)\s*\)?\s*(?:[-–—:.)]\s*)?",
             "",
