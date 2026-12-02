@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import datetime, timezone
 
 CAMPOS_DOCUMENTOS = {
@@ -21,7 +22,6 @@ CAMPOS_DOCUMENTOS = {
 
 PLACEHOLDER_RE = re.compile(r"(?i)\{\{[^{}]+\}\}|\bX{3,}\b|\[(?:inserir|preencher|definir|informar)[^\]]*\]")
 CITACAO_RE = re.compile(r"(?i)\b(?:art\.?|artigo|lei\s*(?:n[ºo.]?\s*)?|decreto(?:-lei)?\s*(?:n[ºo.]?\s*)?|s[uú]mula|portaria\s*(?:n[ºo.]?\s*)?|instru[cç][aã]o\s+normativa\s*(?:n[ºo.]?\s*)?|resolu[cç][aã]o\s*(?:n[ºo.]?\s*)?|ac[oó]rd[aã]o|processo)\s*\d")
-DOCUMENTO_NUMERO_RE = re.compile(r"(?i)\bdocumento\s*(?:n[ºo.]?\s*)?(\d{1,3})\b")
 NUMERO_RE = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b|\d+(?:[.,]\d+)?%?")
 
 
@@ -42,8 +42,49 @@ def _documentos_normalizados(documentos: dict) -> dict[str, dict]:
     }
 
 
-def _ids_documentos_adicionais(texto: str) -> set[int]:
-    return {int(match) for match in DOCUMENTO_NUMERO_RE.findall(texto) if int(match) >= 12}
+def _normalizar_nome_documento(texto: str) -> str:
+    sem_acentos = "".join(
+        caractere
+        for caractere in unicodedata.normalize("NFKD", str(texto or "").casefold())
+        if not unicodedata.combining(caractere)
+    )
+    return re.sub(r"[^a-z0-9]+", " ", sem_acentos).strip()
+
+
+def _nomes_documentos_adicionais_tr(texto: str) -> list[str]:
+    nomes = []
+    vistos = set()
+    for linha in str(texto or "").splitlines():
+        nome = linha.strip()
+        if not nome or re.search(r"(?i)^não há documentos adicionais\\.?$", nome):
+            continue
+        nome = re.sub(r"^\\s*(?:[-*•▪]\\s*|\\d{1,3}\\s*[.)]\\s*)", "", nome)
+        nome = re.sub(
+            r"^\\s*\\(?\\s*documento\\s*(?:n[ºo.]?\\s*)?(?:\\d{1,3}|xx)\\s*\\)?\\s*(?:[-–—:.)]\\s*)?",
+            "",
+            nome,
+            flags=re.IGNORECASE,
+        )
+        nome = nome.strip(" \\t-*•▪;–—")
+        chave = _normalizar_nome_documento(nome)
+        if chave and chave not in vistos:
+            vistos.add(chave)
+            nomes.append(nome)
+    return nomes
+
+
+def _etp_declara_sem_documentos_adicionais(texto: str) -> bool:
+    normalizado = _normalizar_nome_documento(texto)
+    padroes = (
+        r"\\bnao ha documentos adicionais\\b",
+        r"\\bnenhum documento adicional\\b",
+        r"\\bnao foram identificados documentos adicionais\\b",
+        r"\\bnao se identificam documentos adicionais\\b",
+        r"\\bnao se justifica(?:m)? exigir documentos adicionais\\b",
+        r"\\b(?:requisitos|documentos) gerais sao suficientes\\b",
+        r"\\bdispensad[ao]s? a exigencia de documentos adicionais\\b",
+    )
+    return any(re.search(padrao, normalizado) for padrao in padroes)
 
 
 def _artigos_lei_14133_fora_do_catalogo(documentos: dict) -> list[dict]:
@@ -155,19 +196,34 @@ def avaliar_conformidade(documentos: dict, dados_usuario: dict | None = None) ->
 
     requisitos_etp = _texto(docs["ETP"].get("REQUISITOS_ETP"))
     requisitos_tr = _texto(docs["TR"].get("REQUISITOS_TR"))
-    adicionais_etp = _ids_documentos_adicionais(requisitos_etp)
-    adicionais_tr = _ids_documentos_adicionais(requisitos_tr)
-    coerentes = adicionais_etp == adicionais_tr or (
-        not adicionais_etp and "não há documentos adicionais" in requisitos_tr.casefold()
+    adicionais_tr = _nomes_documentos_adicionais_tr(requisitos_tr)
+    etp_normalizado = _normalizar_nome_documento(requisitos_etp)
+    nomes_ausentes_etp = [
+        nome for nome in adicionais_tr
+        if _normalizar_nome_documento(nome) not in etp_normalizado
+    ]
+    coerentes = (
+        not adicionais_tr and _etp_declara_sem_documentos_adicionais(requisitos_etp)
+    ) or (
+        bool(adicionais_tr) and not nomes_ausentes_etp
     )
     verificacoes.append({
         "id": "requisitos_habilitacao",
         "titulo": "Coerência dos documentos adicionais de habilitação",
         "status": "ok" if coerentes else "alerta",
-        "detalhe": "A numeração dos documentos adicionais no ETP e no TR coincide." if coerentes else f"ETP: {sorted(adicionais_etp)}; TR: {sorted(adicionais_tr)}. Confira se o TR reproduz os requisitos do ETP sem criar ou retirar exigências.",
+        "detalhe": (
+            "Os nomes dos documentos adicionais indicados no TR também constam do ETP."
+            if coerentes
+            else f"ETP: {requisitos_etp or '[sem indicação]'}; TR: {adicionais_tr or '[sem documentos adicionais]'}. Confira se o TR reproduz os requisitos do ETP sem criar ou retirar exigências."
+        ),
     })
     if not coerentes:
-        alertas.append({"tipo": "requisitos_habilitacao_divergentes", "etp": sorted(adicionais_etp), "tr": sorted(adicionais_tr)})
+        alertas.append({
+            "tipo": "requisitos_habilitacao_divergentes",
+            "etp": requisitos_etp,
+            "tr": adicionais_tr,
+            "ausentes_no_etp": nomes_ausentes_etp,
+        })
 
     amostra_informada = _texto(dados.get("{{AMOST}}")).casefold()
     texto_amostra = _texto(docs["TR"].get("AMOSTRA_TR"))
