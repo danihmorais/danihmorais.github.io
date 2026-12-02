@@ -177,6 +177,22 @@ def _replace_in_linear_content(linear_content, old_text, new_text):
         posicao = inicio + len(new_text)
 
 
+def _ajustar_tabela_a_janela(table) -> None:
+    table.autofit = True
+    propriedades = table._tbl.tblPr
+    largura = propriedades.find(qn("w:tblW"))
+    if largura is None:
+        largura = OxmlElement("w:tblW")
+        propriedades.append(largura)
+    largura.set(qn("w:w"), "5000")
+    largura.set(qn("w:type"), "pct")
+    layout = propriedades.find(qn("w:tblLayout"))
+    if layout is None:
+        layout = OxmlElement("w:tblLayout")
+        propriedades.append(layout)
+    layout.set(qn("w:type"), "autofit")
+
+
 def _inserir_tabela(paragraph, json_str, *, centralizar=False, justificar_conteudo=False):
     try:
         dados = json.loads(json_str)
@@ -200,6 +216,7 @@ def _inserir_tabela(paragraph, json_str, *, centralizar=False, justificar_conteu
         else:
             table = parent.add_table(rows=1, cols=len(colunas), width=Inches(6.0))
         table.style = "Table Grid"
+        _ajustar_tabela_a_janela(table)
         if centralizar:
             table.alignment = WD_TABLE_ALIGNMENT.CENTER
 
