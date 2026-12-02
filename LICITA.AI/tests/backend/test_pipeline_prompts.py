@@ -109,6 +109,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
             "GERACAO_DFD",
             "GERACAO_ETP",
             "GERACAO_TR",
+            "REVISAO_FINAL",
         ]
         for modalidade in ("DISPENSA_EMAIL", "DISPENSA_BLL"):
             with self.subTest(modalidade=modalidade):
