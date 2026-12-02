@@ -334,7 +334,7 @@ test("construirPrompt do TR não pede AMOSTRA_TR à IA quando a amostra não é 
   assert.doesNotMatch(promptTr, /começando pelo Documento 11, no formato/);
 
   const promptEtp = construirPrompt(base, false, "ETP", "", true);
-  assert.match(promptEtp, /Ao mencionar documentos adicionais, informe somente seus nomes/);
+  assert.match(promptEtp, /Apresente cada documento adicional em linha própria no formato/);
 });
 
 test("construirPrompt prioriza as instruções específicas do usuário", () => {
