@@ -265,8 +265,8 @@ def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
             itens = json.loads(re.sub(r"^__TABLE__", "", itens_brutos))
         except json.JSONDecodeError as exc:
             raise ValueError("A lista de itens contém dados inválidos.") from exc
-        if not isinstance(itens, list) or len(itens) > 200:
-            raise ValueError("A lista de itens deve conter no máximo 200 registros.")
+        if not isinstance(itens, list) or len(itens) > 300:
+            raise ValueError("A lista de itens deve conter no máximo 300 registros.")
     etapas = []
     if itens:
         etapas.append({
