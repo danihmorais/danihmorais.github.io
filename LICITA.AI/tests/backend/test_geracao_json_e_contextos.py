@@ -53,6 +53,20 @@ class TestSubstituirContextos(unittest.TestCase):
         self.assertIn("__LICITA_PIPE_ETAPAS__", resultado)
         self.assertNotIn("valor-que-nao-deve-vazar", resultado)
 
+    def test_marcadores_dos_tres_documentos_sao_substituidos(self):
+        resultado = _substituir_contextos(
+            "DFD=__LICITA_PIPE_DFD__ ETP=__LICITA_PIPE_ETP__ TR=__LICITA_PIPE_TR__",
+            {},
+            {
+                "DFD": {"OBJETO": "Objeto do DFD"},
+                "ETP": {"SOLUCAO": "Solução do ETP"},
+                "TR": {"EXECUCAO": "Execução do TR"},
+            },
+        )
+        self.assertIn("Objeto do DFD", resultado)
+        self.assertIn("Solução do ETP", resultado)
+        self.assertIn("Execução do TR", resultado)
+
     def test_marcadores_do_modelo_continuam_sendo_substituidos(self):
         resultado = _substituir_contextos(
             "A=__LICITA_PIPE_DFD__ B=__LICITA_PIPE_DESCONHECIDO__",
