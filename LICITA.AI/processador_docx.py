@@ -14,6 +14,7 @@ from docx.table import _Cell
 from docx.text.paragraph import Paragraph
 
 PLACEHOLDER_RE = re.compile(r"\{\{\s*[^{}]+?\s*\}\}")
+FORMATO_NEGRITO_RE = re.compile(r"\[\[LICITA_BOLD\]\](.*?)\[\[/LICITA_BOLD\]\]", re.DOTALL)
 _TITULO_NUMERADO_RE = re.compile(r"^\s*\d+(?:\.\d+)*\s*(?:[.)\-–—:]|\s)\s*\S")
 # Caracteres que o XML do Word não aceita (python-docx levanta ValueError). Costumam chegar
 # em textos colados de PDF (\x0c, \x0b) ou em saídas de IA.
@@ -221,7 +222,7 @@ def _inserir_tabela(paragraph, json_str, *, centralizar=False, justificar_conteu
         raise RuntimeError("Não foi possível inserir uma tabela no documento DOCX.") from exc
 
 
-def _adicionar_run_preservando_formatacao(paragraph, text, original_run_data):
+def _adicionar_run_preservando_formatacao(paragraph, text, original_run_data, *, negrito=False):
     text = _limpar_texto_xml(text) if text else text
     if not text:
         return None
@@ -230,7 +231,24 @@ def _adicionar_run_preservando_formatacao(paragraph, text, original_run_data):
     if r_pr is not None:
         new_run._r.insert(0, deepcopy(r_pr))
     new_run.text = text
+    if negrito:
+        new_run.bold = True
     return new_run
+
+
+def _adicionar_texto_formatado(paragraph, text, original_run_data):
+    inicio = 0
+    for match in FORMATO_NEGRITO_RE.finditer(text):
+        if match.start() > inicio:
+            _adicionar_run_preservando_formatacao(
+                paragraph, text[inicio:match.start()], original_run_data
+            )
+        _adicionar_run_preservando_formatacao(
+            paragraph, match.group(1), original_run_data, negrito=True
+        )
+        inicio = match.end()
+    if inicio < len(text):
+        _adicionar_run_preservando_formatacao(paragraph, text[inicio:], original_run_data)
 
 
 def _apply_segments_to_paragraph(paragraph, segments, extracted_runs_data):
@@ -264,7 +282,7 @@ def _apply_segments_to_paragraph(paragraph, segments, extracted_runs_data):
             json_str = part.replace("__TABLE__", "", 1)
             _inserir_tabela(paragraph, json_str)
         else:
-            _adicionar_run_preservando_formatacao(paragraph, part, original_run_data)
+            _adicionar_texto_formatado(paragraph, part, original_run_data)
 
 
 def replace_text_in_paragraph(paragraph, replacements):
