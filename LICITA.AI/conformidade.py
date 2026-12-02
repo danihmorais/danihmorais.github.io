@@ -56,16 +56,16 @@ def _nomes_documentos_adicionais_tr(texto: str) -> list[str]:
     vistos = set()
     for linha in str(texto or "").splitlines():
         nome = linha.strip()
-        if not nome or re.search(r"(?i)^não há documentos adicionais\\.?$", nome):
+        if not nome or re.search(r"(?i)^não há documentos adicionais\.?$", nome):
             continue
-        nome = re.sub(r"^\\s*(?:[-*•▪]\\s*|\\d{1,3}\\s*[.)]\\s*)", "", nome)
+        nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)]\s*)", "", nome)
         nome = re.sub(
-            r"^\\s*\\(?\\s*documento\\s*(?:n[ºo.]?\\s*)?(?:\\d{1,3}|xx)\\s*\\)?\\s*(?:[-–—:.)]\\s*)?",
+            r"^\s*\(?\s*documento\s*(?:n[ºo.]?\s*)?(?:\d{1,3}|xx)\s*\)?\s*(?:[-–—:.)]\s*)?",
             "",
             nome,
             flags=re.IGNORECASE,
         )
-        nome = nome.strip(" \\t-*•▪;–—")
+        nome = nome.strip(" \t-*•▪;–—")
         chave = _normalizar_nome_documento(nome)
         if chave and chave not in vistos:
             vistos.add(chave)
@@ -76,13 +76,13 @@ def _nomes_documentos_adicionais_tr(texto: str) -> list[str]:
 def _etp_declara_sem_documentos_adicionais(texto: str) -> bool:
     normalizado = _normalizar_nome_documento(texto)
     padroes = (
-        r"\\bnao ha documentos adicionais\\b",
-        r"\\bnenhum documento adicional\\b",
-        r"\\bnao foram identificados documentos adicionais\\b",
-        r"\\bnao se identificam documentos adicionais\\b",
-        r"\\bnao se justifica(?:m)? exigir documentos adicionais\\b",
-        r"\\b(?:requisitos|documentos) gerais sao suficientes\\b",
-        r"\\bdispensad[ao]s? a exigencia de documentos adicionais\\b",
+        r"\bnao ha documentos adicionais\b",
+        r"\bnenhum documento adicional\b",
+        r"\bnao foram identificados documentos adicionais\b",
+        r"\bnao se identificam documentos adicionais\b",
+        r"\bnao se justifica(?:m)? exigir documentos adicionais\b",
+        r"\b(?:requisitos|documentos) gerais sao suficientes\b",
+        r"\bdispensad[ao]s? a exigencia de documentos adicionais\b",
     )
     return any(re.search(padrao, normalizado) for padrao in padroes)
 
