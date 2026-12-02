@@ -78,6 +78,14 @@ class ConformidadeTests(unittest.TestCase):
         verificacao = next(v for v in relatorio["verificacoes"] if v["id"] == "requisitos_habilitacao")
         self.assertEqual(verificacao["status"], "alerta")
 
+    def test_sem_documentos_adicionais_no_etp_e_tr_mantem_conformidade(self):
+        documentos = documentos_base()
+        documentos["ETP"]["REQUISITOS_ETP"] = "Não há documentos adicionais."
+        documentos["TR"]["REQUISITOS_TR"] = "Não há documentos adicionais"
+        relatorio = avaliar_conformidade(documentos)
+        verificacao = next(v for v in relatorio["verificacoes"] if v["id"] == "requisitos_habilitacao")
+        self.assertEqual(verificacao["status"], "ok")
+
     def test_identifica_campo_vazio_e_marcador_de_preenchimento(self):
         documentos = documentos_base()
         documentos["ETP"]["MERCADO"] = ""
