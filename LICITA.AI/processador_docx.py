@@ -222,7 +222,7 @@ def _inserir_tabela(paragraph, json_str, *, centralizar=False, justificar_conteu
         raise RuntimeError("Não foi possível inserir uma tabela no documento DOCX.") from exc
 
 
-def _adicionar_run_preservando_formatacao(paragraph, text, original_run_data, *, negrito=False):
+def _adicionar_run_preservando_formatacao(paragraph, text, original_run_data, *, negrito=None):
     text = _limpar_texto_xml(text) if text else text
     if not text:
         return None
@@ -231,24 +231,34 @@ def _adicionar_run_preservando_formatacao(paragraph, text, original_run_data, *,
     if r_pr is not None:
         new_run._r.insert(0, deepcopy(r_pr))
     new_run.text = text
-    if negrito:
-        new_run.bold = True
+    if negrito is not None:
+        new_run.bold = negrito
     return new_run
 
 
 def _adicionar_texto_formatado(paragraph, text, original_run_data):
+    marcadores = list(FORMATO_NEGRITO_RE.finditer(text))
+    if not marcadores:
+        _adicionar_run_preservando_formatacao(paragraph, text, original_run_data)
+        return
+
     inicio = 0
-    for match in FORMATO_NEGRITO_RE.finditer(text):
+    for match in marcadores:
         if match.start() > inicio:
             _adicionar_run_preservando_formatacao(
-                paragraph, text[inicio:match.start()], original_run_data
+                paragraph,
+                text[inicio:match.start()],
+                original_run_data,
+                negrito=False,
             )
         _adicionar_run_preservando_formatacao(
             paragraph, match.group(1), original_run_data, negrito=True
         )
         inicio = match.end()
     if inicio < len(text):
-        _adicionar_run_preservando_formatacao(paragraph, text[inicio:], original_run_data)
+        _adicionar_run_preservando_formatacao(
+            paragraph, text[inicio:], original_run_data, negrito=False
+        )
 
 
 def _apply_segments_to_paragraph(paragraph, segments, extracted_runs_data):
