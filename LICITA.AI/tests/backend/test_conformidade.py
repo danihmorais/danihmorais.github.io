@@ -58,6 +58,48 @@ class ConformidadeTests(unittest.TestCase):
         self.assertEqual(relatorio["summary"]["pendencias"], 0)
         self.assertEqual(next(v for v in relatorio["verificacoes"] if v["id"] == "requisitos_habilitacao")["status"], "ok")
 
+    def test_compara_nomes_dos_documentos_adicionais_sem_numeracao(self):
+        documentos = documentos_base()
+        documentos["ETP"]["REQUISITOS_ETP"] = (
+            "Atestado de capacidade técnica — Justificativa: comprova aptidão para o objeto.\n"
+            "Certidão de regularidade ambiental — Justificativa: comprova autorização pertinente."
+        )
+        documentos["TR"]["REQUISITOS_TR"] = (
+            "Atestado de capacidade técnica\nCertidão de regularidade ambiental"
+        )
+        relatorio = avaliar_conformidade(documentos)
+        verificacao = next(v for v in relatorio["verificacoes"] if v["id"] == "requisitos_habilitacao")
+        self.assertEqual(verificacao["status"], "ok")
+
+    def test_sinaliza_documento_adicional_nao_previsto_no_etp_sem_usar_numeros(self):
+        documentos = documentos_base()
+        documentos["ETP"]["REQUISITOS_ETP"] = (
+            "Atestado de capacidade técnica — Justificativa: comprova aptidão para o objeto."
+        )
+        documentos["TR"]["REQUISITOS_TR"] = "Certidão de regularidade ambiental"
+        relatorio = avaliar_conformidade(documentos)
+        verificacao = next(v for v in relatorio["verificacoes"] if v["id"] == "requisitos_habilitacao")
+        self.assertEqual(verificacao["status"], "alerta")
+
+    def test_sinaliza_documento_do_etp_omitido_no_tr(self):
+        documentos = documentos_base()
+        documentos["ETP"]["REQUISITOS_ETP"] = (
+            "Atestado de capacidade técnica — Justificativa: comprova aptidão.\n"
+            "Certidão de regularidade ambiental — Justificativa: comprova autorização."
+        )
+        documentos["TR"]["REQUISITOS_TR"] = "Atestado de capacidade técnica"
+        relatorio = avaliar_conformidade(documentos)
+        verificacao = next(v for v in relatorio["verificacoes"] if v["id"] == "requisitos_habilitacao")
+        self.assertEqual(verificacao["status"], "alerta")
+
+    def test_sem_documentos_adicionais_no_etp_e_tr_mantem_conformidade(self):
+        documentos = documentos_base()
+        documentos["ETP"]["REQUISITOS_ETP"] = "Não há documentos adicionais."
+        documentos["TR"]["REQUISITOS_TR"] = "Não há documentos adicionais"
+        relatorio = avaliar_conformidade(documentos)
+        verificacao = next(v for v in relatorio["verificacoes"] if v["id"] == "requisitos_habilitacao")
+        self.assertEqual(verificacao["status"], "ok")
+
     def test_identifica_campo_vazio_e_marcador_de_preenchimento(self):
         documentos = documentos_base()
         documentos["ETP"]["MERCADO"] = ""

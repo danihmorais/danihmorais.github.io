@@ -207,6 +207,58 @@ def _normalizar_texto_gerado(texto: str) -> str:
     return _remover_barras_finais_paragrafos(_normalizar_quebras_escapadas(texto))
 
 
+DOCUMENTO_ADICIONAL_INICIAL = 11
+MARCADOR_NEGRITO_ABRE = "[[LICITA_BOLD]]"
+MARCADOR_NEGRITO_FECHA = "[[/LICITA_BOLD]]"
+
+
+def _extrair_nomes_documentos_adicionais(valor) -> list[str]:
+    texto = _normalizar_texto_gerado(valor) if isinstance(valor, str) else ""
+    texto = texto.strip()
+    if not texto or re.fullmatch(
+        r"(?is)(?:n[aã]o\s+h[aá]|nenhum|nenhuma|n[aã]o\s+foram\s+identificados)\s+documentos?\s+adicionais?\s*[.!]?",
+        texto,
+    ):
+        return []
+
+    nomes = []
+    vistos = set()
+    for linha in re.split(r"\r?\n+", texto):
+        nome = linha.strip()
+        if not nome or re.fullmatch(r"(?i)documentos?\s+adicionais?\s*:?", nome):
+            continue
+
+        nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)\-–—:]\s*)", "", nome)
+        nome = re.sub(
+            r"^\s*\(?\s*documento\s*(?:n[ºo.]?\s*)?(?:\d{1,3}|xx)\s*\)?\s*(?:[-–—:.)]\s*)?",
+            "",
+            nome,
+            flags=re.IGNORECASE,
+        )
+        nome = nome.strip(" \t-*•▪;–—")
+        nome = re.sub(r"^\*{1,2}|\*{1,2}$", "", nome).strip()
+        chave = re.sub(r"\s+", " ", nome).casefold()
+        if nome and chave not in vistos:
+            vistos.add(chave)
+            nomes.append(nome)
+
+    return nomes
+
+
+def _formatar_documentos_adicionais(valor) -> tuple[str, int]:
+    nomes = _extrair_nomes_documentos_adicionais(valor)
+    if not nomes:
+        return "Não há documentos adicionais", DOCUMENTO_ADICIONAL_INICIAL
+
+    linhas = []
+    for indice, nome in enumerate(nomes):
+        numero = DOCUMENTO_ADICIONAL_INICIAL + indice
+        trecho_negrito = f"{MARCADOR_NEGRITO_ABRE}Documento {numero}{MARCADOR_NEGRITO_FECHA}"
+        linhas.append(f"({trecho_negrito}) {nome}")
+
+    return "\n".join(linhas), DOCUMENTO_ADICIONAL_INICIAL + len(nomes)
+
+
 def _canonical_placeholder(chave: str) -> str:
     nome = chave.strip().strip("{}").strip()
     return f"{{{{{nome}}}}}"
@@ -299,6 +351,14 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 _normalizar_texto_gerado(valor)
                 if isinstance(valor, str) and not valor.startswith("__TABLE__")
                 else valor
+            )
+
+        requisitos_tr = modificacoes.get("{{REQUISITOS_TR}}")
+        if isinstance(requisitos_tr, str):
+            requisitos_tr_formatados, proximo_documento = _formatar_documentos_adicionais(requisitos_tr)
+            modificacoes["{{REQUISITOS_TR}}"] = requisitos_tr_formatados
+            modificacoes["{{XX}}"] = (
+                f"{MARCADOR_NEGRITO_ABRE}{proximo_documento}{MARCADOR_NEGRITO_FECHA}"
             )
 
         for chave1, chave2 in config.ALIASES:
