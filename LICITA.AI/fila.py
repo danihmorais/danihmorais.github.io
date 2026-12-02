@@ -228,7 +228,7 @@ def _extrair_nomes_documentos_adicionais(valor) -> list[str]:
         if not nome or re.fullmatch(r"(?i)documentos?\s+adicionais?\s*:?", nome):
             continue
 
-        nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)]\s*)", "", nome)
+        nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)\-–—:]\s*)", "", nome)
         nome = re.sub(
             r"^\s*\(?\s*documento\s*(?:n[ºo.]?\s*)?(?:\d{1,3}|xx)\s*\)?\s*(?:[-–—:.)]\s*)?",
             "",
