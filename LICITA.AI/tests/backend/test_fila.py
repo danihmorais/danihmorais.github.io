@@ -67,6 +67,37 @@ class FilaTests(unittest.TestCase):
                 shutil.rmtree(caminho_zip.parent, ignore_errors=True)
         return capturadas
 
+    def test_gerar_zip_numera_documentos_adicionais_e_define_o_proximo_numero(self):
+        modificacoes = self._modificacoes_de_gerar_zip(
+            {},
+            {
+                "REQUISITOS_TR": (
+                    "Atestado de capacidade técnica\n"
+                    "(Documento 98) Certidão de regularidade fiscal estadual"
+                )
+            },
+        )
+        self.assertEqual(
+            modificacoes["{{REQUISITOS_TR}}"],
+            "([[LICITA_BOLD]]Documento 11[[/LICITA_BOLD]]) Atestado de capacidade técnica\n"
+            "([[LICITA_BOLD]]Documento 12[[/LICITA_BOLD]]) Certidão de regularidade fiscal estadual",
+        )
+        self.assertEqual(
+            modificacoes["{{XX}}"],
+            "[[LICITA_BOLD]]13[[/LICITA_BOLD]]",
+        )
+
+    def test_gerar_zip_sem_documentos_adicionais_define_documento_11_como_proximo(self):
+        modificacoes = self._modificacoes_de_gerar_zip(
+            {},
+            {"REQUISITOS_TR": "Não há documentos adicionais"},
+        )
+        self.assertEqual(modificacoes["{{REQUISITOS_TR}}"], "Não há documentos adicionais")
+        self.assertEqual(
+            modificacoes["{{XX}}"],
+            "[[LICITA_BOLD]]11[[/LICITA_BOLD]]",
+        )
+
     def test_gerar_zip_aplica_regras_de_tabela_e_valor_arredondado_no_etp(self):
         import json
         import shutil
