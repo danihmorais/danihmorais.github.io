@@ -65,7 +65,7 @@ function rotuloEtapa(status?: string | null): string {
     ETP: "Geração do ETP",
     TR: "Geração do TR",
     FASE_PREPARATORIA: "Geração dos documentos",
-    CONTRATACAO_DIRETA: "Geração da contratação direta",
+    CONTRATACAO_DIRETA: "Geração dos documentos",
     GERACAO_DOCUMENTOS: "Montagem dos documentos",
     ENVIO_EMAIL: "Envio por e-mail",
   };
@@ -548,7 +548,7 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
               </div>
               <div className="admin-test-tools-actions">
                 <button type="button" className="button button-secondary" onClick={() => onLoadTestData("normal")}>Testar contratação normal</button>
-                <button type="button" className="button button-secondary" onClick={() => onLoadTestData("direta")}>Testar contratação direta</button>
+                <button type="button" className="button button-secondary" onClick={() => onLoadTestData("dispensa")}>Testar dispensa eletrônica (BLL)</button>
               </div>
             </section>
             <div className="admin-toolbar">
