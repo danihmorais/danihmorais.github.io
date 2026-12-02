@@ -53,19 +53,19 @@ def _normalizar_nome_documento(texto: str) -> str:
 
 def _nome_documento_adicional(linha: str) -> str:
     nome = re.split(
-        r"\\s+[—–-]\\s*justificativa\\s*:",
+        r"\s+[—–-]\s*justificativa\s*:",
         str(linha or "").strip(),
         maxsplit=1,
         flags=re.IGNORECASE,
     )[0]
-    nome = re.sub(r"^\\s*(?:[-*•▪]\\s*|\\d{1,3}\\s*[.)\\-–—:]\\s*)", "", nome)
+    nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)\-–—:]\s*)", "", nome)
     nome = re.sub(
-        r"^\\s*\\(?\\s*documento\\s*(?:n[ºo.]?\\s*)?(?:\\d{1,3}|xx)\\s*\\)?\\s*(?:[-–—:.)]\\s*)?",
+        r"^\s*\(?\s*documento\s*(?:n[ºo.]?\s*)?(?:\d{1,3}|xx)\s*\)?\s*(?:[-–—:.)]\s*)?",
         "",
         nome,
         flags=re.IGNORECASE,
     )
-    return nome.strip(" \\t-*•▪;–—:.")
+    return nome.strip(" \t-*•▪;–—:.")
 
 
 def _nomes_documentos_adicionais_etp(texto: str) -> list[str]:
@@ -73,9 +73,9 @@ def _nomes_documentos_adicionais_etp(texto: str) -> list[str]:
     vistos = set()
     for linha in str(texto or "").splitlines():
         linha = linha.strip()
-        estruturada = re.search(r"(?i)\\s+[—–-]\\s*justificativa\\s*:", linha)
+        estruturada = re.search(r"(?i)\s+[—–-]\s*justificativa\s*:", linha)
         legado = re.match(
-            r"(?i)^\\s*(?:[-*•▪]\\s*|\\d{1,3}\\s*[.)\\-–—:]\\s*|\\(?\\s*documento\\s*(?:n[ºo.]?\\s*)?\\d{1,3}\\s*\\)?)",
+            r"(?i)^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)\-–—:]\s*|\(?\s*documento\s*(?:n[ºo.]?\s*)?\d{1,3}\s*\)?)",
             linha,
         )
         if not estruturada and not legado:
@@ -93,7 +93,7 @@ def _nomes_documentos_adicionais_tr(texto: str) -> list[str]:
     vistos = set()
     for linha in str(texto or "").splitlines():
         linha = linha.strip()
-        if not linha or re.search(r"(?i)^não há documentos adicionais\\.?$", linha):
+        if not linha or re.search(r"(?i)^não há documentos adicionais\.?$", linha):
             continue
         nome = _nome_documento_adicional(linha)
         chave = _normalizar_nome_documento(nome)
