@@ -96,7 +96,7 @@ O parser converte as linhas para os campos `numero`, `descricao`, `un`, `qtd` e 
 
 Não há etapa manual de revisão ou aprovação na interface. Após gerar DFD, ETP e TR, a própria IA faz uma revisão final conjunta dos três documentos, verifica erros e inconsistências e corrige somente o que for necessário, preservando os trechos corretos. A montagem dos DOCX e o envio do ZIP ocorrem depois dessa revisão.
 
-A revisão final não produz relatório, checklist, JSON ou arquivos auxiliares. O ZIP contém exclusivamente os três documentos DOCX da fase preparatória. A revisão por IA não certifica a legalidade dos documentos nem substitui a conferência do servidor responsável antes do uso.
+A revisão final não gera relatórios, checklists ou arquivos auxiliares. O JSON estrito é utilizado apenas internamente para receber os campos corrigidos da IA; não é salvo nem incluído no ZIP. O pacote contém exclusivamente os três documentos DOCX da fase preparatória. A revisão por IA não certifica a legalidade dos documentos nem substitui a conferência do servidor responsável antes do uso.
 
 ## PDF.js e política de Content Security Policy
 
