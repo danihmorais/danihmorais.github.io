@@ -95,12 +95,21 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertNotIn("ETAPA: ESTUDO TÉCNICO PRELIMINAR.", por_id["GERACAO_DFD"])
         self.assertNotIn("ETAPA: TERMO DE REFERÊNCIA.", por_id["GERACAO_ETP"])
 
-    def test_contratacao_direta_usa_somente_etapa_propria(self):
-        dados = self.dados_base()
-        dados["{{MODALIDADE}}"] = "DISPENSA_BLL"
-        pipeline = montar_pipeline(dados)["__LICITA_PIPELINE__"]
-        self.assertTrue(pipeline["eh_contratacao_direta"])
-        self.assertEqual([etapa["id"] for etapa in pipeline["etapas"]], ["AUDITORIA_MARCAS", "CONTRATACAO_DIRETA"])
+    def test_dispensas_email_e_bll_usam_a_fase_preparatoria_completa(self):
+        etapas_esperadas = [
+            "AUDITORIA_MARCAS",
+            "CONSULTA_HABILITACAO",
+            "GERACAO_DFD",
+            "GERACAO_ETP",
+            "GERACAO_TR",
+        ]
+        for modalidade in ("DISPENSA_EMAIL", "DISPENSA_BLL"):
+            with self.subTest(modalidade=modalidade):
+                dados = self.dados_base()
+                dados["{{MODALIDADE}}"] = modalidade
+                pipeline = montar_pipeline(dados)["__LICITA_PIPELINE__"]
+                self.assertEqual([etapa["id"] for etapa in pipeline["etapas"]], etapas_esperadas)
+                self.assertNotIn("eh_contratacao_direta", pipeline)
 
     def test_pagamento_por_etapas_cria_etapa_tipada_sem_texto_do_usuario_no_prompt(self):
         dados = self.dados_base()
