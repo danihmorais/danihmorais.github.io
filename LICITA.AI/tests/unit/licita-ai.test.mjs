@@ -327,6 +327,14 @@ test("construirPrompt do TR não pede AMOSTRA_TR à IA quando a amostra não é 
   const comAmostra = construirPrompt({ ...base, "{{AMOST}}": "sim" }, false, "TR", "", true);
   assert.match(comAmostra, /"AMOSTRA_TR": ""/);
   assert.match(comAmostra, /AMOSTRA_TR: Detalhe a parte prática da exigência de amostra/);
+
+  const promptTr = construirPrompt(base, false, "TR", "", true);
+  assert.match(promptTr, /Retorne exclusivamente os nomes dos documentos adicionais/);
+  assert.match(promptTr, /Não numere, não use prefixo Documento/);
+  assert.doesNotMatch(promptTr, /começando pelo Documento 11, no formato/);
+
+  const promptEtp = construirPrompt(base, false, "ETP", "", true);
+  assert.match(promptEtp, /Ao mencionar documentos adicionais, informe somente seus nomes/);
 });
 
 test("construirPrompt prioriza as instruções específicas do usuário", () => {
