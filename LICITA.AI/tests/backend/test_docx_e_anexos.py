@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from docx import Document
+from docx.oxml.ns import qn
 
 import fila
 from documentos_contexto import ANEXO_RE, extrair_anexos_dfd_etp_tr
@@ -36,6 +37,14 @@ class TestSubstituicaoDocx(unittest.TestCase):
         self.assertNotIn("ERRO AO GERAR TABELA", celula.text)
         self.assertEqual(len(celula.tables), 1)
         self.assertEqual(celula.tables[0].rows[1].cells[1].text, "Papel")
+        tabela = celula.tables[0]
+        self.assertTrue(tabela.autofit)
+        propriedades = tabela._tbl.tblPr
+        largura = propriedades.find(qn("w:tblW"))
+        self.assertEqual(largura.get(qn("w:type")), "pct")
+        self.assertEqual(largura.get(qn("w:w")), "5000")
+        layout = propriedades.find(qn("w:tblLayout"))
+        self.assertEqual(layout.get(qn("w:type")), "autofit")
 
     def test_modificar_documento_alcanca_tabelas_aninhadas(self):
         documento = Document()
