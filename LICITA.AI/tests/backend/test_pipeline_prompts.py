@@ -78,7 +78,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         por_id = {etapa["id"]: etapa["prompt"] for etapa in etapas}
 
         self.assertIn("sem número, prefixo", por_id["CONSULTA_HABILITACAO"])
-        self.assertIn("sem número ou prefixo", por_id["GERACAO_ETP"])
+        self.assertIn("Não inclua número ou prefixo", por_id["GERACAO_ETP"])
         self.assertIn("Retorne somente os nomes, sem numeração", por_id["GERACAO_TR"])
         self.assertIn("numeração no formato (Documento XX) será aplicada pelo backend", por_id["GERACAO_TR"])
         self.assertNotIn("começando pelo Documento 12", por_id["GERACAO_TR"])
