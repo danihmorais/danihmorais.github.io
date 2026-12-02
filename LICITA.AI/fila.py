@@ -305,17 +305,6 @@ def _retry_is_ready(job: dict) -> bool:
         return True
 
 
-def _eh_contratacao_direta(dados_usuario: dict) -> bool:
-    modalidade = str(dados_usuario.get("{{MODALIDADE}}", "")).strip().upper()
-    return modalidade in {"DISPENSA_EMAIL", "DISPENSA_BLL"}
-
-
-def _arquivos_base_por_fluxo(dados_usuario: dict) -> list[str]:
-    if _eh_contratacao_direta(dados_usuario):
-        return list(getattr(config, "BASE_FILES_CONTRATACAO_DIRETA", []))
-    return list(config.BASE_FILES)
-
-
 def _avisar_placeholders_residuais(caminho: Path, session_id: str, nome_modelo: str) -> None:
     """Registra no log placeholders que continuaram no documento (diagnóstico; nunca interrompe a geração)."""
     try:
@@ -397,7 +386,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 if not str(itens_json).startswith("__TABLE__"):
                     modificacoes["{{ITENS}}"] = f"__TABLE__{str(itens_json)}"
 
-        arquivos_base = _arquivos_base_por_fluxo(dados_usuario)
+        arquivos_base = list(config.BASE_FILES)
         arquivos_gerados = []
         for arq in arquivos_base:
             cam_origem = os.path.join(config.PASTA_MODELOS, arq)
@@ -443,17 +432,16 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
         if not arquivos_gerados:
             raise RuntimeError("Nenhum documento base encontrado para o fluxo selecionado.")
 
-        nome_fluxo = "ContratacaoDireta" if _eh_contratacao_direta(dados_usuario) else "FasePreparatoria"
+        nome_fluxo = "FasePreparatoria"
         zip_filename = f"{nome_fluxo}_{session_id[:6]}.zip"
         caminho_zip = temp_dir / zip_filename
         with zipfile.ZipFile(caminho_zip, "w", zipfile.ZIP_DEFLATED) as zipf:
             for arq in arquivos_gerados:
                 zipf.write(arq, arq.name)
-            if not _eh_contratacao_direta(dados_usuario):
-                relatorio = avaliar_conformidade(dados_ia, dados_usuario)
-                zipf.writestr("RELATORIO_CONFORMIDADE.json", json.dumps(relatorio, ensure_ascii=False, indent=2))
-                zipf.writestr("RELATORIO_CONFORMIDADE.txt", formatar_relatorio_conformidade(relatorio))
-                zipf.writestr("RELATORIO_REFERENCIAS_LEGAIS.txt", formatar_relatorio_referencias(dados_ia))
+            relatorio = avaliar_conformidade(dados_ia, dados_usuario)
+            zipf.writestr("RELATORIO_CONFORMIDADE.json", json.dumps(relatorio, ensure_ascii=False, indent=2))
+            zipf.writestr("RELATORIO_CONFORMIDADE.txt", formatar_relatorio_conformidade(relatorio))
+            zipf.writestr("RELATORIO_REFERENCIAS_LEGAIS.txt", formatar_relatorio_referencias(dados_ia))
         return caminho_zip, zip_filename
     except Exception:
         shutil.rmtree(temp_dir, ignore_errors=True)
