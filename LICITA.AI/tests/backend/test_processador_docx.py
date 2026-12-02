@@ -40,9 +40,9 @@ class ProcessadorDocxTests(unittest.TestCase):
 
         self.assertEqual(lista.text, "Lista: (Documento 11) Atestado de capacidade técnica")
         self.assertEqual([run.text for run in lista.runs], [
-            "Lista: (", "Documento 11", ") Atestado de capacidade técnica"
+            "Lista: ", "(", "Documento 11", ") Atestado de capacidade técnica"
         ])
-        self.assertEqual([run.bold for run in lista.runs], [None, True, None])
+        self.assertEqual([run.bold for run in lista.runs], [None, None, True, None])
         self.assertEqual(proximo.text, "Próximo: 12")
         self.assertEqual([run.text for run in proximo.runs], ["Próximo: ", "12"])
         self.assertEqual([run.bold for run in proximo.runs], [None, True])
@@ -54,7 +54,8 @@ class ProcessadorDocxTests(unittest.TestCase):
 
         self.assertTrue(reaberto.paragraphs[0].runs[1].bold)
         self.assertFalse(reaberto.paragraphs[0].runs[0].bold)
-        self.assertFalse(reaberto.paragraphs[0].runs[2].bold)
+        self.assertFalse(reaberto.paragraphs[0].runs[1].bold)
+        self.assertFalse(reaberto.paragraphs[0].runs[3].bold)
         self.assertTrue(reaberto.paragraphs[1].runs[1].bold)
 
 
