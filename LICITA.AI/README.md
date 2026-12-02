@@ -94,9 +94,9 @@ O parser converte as linhas para os campos `numero`, `descricao`, `un`, `qtd` e 
 
 ## Geração e entrega dos documentos
 
-Não há etapa de revisão ou aprovação na interface: depois que a IA gera DFD, ETP e TR, o job segue direto para a montagem dos DOCX e para o envio do ZIP por e-mail.
+Não há etapa manual de revisão ou aprovação na interface. Após gerar DFD, ETP e TR, a própria IA faz uma revisão final conjunta dos três documentos, verifica erros e inconsistências e corrige somente o que for necessário, preservando os trechos corretos. A montagem dos DOCX e o envio do ZIP ocorrem depois dessa revisão.
 
-A verificação numérica da Lei 14.133/2021 sinaliza artigos fora do intervalo numérico 1 a 194, mas não verifica o teor, a vigência, a interpretação, a aplicabilidade nem a autenticidade de citações. As demais normas e jurisprudências continuam sujeitas à conferência em fonte primária. Os documentos recebidos devem ser conferidos por servidor responsável antes do uso.
+A revisão final não produz relatório, checklist, JSON ou arquivos auxiliares. O ZIP contém exclusivamente os três documentos DOCX da fase preparatória. A revisão por IA não certifica a legalidade dos documentos nem substitui a conferência do servidor responsável antes do uso.
 
 ## PDF.js e política de Content Security Policy
 
@@ -132,31 +132,3 @@ O workflow `LICITA.AI checks` executa os testes front-end, build, smoke test e t
 5. Em falha, interrompa novas publicações, restaure o último SHA conhecido como funcional e faça rollback do código pelo fluxo de deploy da infraestrutura. Preserve o diretório persistente da fila e os ZIPs; não remova jobs em processamento durante o rollback.
 
 O repositório não contém segredos de deploy. O webhook de deploy e a URL pública da API permanecem configurados como secrets do GitHub Actions.
-
-
-## Checklist automatizado de revisão documental
-
-O LICITA.AI gera um checklist estrutural e de coerência de DFD, ETP e TR com os dados do formulário. O ZIP da fase preparatória inclui:
-
-- `RELATORIO_CONFORMIDADE.txt`: checklist legível, verificações e limites.
-- `RELATORIO_CONFORMIDADE.json`: resultado estruturado para auditoria ou integração.
-- `RELATORIO_REFERENCIAS_LEGAIS.txt`: campos estruturais, fontes com URL e referências a artigos identificadas; a checagem numérica é limitada e exige conferência humana.
-
-O checklist identifica campos obrigatórios vazios, marcadores de preenchimento, diferenças entre documentos adicionais de habilitação no ETP e TR, referências legais que precisam de verificação humana, consistência da amostra e preservação de números/percentuais em pagamento por etapas. O checklist também inclui uma matriz assistiva dos 13 elementos do ETP (art. 18, § 1º, incluindo os elementos mínimos do § 2º) e dos 10 elementos do TR (art. 6º, XXIII), além de itens para revisão sobre análise de riscos, matriz de riscos, modo de disputa e pesquisa de preços. A matriz verifica a presença dos campos mapeados, não o mérito do conteúdo. A ferramenta não valida automaticamente vigência, texto, interpretação, pertinência ou legalidade. A revisão humana continua necessária.
-
-
-## Configuração por município
-
-O município ativo é selecionado pelo backend com `LICITA_MUNICIPIO_ID`; se a variável não estiver definida, usa `municipio_padrao` de `config/municipios.json`. A configuração inclui:
-
-- Nome, UF, decreto, endereço, telefone e e-mail público do setor.
-- Textos municipais para cláusulas e modelos de instruções.
-- Limite ME/EPP em centavos, centralizado e retornado pela API pública `/api/configuracao`.
-- Diretório e nomes dos modelos DOCX de DFD, ETP e TR.
-
-Para cadastrar outro município, adicione um identificador em `config/municipios.json`, seus campos/textos e um diretório de modelos relativo à pasta LICITA.AI. Configure `LICITA_MUNICIPIO_ID` no serviço e reinicie o backend. O frontend carrega os dados públicos da API e usa o limite configurado para cálculos, mensagens e prompts. A configuração padrão permanece São Francisco/SP.
-
-
-## Observabilidade e retry
-
-O endpoint Prometheus `/metrics` expõe contadores de requisições HTTP e de completions de IA, duração acumulada e tokens de prompt/resposta/total quando o provedor informa `usage`. Os logs de etapa incluem job, request, etapa, modelo e duração, sem registrar prompts ou respostas integrais. Falhas de validação e geração de documentos são permanentes; timeout, conexão, HTTP 5xx e rate limit são retentáveis.

@@ -81,6 +81,7 @@ function rotuloEtapa(chave?: string): string {
     DFD: "Geração do DFD",
     ETP: "Geração do ETP",
     TR: "Geração do TR",
+    REVISAO_FINAL: "Revisão final dos documentos",
     CONTRATACAO_DIRETA: "Geração dos documentos",
     GERACAO_DOCUMENTOS: "Montagem dos documentos",
     ENVIO_EMAIL: "Envio por e-mail",

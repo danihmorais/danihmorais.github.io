@@ -19,7 +19,6 @@ logger = logging.getLogger(__name__)
 from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
 from fila_pipeline import ErroPermanente, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
 from montador_variaveis import amostra_exigida, arredondar_valor_estimado_decimal, calcular_valor_estimado_decimal
-from conformidade import formatar_relatorio_referencias
 
 
 class JobCancelado(Exception):
@@ -928,7 +927,7 @@ def _process_pipeline(job: dict) -> None:
         _write_json(_job_path(job["job_id"], ".processing"), job)
 
         prompt_processado = _substituir_contextos(prompt, dados_usuario, resultados)
-        if etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_json"}:
+        if etapa_id != "REVISAO_FINAL" and etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_json"}:
             prompt_processado = _adicionar_documentos_de_referencia(prompt_processado, documentos_anteriores)
 
         limite_prompt = limite_prompt_chars()
@@ -966,6 +965,9 @@ def _process_pipeline(job: dict) -> None:
         elif etapa_tipo == "geracao_unificada":
             resultado_final = _validar_json_unificado(resultado, exigir_amostra_tr)
             resultados[etapa_id] = resultado_final
+            if etapa_id == "REVISAO_FINAL":
+                for nome_documento in ("DFD", "ETP", "TR"):
+                    resultados[nome_documento] = resultado_final[nome_documento]
         elif etapa_tipo in {"geracao_dfd", "geracao_etp", "geracao_tr"}:
             documento = {"geracao_dfd": "DFD", "geracao_etp": "ETP", "geracao_tr": "TR"}[etapa_tipo]
             resultado_final = _validar_json_documento(resultado, documento, exigir_amostra_tr)
@@ -997,7 +999,7 @@ def _process_pipeline(job: dict) -> None:
         if documento_etapa:
             blocos = {documento_etapa: resultado[documento_etapa]} if isinstance(resultado.get(documento_etapa), dict) else {}
         else:
-            blocos = resultado if etapa_id == "FASE_PREPARATORIA" and all(isinstance(resultado.get(bloco), dict) for bloco in ("DFD", "ETP", "TR")) else {"_": resultado}
+            blocos = resultado if etapa_id in {"FASE_PREPARATORIA", "REVISAO_FINAL"} and all(isinstance(resultado.get(bloco), dict) for bloco in ("DFD", "ETP", "TR")) else {"_": resultado}
         for bloco in blocos.values():
             if not isinstance(bloco, dict):
                 continue
@@ -1277,6 +1279,3 @@ def iniciar_worker() -> None:
 
 atexit.register(parar_worker)
 
-
-def _gerar_relatorio_conformidade(resultado: dict) -> str:
-    return formatar_relatorio_referencias(resultado)

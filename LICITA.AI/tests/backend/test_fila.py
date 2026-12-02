@@ -314,8 +314,7 @@ class FilaTests(unittest.TestCase):
 
 
 
-    def test_gerar_zip_inclui_checklist_de_conformidade(self):
-        import json
+    def test_gerar_zip_contem_apenas_documentos_da_fase_preparatoria(self):
         import shutil
         import tempfile
         import zipfile
@@ -367,16 +366,18 @@ class FilaTests(unittest.TestCase):
                 patch.object(fila.config, "BASE_FILES", ["DFD - BASE.docx", "ETP - BASE.docx", "TR - BASE.docx"]),
                 patch.object(fila, "modificar_documento", side_effect=modificar_falso),
             ):
-                caminho_zip, _ = fila.gerar_zip({"{{AMOST}}": "nao"}, documentos, "checklist")
+                caminho_zip, _ = fila.gerar_zip({"{{AMOST}}": "nao"}, documentos, "revisao")
                 try:
                     with zipfile.ZipFile(caminho_zip) as arquivo:
-                        self.assertIn("RELATORIO_CONFORMIDADE.json", arquivo.namelist())
-                        self.assertIn("RELATORIO_CONFORMIDADE.txt", arquivo.namelist())
-                        self.assertIn("RELATORIO_REFERENCIAS_LEGAIS.txt", arquivo.namelist())
-                        relatorio = json.loads(arquivo.read("RELATORIO_CONFORMIDADE.json"))
-                    self.assertEqual(relatorio["summary"]["pendencias"], 0)
+                        nomes = set(arquivo.namelist())
+                    self.assertEqual(nomes, {
+                        "Pronto_DFD - BASE.docx",
+                        "Pronto_ETP - BASE.docx",
+                        "Pronto_TR - BASE.docx",
+                    })
                 finally:
                     shutil.rmtree(caminho_zip.parent, ignore_errors=True)
+
 
 
 if __name__ == "__main__":

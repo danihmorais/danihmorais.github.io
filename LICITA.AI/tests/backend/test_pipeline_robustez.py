@@ -36,6 +36,7 @@ class TestValidacaoDoPipelineVindoDoCliente(unittest.TestCase):
             {"id": "GERACAO_DFD", "tipo": "geracao_dfd"},
             {"id": "GERACAO_ETP", "tipo": "geracao_etp"},
             {"id": "GERACAO_TR", "tipo": "geracao_tr"},
+            {"id": "REVISAO_FINAL", "tipo": "geracao_unificada"},
         ])
 
     def test_etapa_legada_de_contratacao_direta_e_rejeitada(self):
@@ -84,6 +85,12 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
 
     def test_geracao_dfd_etp_tr_usa_schema_estrito_e_pensamento_juridico(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("geracao_unificada")
+        self.assertFalse(opcoes["enable_tools"])
+        self.assertTrue(opcoes["enable_thinking"])
+        self.assertTrue(opcoes["response_format"]["json_schema"]["strict"])
+
+    def test_revisao_final_usa_schema_estrito_sem_ferramentas(self):
+        opcoes = pipeline._opcoes_chamada_ia_etapa("geracao_unificada", "REVISAO_FINAL")
         self.assertFalse(opcoes["enable_tools"])
         self.assertTrue(opcoes["enable_thinking"])
         self.assertTrue(opcoes["response_format"]["json_schema"]["strict"])
@@ -286,38 +293,6 @@ class TestHeartbeatEFimDeWorker(unittest.TestCase):
         self.assertTrue(pipeline._worker_stop_event.is_set())
         pipeline._worker_stop_event.clear()
 
-
-class TestRelatorioConformidade(unittest.TestCase):
-    def test_relatorio_identifica_campos_pendentes_fontes_e_referencias(self):
-        resultado = {
-            "DFD": {"JUSTIFICATIVA": "Conforme art. 18 da Lei nº 14.133/2021."},
-            "CONSULTA_HABILITACAO": {
-                "FONTES_OFICIAIS": [
-                    {"orgao": "TCU", "titulo": "Orientação", "url": "https://www.tcu.gov.br", "relevancia": "Referência"}
-                ]
-            },
-        }
-        relatorio = pipeline._gerar_relatorio_conformidade(resultado)
-        self.assertIn("Campos estruturais verificados", relatorio)
-        self.assertIn("Campos pendentes", relatorio)
-        self.assertIn("TCU", relatorio)
-        self.assertIn("https://www.tcu.gov.br", relatorio)
-        self.assertIn("artigo 18", relatorio.lower())
-        self.assertIn("No catálogo", relatorio)
-        self.assertIn("Conferência humana obrigatória", relatorio)
-        self.assertIn("não representa parecer jurídico", relatorio.lower())
-
-    def test_relatorio_sinaliza_citacao_fora_do_catalogo(self):
-        resultado = {"DFD": {"JUSTIFICATIVA": "Nos termos do art. 500 da Lei nº 14.133/2021."}}
-        relatorio = pipeline._gerar_relatorio_conformidade(resultado)
-        self.assertIn("Referências fora do catálogo", relatorio)
-        self.assertIn("artigo 500", relatorio.lower())
-        self.assertIn("Revisar", relatorio)
-
-    def test_relatorio_nao_afirma_validacao_legal_automatica(self):
-        relatorio = pipeline._gerar_relatorio_conformidade({})
-        self.assertIn("não significa que sua interpretação ou aplicabilidade tenha sido validada", relatorio)
-        self.assertIn("Não substitui a revisão", relatorio)
 
 
 if __name__ == "__main__":
