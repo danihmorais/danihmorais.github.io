@@ -1,6 +1,11 @@
 import json
 import re
 
+import config
+
+
+MUNICIPIO = config.MUNICIPIO_DISPLAY
+
 
 
 def _texto(dados: dict, chave: str, padrao: str = "") -> str:
