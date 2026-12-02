@@ -32,11 +32,17 @@ class TestValidacaoDoPipelineVindoDoCliente(unittest.TestCase):
     def test_etapas_geradas_pelo_front_sao_aceitas(self):
         pipeline._validar_etapas([
             {"id": "AUDITORIA_MARCAS", "tipo": "auditoria_marcas"},
-            {"id": "PAGAMENTO_ETAPAS", "tipo": "geracao_json"},
             {"id": "CONSULTA_HABILITACAO", "tipo": "consulta_habilitacao"},
-            {"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada"},
-            {"id": "CONTRATACAO_DIRETA", "tipo": "geracao_contratacao_direta"},
+            {"id": "GERACAO_DFD", "tipo": "geracao_dfd"},
+            {"id": "GERACAO_ETP", "tipo": "geracao_etp"},
+            {"id": "GERACAO_TR", "tipo": "geracao_tr"},
         ])
+
+    def test_etapa_legada_de_contratacao_direta_e_rejeitada(self):
+        with self.assertRaisesRegex(ErroPermanente, "não permitido"):
+            pipeline._validar_etapas([
+                {"id": "CONTRATACAO_DIRETA", "tipo": "geracao_contratacao_direta"}
+            ])
 
     def test_temperatura_e_limitada_e_tolera_valores_invalidos(self):
         self.assertEqual(pipeline._temperatura_valida(99, 0.3), 1.5)
@@ -48,19 +54,6 @@ class TestValidacaoDoPipelineVindoDoCliente(unittest.TestCase):
 
 
 class TestChavesPermitidasDaIA(unittest.TestCase):
-    CAMPOS = {c: f"texto {c}" for c in pipeline._CAMPOS_CONTRATACAO_DIRETA}
-
-    def test_contratacao_direta_descarta_chaves_que_sobrescreveriam_dados_fixos(self):
-        resposta = {**self.CAMPOS, "VALOR_ESTIMADO": "R$ 1,00", "{{ITENS}}": "adulterado", "FISCAL": "X"}
-        resultado = pipeline._validar_json_contratacao_direta(resposta)
-        self.assertEqual(set(resultado), set(pipeline._CAMPOS_CONTRATACAO_DIRETA))
-
-    def test_contratacao_direta_exige_todos_os_campos(self):
-        resposta = dict(self.CAMPOS)
-        del resposta["CONCLUSAO_CONTRATACAO_DIRETA"]
-        with self.assertRaisesRegex(RuntimeError, "CONCLUSAO_CONTRATACAO_DIRETA"):
-            pipeline._validar_json_contratacao_direta(resposta)
-
     def test_pagamento_por_etapas_mantem_somente_o_campo_pagamento(self):
         self.assertEqual(
             pipeline._validar_json_pagamento_etapas({"PAGAMENTO": "30% na entrega", "OBJETO": "adulterado"}),
@@ -88,12 +81,6 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
         self.assertNotIn("response_format", opcoes)
         self.assertTrue(opcoes["retornar_texto"])
         self.assertIn("somente como contexto", opcoes["system_prompt"])
-
-    def test_contratacao_direta_usa_schema_estrito_e_pensamento_juridico(self):
-        opcoes = pipeline._opcoes_chamada_ia_etapa("geracao_contratacao_direta")
-        self.assertFalse(opcoes["enable_tools"])
-        self.assertTrue(opcoes["enable_thinking"])
-        self.assertTrue(opcoes["response_format"]["json_schema"]["strict"])
 
     def test_geracao_dfd_etp_tr_usa_schema_estrito_e_pensamento_juridico(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("geracao_unificada")
