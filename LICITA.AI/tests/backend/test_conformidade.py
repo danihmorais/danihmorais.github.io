@@ -61,7 +61,8 @@ class ConformidadeTests(unittest.TestCase):
     def test_compara_nomes_dos_documentos_adicionais_sem_numeracao(self):
         documentos = documentos_base()
         documentos["ETP"]["REQUISITOS_ETP"] = (
-            "Exigir atestado de capacidade técnica e certidão de regularidade ambiental."
+            "Atestado de capacidade técnica — Justificativa: comprova aptidão para o objeto.\\n"
+            "Certidão de regularidade ambiental — Justificativa: comprova autorização pertinente."
         )
         documentos["TR"]["REQUISITOS_TR"] = (
             "Atestado de capacidade técnica\nCertidão de regularidade ambiental"
@@ -72,8 +73,21 @@ class ConformidadeTests(unittest.TestCase):
 
     def test_sinaliza_documento_adicional_nao_previsto_no_etp_sem_usar_numeros(self):
         documentos = documentos_base()
-        documentos["ETP"]["REQUISITOS_ETP"] = "Atestado de capacidade técnica."
+        documentos["ETP"]["REQUISITOS_ETP"] = (
+            "Atestado de capacidade técnica — Justificativa: comprova aptidão para o objeto."
+        )
         documentos["TR"]["REQUISITOS_TR"] = "Certidão de regularidade ambiental"
+        relatorio = avaliar_conformidade(documentos)
+        verificacao = next(v for v in relatorio["verificacoes"] if v["id"] == "requisitos_habilitacao")
+        self.assertEqual(verificacao["status"], "alerta")
+
+    def test_sinaliza_documento_do_etp_omitido_no_tr(self):
+        documentos = documentos_base()
+        documentos["ETP"]["REQUISITOS_ETP"] = (
+            "Atestado de capacidade técnica — Justificativa: comprova aptidão.\\n"
+            "Certidão de regularidade ambiental — Justificativa: comprova autorização."
+        )
+        documentos["TR"]["REQUISITOS_TR"] = "Atestado de capacidade técnica"
         relatorio = avaliar_conformidade(documentos)
         verificacao = next(v for v in relatorio["verificacoes"] if v["id"] == "requisitos_habilitacao")
         self.assertEqual(verificacao["status"], "alerta")
