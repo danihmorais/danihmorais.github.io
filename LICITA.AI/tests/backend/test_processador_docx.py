@@ -24,6 +24,8 @@ class ProcessadorDocxTests(unittest.TestCase):
         doc = Document()
         lista = doc.add_paragraph("Lista: {{REQUISITOS_TR}}")
         proximo = doc.add_paragraph("Próximo: {{XX}}")
+        lista.runs[0].bold = True
+        proximo.runs[0].bold = True
 
         replace_text_in_paragraph(
             lista,
@@ -42,10 +44,10 @@ class ProcessadorDocxTests(unittest.TestCase):
         self.assertEqual([run.text for run in lista.runs], [
             "Lista: ", "(", "Documento 11", ") Atestado de capacidade técnica"
         ])
-        self.assertEqual([run.bold for run in lista.runs], [None, None, True, None])
+        self.assertEqual([run.bold for run in lista.runs], [False, False, True, False])
         self.assertEqual(proximo.text, "Próximo: 12")
         self.assertEqual([run.text for run in proximo.runs], ["Próximo: ", "12"])
-        self.assertEqual([run.bold for run in proximo.runs], [None, True])
+        self.assertEqual([run.bold for run in proximo.runs], [False, True])
 
         with tempfile.TemporaryDirectory() as temp_dir:
             caminho = Path(temp_dir) / "negrito_documentos.docx"
