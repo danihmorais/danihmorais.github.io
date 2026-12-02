@@ -81,7 +81,6 @@ function rotuloEtapa(chave?: string): string {
     DFD: "Geração do DFD",
     ETP: "Geração do ETP",
     TR: "Geração do TR",
-    CONTRATACAO_DIRETA: "Geração da contratação direta",
     GERACAO_DOCUMENTOS: "Montagem dos documentos",
     ENVIO_EMAIL: "Envio por e-mail",
     FASE_PREPARATORIA: "Geração dos documentos",
@@ -268,7 +267,7 @@ export default function Wizard() {
     const carregar = () => {
       carregarTeste(tipo);
       setMostrarAdminPedidos(false);
-      showToast(tipo === "direta" ? "Dados de teste de contratação direta carregados." : "Dados de teste de contratação normal carregados.", "info");
+      showToast("Dados de teste de contratação normal carregados.", "info");
     };
     if (!dadosPreenchidos) {
       carregar();

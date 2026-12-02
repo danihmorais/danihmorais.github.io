@@ -16,7 +16,6 @@ class ConfiguracaoMunicipalTests(unittest.TestCase):
         self.assertEqual(config.MUNICIPIO_DISPLAY, "São Francisco/SP")
         self.assertEqual(config.LIMITE_EXCLUSIVIDADE_ME_EPP_CENTAVOS, 8000000)
         self.assertEqual(config.BASE_FILES, ["DFD - BASE.docx", "ETP - BASE.docx", "TR - BASE.docx"])
-        self.assertEqual(config.BASE_FILES_CONTRATACAO_DIRETA, ["Contratação Direta - BASE.docx"])
         self.assertIn("Decreto Municipal nº 2.056/2024", config.TEXTOS["clausula_padrao"])
         self.assertIn("Av. Oscar Antônio da Costa", config.TEXTOS["vistoria_tr"])
         self.assertIn("(17) 3693-1101", config.TEXTOS["vistoria_tr"])

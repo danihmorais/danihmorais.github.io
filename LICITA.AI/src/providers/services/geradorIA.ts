@@ -177,8 +177,6 @@ ${instrucaoVistoriaEtp}
 ${diretrizCriterio}
 ${diretrizModalidade}`;
     } else if (etapa === "TR") {
-        // Sem exigência de amostra, AMOSTRA_TR é texto fixo montado no backend: não é pedido à IA
-        // (o backend também o retira do esquema JSON da resposta).
         const exigeAmostra = amostraFormatada === "Sim";
         chaves = `{
   "REQUISITOS_TR": "",

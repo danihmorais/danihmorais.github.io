@@ -485,14 +485,6 @@ def _json_schema_auditoria_marcas() -> dict:
     )
 
 
-def _json_schema_contratacao_direta() -> dict:
-    return _schema_objeto_estrito(
-        {campo: {"type": "string", "minLength": 1} for campo in _CAMPOS_CONTRATACAO_DIRETA},
-        list(_CAMPOS_CONTRATACAO_DIRETA),
-        "contratacao_direta",
-    )
-
-
 def _opcoes_chamada_ia_etapa(etapa_tipo: str, etapa_id: str = "", *, exigir_amostra_tr: bool = True) -> dict:
     tipo = str(etapa_tipo or "").strip().casefold()
     identificador = str(etapa_id or "").strip().upper()
@@ -541,13 +533,6 @@ def _opcoes_chamada_ia_etapa(etapa_tipo: str, etapa_id: str = "", *, exigir_amos
             "response_format": _json_schema_documento(documento, exigir_amostra_tr),
             "enable_tools": False,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
-            "enable_thinking": True,
-        }
-    if tipo == "geracao_contratacao_direta":
-        return {
-            "response_format": _json_schema_contratacao_direta(),
-            "enable_tools": False,
-            "system_prompt": _JSON_ESTRUTURADO_SYSTEM_PROMPT,
             "enable_thinking": True,
         }
     if tipo == "geracao_unificada":
@@ -649,26 +634,12 @@ def _validar_json_unificado(resultado: dict, exigir_amostra_tr: bool = True) -> 
             )
     return resultado
 
-
-# O pipeline chega do navegador (dados_ia.__LICITA_PIPELINE__). O servidor só aceita os tipos
-# de etapa que o próprio front gera e limita quantidade, identificadores e temperatura.
 TIPOS_ETAPA_PERMITIDOS = frozenset({
     "auditoria_marcas", "geracao_json", "consulta_habilitacao", "geracao_unificada",
-    "geracao_contratacao_direta", "geracao_dfd", "geracao_etp", "geracao_tr",
+    "geracao_dfd", "geracao_etp", "geracao_tr",
 })
 MAX_ETAPAS = 8
 _ETAPA_ID_RE = re.compile(r"[A-Z0-9_]{1,40}")
-
-_CAMPOS_CONTRATACAO_DIRETA = (
-    "FUNDAMENTO_CONTRATACAO_DIRETA",
-    "JUSTIFICATIVA_CONTRATACAO_DIRETA",
-    "INSTRUCAO_ART72",
-    "CRITERIOS_ESCOLHA_FORNECEDOR",
-    "CONDICOES_CONTRATACAO",
-    "PUBLICIDADE_TRANSPARENCIA",
-    "CONCLUSAO_CONTRATACAO_DIRETA",
-)
-
 
 def _temperatura_valida(valor, padrao: float) -> float:
     try:
@@ -734,18 +705,6 @@ def _validar_pesquisa_habilitacao(resultado: dict) -> dict:
     if not isinstance(pesquisa, str) or not pesquisa.strip():
         raise RuntimeError("A consulta de habilitação não retornou conteúdo textual.")
     return {"PESQUISA": pesquisa.strip()}
-
-
-def _validar_json_contratacao_direta(resultado: dict) -> dict:
-    """Exige os sete campos e descarta chaves extras (não podem sobrescrever dados fixos do documento)."""
-    resultado = _validar_json_geracao(resultado)
-    ausentes = [
-        campo for campo in _CAMPOS_CONTRATACAO_DIRETA
-        if not isinstance(resultado.get(campo), str) or not resultado[campo].strip()
-    ]
-    if ausentes:
-        raise RuntimeError("A geração da Contratação Direta não retornou os campos: " + ", ".join(ausentes) + ".")
-    return {campo: resultado[campo] for campo in _CAMPOS_CONTRATACAO_DIRETA}
 
 
 def _validar_json_pagamento_etapas(resultado: dict) -> dict:
@@ -969,7 +928,7 @@ def _process_pipeline(job: dict) -> None:
         _write_json(_job_path(job["job_id"], ".processing"), job)
 
         prompt_processado = _substituir_contextos(prompt, dados_usuario, resultados)
-        if etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_contratacao_direta", "geracao_json"}:
+        if etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_json"}:
             prompt_processado = _adicionar_documentos_de_referencia(prompt_processado, documentos_anteriores)
 
         limite_prompt = limite_prompt_chars()
@@ -1012,8 +971,6 @@ def _process_pipeline(job: dict) -> None:
             resultado_final = _validar_json_documento(resultado, documento, exigir_amostra_tr)
             resultados[etapa_id] = resultado_final
             resultados[documento] = resultado_final[documento]
-        elif etapa_tipo == "geracao_contratacao_direta":
-            resultados[etapa_id] = _validar_json_contratacao_direta(resultado)
         elif etapa_tipo == "consulta_habilitacao":
             resultados[etapa_id] = _validar_pesquisa_habilitacao(resultado)
         elif etapa_id == "PAGAMENTO_ETAPAS":

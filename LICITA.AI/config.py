@@ -67,19 +67,7 @@ BASE_FILES = list(MODELOS_MUNICIPAIS.get("fase_preparatoria") or [
     "TR - BASE.docx",
 ])
 
-BASE_FILES_CONTRATACAO_DIRETA = list(MODELOS_MUNICIPAIS.get("contratacao_direta") or [
-    "Contratação Direta - BASE.docx",
-])
-
 PASTA_MODELOS = os.path.join(BASE_DIR, str(MODELOS_MUNICIPAIS.get("pasta") or "modelos"))
-
-# Campos do modelo de Contratação Direta preenchidos manualmente depois da geração.
-# Não geram aviso de "placeholder sem valor" no log.
-PLACEHOLDERS_PREENCHIMENTO_MANUAL = {
-    "{{AUTORIZACAO}}", "{{CARGO_RESPONSAVEL}}", "{{CNPJ_FORNECEDOR}}", "{{DATA_AUTORIZACAO}}",
-    "{{FORNECEDOR}}", "{{NUM_PROCESSO}}", "{{PROPOSTA_FORNECEDOR}}", "{{RESPONSAVEL_AUTORIZACAO}}",
-    "{{VALOR_CONTRATADO}}",
-}
 
 ALIASES = [
     ("{{ESTIMATIVA}}", "{{ESTIMATIVA_QUANTIDADES}}"),

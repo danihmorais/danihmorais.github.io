@@ -151,7 +151,7 @@ O município ativo é selecionado pelo backend com `LICITA_MUNICIPIO_ID`; se a v
 - Nome, UF, decreto, endereço, telefone e e-mail público do setor.
 - Textos municipais para cláusulas e modelos de instruções.
 - Limite ME/EPP em centavos, centralizado e retornado pela API pública `/api/configuracao`.
-- Diretório e nomes dos modelos DOCX de DFD, ETP, TR e contratação direta.
+- Diretório e nomes dos modelos DOCX de DFD, ETP e TR.
 
 Para cadastrar outro município, adicione um identificador em `config/municipios.json`, seus campos/textos e um diretório de modelos relativo à pasta LICITA.AI. Configure `LICITA_MUNICIPIO_ID` no serviço e reinicie o backend. O frontend carrega os dados públicos da API e usa o limite configurado para cálculos, mensagens e prompts. A configuração padrão permanece São Francisco/SP.
 
