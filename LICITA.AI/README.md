@@ -76,6 +76,7 @@ Os arquivos da fila e os ZIPs precisam estar em volume persistente, com permiss�
 1. O front-end envia e-mail, instruções e dados estruturados do formulário.
 2. O backend valida o formato do endereço e aplica a lista de domínios permitidos quando `LICITA_EMAIL_ALLOWED_DOMAINS` estiver configurada. Não há confirmação por código.
 3. O backend monta as etapas e prompts. O cliente não pode substituir o prompt ou o schema.
+As modalidades Dispensa por e-mail (`DISPENSA_EMAIL`) e Dispensa com lances na BLL (`DISPENSA_BLL`) seguem a mesma geração da fase preparatória (DFD, ETP e TR); não há documento autônomo de contratação direcionada a fornecedor específico.
 4. A consulta de habilitação retorna texto livre, incorporado ao contexto das etapas seguintes. A geração do DFD, ETP e TR retorna dados estruturados conforme os JSON Schemas definidos pelo servidor.
 5. DFD, ETP e TR são gerados em etapas separadas; ETP recebe DFD e TR recebe DFD e ETP.
 6. O usuário pode acompanhar o job após recarregar a página, baixar o ZIP com o token de status no cabeçalho e solicitar reenvio somente quando os documentos já foram gerados e o envio SMTP falhou. Os ZIPs permanecem no diretório da fila até a rotina de retenção removê-los.
