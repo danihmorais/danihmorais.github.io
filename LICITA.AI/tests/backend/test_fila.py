@@ -73,18 +73,22 @@ class FilaTests(unittest.TestCase):
             {
                 "REQUISITOS_TR": (
                     "Atestado de capacidade técnica\n"
-                    "(Documento 98) Certidão de regularidade fiscal estadual"
+                    "(Documento 98) Certidão de regularidade fiscal estadual\n"
+                    "2. Licença ambiental\n"
+                    "Registro no conselho profissional"
                 )
             },
         )
         self.assertEqual(
             modificacoes["{{REQUISITOS_TR}}"],
             "([[LICITA_BOLD]]Documento 11[[/LICITA_BOLD]]) Atestado de capacidade técnica\n"
-            "([[LICITA_BOLD]]Documento 12[[/LICITA_BOLD]]) Certidão de regularidade fiscal estadual",
+            "([[LICITA_BOLD]]Documento 12[[/LICITA_BOLD]]) Certidão de regularidade fiscal estadual\n"
+            "([[LICITA_BOLD]]Documento 13[[/LICITA_BOLD]]) Licença ambiental\n"
+            "([[LICITA_BOLD]]Documento 14[[/LICITA_BOLD]]) Registro no conselho profissional",
         )
         self.assertEqual(
             modificacoes["{{XX}}"],
-            "[[LICITA_BOLD]]13[[/LICITA_BOLD]]",
+            "[[LICITA_BOLD]]15[[/LICITA_BOLD]]",
         )
 
     def test_gerar_zip_sem_documentos_adicionais_define_documento_11_como_proximo(self):
