@@ -61,7 +61,7 @@ class ConformidadeTests(unittest.TestCase):
     def test_compara_nomes_dos_documentos_adicionais_sem_numeracao(self):
         documentos = documentos_base()
         documentos["ETP"]["REQUISITOS_ETP"] = (
-            "Atestado de capacidade técnica — Justificativa: comprova aptidão para o objeto.\\n"
+            "Atestado de capacidade técnica — Justificativa: comprova aptidão para o objeto.\n"
             "Certidão de regularidade ambiental — Justificativa: comprova autorização pertinente."
         )
         documentos["TR"]["REQUISITOS_TR"] = (
@@ -84,7 +84,7 @@ class ConformidadeTests(unittest.TestCase):
     def test_sinaliza_documento_do_etp_omitido_no_tr(self):
         documentos = documentos_base()
         documentos["ETP"]["REQUISITOS_ETP"] = (
-            "Atestado de capacidade técnica — Justificativa: comprova aptidão.\\n"
+            "Atestado de capacidade técnica — Justificativa: comprova aptidão.\n"
             "Certidão de regularidade ambiental — Justificativa: comprova autorização."
         )
         documentos["TR"]["REQUISITOS_TR"] = "Atestado de capacidade técnica"
