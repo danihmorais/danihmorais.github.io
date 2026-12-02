@@ -51,21 +51,51 @@ def _normalizar_nome_documento(texto: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", sem_acentos).strip()
 
 
+def _nome_documento_adicional(linha: str) -> str:
+    nome = re.split(
+        r"\\s+[—–-]\\s*justificativa\\s*:",
+        str(linha or "").strip(),
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    nome = re.sub(r"^\\s*(?:[-*•▪]\\s*|\\d{1,3}\\s*[.)\\-–—:]\\s*)", "", nome)
+    nome = re.sub(
+        r"^\\s*\\(?\\s*documento\\s*(?:n[ºo.]?\\s*)?(?:\\d{1,3}|xx)\\s*\\)?\\s*(?:[-–—:.)]\\s*)?",
+        "",
+        nome,
+        flags=re.IGNORECASE,
+    )
+    return nome.strip(" \\t-*•▪;–—:.")
+
+
+def _nomes_documentos_adicionais_etp(texto: str) -> list[str]:
+    nomes = []
+    vistos = set()
+    for linha in str(texto or "").splitlines():
+        linha = linha.strip()
+        estruturada = re.search(r"(?i)\\s+[—–-]\\s*justificativa\\s*:", linha)
+        legado = re.match(
+            r"(?i)^\\s*(?:[-*•▪]\\s*|\\d{1,3}\\s*[.)\\-–—:]\\s*|\\(?\\s*documento\\s*(?:n[ºo.]?\\s*)?\\d{1,3}\\s*\\)?)",
+            linha,
+        )
+        if not estruturada and not legado:
+            continue
+        nome = _nome_documento_adicional(linha)
+        chave = _normalizar_nome_documento(nome)
+        if chave and chave not in vistos:
+            vistos.add(chave)
+            nomes.append(nome)
+    return nomes
+
+
 def _nomes_documentos_adicionais_tr(texto: str) -> list[str]:
     nomes = []
     vistos = set()
     for linha in str(texto or "").splitlines():
-        nome = linha.strip()
-        if not nome or re.search(r"(?i)^não há documentos adicionais\.?$", nome):
+        linha = linha.strip()
+        if not linha or re.search(r"(?i)^não há documentos adicionais\\.?$", linha):
             continue
-        nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)\-–—:]\s*)", "", nome)
-        nome = re.sub(
-            r"^\s*\(?\s*documento\s*(?:n[ºo.]?\s*)?(?:\d{1,3}|xx)\s*\)?\s*(?:[-–—:.)]\s*)?",
-            "",
-            nome,
-            flags=re.IGNORECASE,
-        )
-        nome = nome.strip(" \t-*•▪;–—")
+        nome = _nome_documento_adicional(linha)
         chave = _normalizar_nome_documento(nome)
         if chave and chave not in vistos:
             vistos.add(chave)
@@ -196,16 +226,26 @@ def avaliar_conformidade(documentos: dict, dados_usuario: dict | None = None) ->
 
     requisitos_etp = _texto(docs["ETP"].get("REQUISITOS_ETP"))
     requisitos_tr = _texto(docs["TR"].get("REQUISITOS_TR"))
+    adicionais_etp = _nomes_documentos_adicionais_etp(requisitos_etp)
     adicionais_tr = _nomes_documentos_adicionais_tr(requisitos_tr)
-    etp_normalizado = _normalizar_nome_documento(requisitos_etp)
+    etp_normalizados = {_normalizar_nome_documento(nome) for nome in adicionais_etp}
+    tr_normalizados = {_normalizar_nome_documento(nome) for nome in adicionais_tr}
     nomes_ausentes_etp = [
         nome for nome in adicionais_tr
-        if _normalizar_nome_documento(nome) not in etp_normalizado
+        if _normalizar_nome_documento(nome) not in etp_normalizados
+    ]
+    nomes_ausentes_tr = [
+        nome for nome in adicionais_etp
+        if _normalizar_nome_documento(nome) not in tr_normalizados
     ]
     coerentes = (
-        not adicionais_tr and _etp_declara_sem_documentos_adicionais(requisitos_etp)
+        not adicionais_etp
+        and not adicionais_tr
+        and _etp_declara_sem_documentos_adicionais(requisitos_etp)
+        and _etp_declara_sem_documentos_adicionais(requisitos_tr)
     ) or (
-        bool(adicionais_tr) and not nomes_ausentes_etp
+        bool(adicionais_etp)
+        and etp_normalizados == tr_normalizados
     )
     verificacoes.append({
         "id": "requisitos_habilitacao",
@@ -214,15 +254,16 @@ def avaliar_conformidade(documentos: dict, dados_usuario: dict | None = None) ->
         "detalhe": (
             "Os nomes dos documentos adicionais indicados no TR também constam do ETP."
             if coerentes
-            else f"ETP: {requisitos_etp or '[sem indicação]'}; TR: {adicionais_tr or '[sem documentos adicionais]'}. Confira se o TR reproduz os requisitos do ETP sem criar ou retirar exigências."
+            else f"ETP: {adicionais_etp or '[sem documentos adicionais]'}; TR: {adicionais_tr or '[sem documentos adicionais]'}. Documentos do ETP ausentes no TR: {nomes_ausentes_tr}. Documentos do TR ausentes no ETP: {nomes_ausentes_etp}. Confira se os requisitos são idênticos."
         ),
     })
     if not coerentes:
         alertas.append({
             "tipo": "requisitos_habilitacao_divergentes",
-            "etp": requisitos_etp,
+            "etp": adicionais_etp,
             "tr": adicionais_tr,
             "ausentes_no_etp": nomes_ausentes_etp,
+            "ausentes_no_tr": nomes_ausentes_tr,
         })
 
     amostra_informada = _texto(dados.get("{{AMOST}}")).casefold()
