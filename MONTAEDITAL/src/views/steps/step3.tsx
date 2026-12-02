@@ -251,7 +251,7 @@ export default function Step3({ dados, atualizarDados }: any) {
           <div style={{ marginBottom: "24px" }}>
             <div className="wiz-subsection-title">Documentos Adicionais</div>
             <div style={{ margin: "6px 0 12px", color: "var(--wiz-text-3)", fontSize: "13px", lineHeight: 1.5 }}>
-              Insira <strong>APENAS os documentos adicionais a partir do Documento 12</strong> do Termo de Referência (Documento 12 em diante). Não informe aqui os documentos já previstos até o Documento 11 e não inclua declarações; esses documentos serão adicionados automaticamente ao Edital.
+              Insira <strong>APENAS os documentos adicionais a partir do Documento 11</strong> do Termo de Referência (Documento 11 em diante). Não informe aqui os documentos já previstos até o Documento 11 e não inclua declarações; esses documentos serão adicionados automaticamente ao Edital.
             </div>
 
             <div className="wiz-person-list">
@@ -260,7 +260,7 @@ export default function Step3({ dados, atualizarDados }: any) {
                   .slice(0, index)
                   .filter((item: any) => typeof item === "string" && item.trim() !== "")
                   .length;
-                const numeroDocumento = 12 + documentosAnterioresPreenchidos;
+                const numeroDocumento = 11 + documentosAnterioresPreenchidos;
 
                 return (
                   <div key={index} className="wiz-person-row" style={{ gridTemplateColumns: "1fr 36px" }}>

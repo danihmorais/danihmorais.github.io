@@ -71,7 +71,7 @@ export const mapearDadosWizard = async (dados: any) => {
   const lotesFormatado = qtdLotes > 0 ? `${qtdLotes} (${numeroPorExtenso(qtdLotes)})` : "";
 
   let docText = "";
-  let docCount = 12;
+  let docCount = 11;
   const docs = dados.documentosAdicionais || [];
   for (const doc of docs) {
     const documentoSanitizado = sanitizarDocumentoAdicional(doc);
