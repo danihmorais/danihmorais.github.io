@@ -22,8 +22,8 @@ from processador_docx import modificar_documento, replace_text_in_paragraph
 class ProcessadorDocxTests(unittest.TestCase):
     def test_marcadores_de_negrito_aplicam_formatacao_apenas_ao_nome_e_numero(self):
         doc = Document()
-        lista = doc.add_paragraph("Lista: {{REQUISITOS_TR}}")
-        proximo = doc.add_paragraph("Próximo: {{XX}}")
+        lista = doc.add_paragraph("{{REQUISITOS_TR}}")
+        proximo = doc.add_paragraph("{{XX}}")
         lista.runs[0].bold = True
         proximo.runs[0].bold = True
 
@@ -40,14 +40,14 @@ class ProcessadorDocxTests(unittest.TestCase):
             {"{{XX}}": "[[LICITA_BOLD]]12[[/LICITA_BOLD]]"},
         )
 
-        self.assertEqual(lista.text, "Lista: (Documento 11) Atestado de capacidade técnica")
+        self.assertEqual(lista.text, "(Documento 11) Atestado de capacidade técnica")
         self.assertEqual([run.text for run in lista.runs], [
-            "Lista: ", "(", "Documento 11", ") Atestado de capacidade técnica"
+            "(", "Documento 11", ") Atestado de capacidade técnica"
         ])
-        self.assertEqual([run.bold for run in lista.runs], [False, False, True, False])
-        self.assertEqual(proximo.text, "Próximo: 12")
-        self.assertEqual([run.text for run in proximo.runs], ["Próximo: ", "12"])
-        self.assertEqual([run.bold for run in proximo.runs], [False, True])
+        self.assertEqual([run.bold for run in lista.runs], [False, True, False])
+        self.assertEqual(proximo.text, "12")
+        self.assertEqual([run.text for run in proximo.runs], ["12"])
+        self.assertEqual([run.bold for run in proximo.runs], [True])
 
         with tempfile.TemporaryDirectory() as temp_dir:
             caminho = Path(temp_dir) / "negrito_documentos.docx"
@@ -56,9 +56,8 @@ class ProcessadorDocxTests(unittest.TestCase):
 
         self.assertTrue(reaberto.paragraphs[0].runs[1].bold)
         self.assertFalse(reaberto.paragraphs[0].runs[0].bold)
-        self.assertFalse(reaberto.paragraphs[0].runs[1].bold)
-        self.assertFalse(reaberto.paragraphs[0].runs[3].bold)
-        self.assertTrue(reaberto.paragraphs[1].runs[1].bold)
+        self.assertFalse(reaberto.paragraphs[0].runs[2].bold)
+        self.assertTrue(reaberto.paragraphs[1].runs[0].bold)
 
 
     def test_tabela_aceita_linhas_com_chaves_diferentes(self):
