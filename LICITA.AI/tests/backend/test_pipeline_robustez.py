@@ -36,7 +36,9 @@ class TestValidacaoDoPipelineVindoDoCliente(unittest.TestCase):
             {"id": "GERACAO_DFD", "tipo": "geracao_dfd"},
             {"id": "GERACAO_ETP", "tipo": "geracao_etp"},
             {"id": "GERACAO_TR", "tipo": "geracao_tr"},
-            {"id": "REVISAO_FINAL", "tipo": "geracao_unificada"},
+            {"id": "REVISAO_DFD", "tipo": "geracao_dfd"},
+            {"id": "REVISAO_ETP", "tipo": "geracao_etp"},
+            {"id": "REVISAO_TR", "tipo": "geracao_tr"},
         ])
 
     def test_etapa_legada_de_contratacao_direta_e_rejeitada(self):
@@ -122,6 +124,52 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
     def test_consulta_de_habilitacao_rejeita_pesquisa_textual_vazia(self):
         with self.assertRaisesRegex(RuntimeError, "conteúdo textual"):
             pipeline._validar_pesquisa_habilitacao({"PESQUISA": "  "})
+
+
+class TestAuditoriaMarcasEmLotes(unittest.TestCase):
+    def test_auditoria_de_250_itens_e_dividida_em_chamadas_limitadas(self):
+        itens = [
+            {"numero": indice + 1, "descricao": f"Item de teste {indice + 1} " + ("descrição longa " * 10), "valor": 9999}
+            for indice in range(250)
+        ]
+        dados = {
+            "{{ITENS}}": json.dumps(itens, ensure_ascii=False),
+            "INSTRUCOES_USUARIO": "Preservar a descrição técnica.",
+        }
+        lotes_recebidos = []
+
+        def chamar_ia(prompt, model, temperature=0.3, **opcoes):
+            bloco = prompt.split("DADOS DA CONTRATAÇÃO:\n", 1)[1]
+            dados_prompt = json.loads(bloco)
+            lote = json.loads(dados_prompt["{{ITENS}}"])
+            lotes_recebidos.append(lote)
+            return {
+                "itens": [
+                    {
+                        "numero": item["numero"],
+                        "nome_revisado": item["descricao"],
+                        "motivo": "Nenhuma marca sem justificativa identificada.",
+                    }
+                    for item in lote
+                ]
+            }, "modelo-lote"
+
+        with patch.object(pipeline, "_chamar_ia", side_effect=chamar_ia):
+            resultado, modelo = pipeline._auditar_marcas_em_lotes(
+                "DADOS DA CONTRATAÇÃO:\n__LICITA_PIPE_DADOS_USUARIO__",
+                dados,
+                "unsloth-auto",
+                0.0,
+                {},
+            )
+
+        self.assertEqual(len(lotes_recebidos), 8)
+        self.assertTrue(all(0 < len(lote) <= pipeline.TAMANHO_LOTE_AUDITORIA_MARCAS for lote in lotes_recebidos))
+        numeros = [item["numero"] for lote in lotes_recebidos for item in lote]
+        self.assertEqual(numeros, [str(indice + 1) for indice in range(250)])
+        self.assertEqual(len(resultado["itens"]), 250)
+        self.assertEqual(modelo, "modelo-lote")
+        self.assertNotIn('"valor":', json.dumps(lotes_recebidos, ensure_ascii=False))
 
 
 class TestErroPermanenteNaoRepete(unittest.TestCase):
