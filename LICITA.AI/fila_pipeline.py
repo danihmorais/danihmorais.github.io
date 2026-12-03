@@ -6,6 +6,8 @@ import threading
 import time
 import os
 import re
+from collections import defaultdict
+from decimal import Decimal, InvalidOperation
 
 import httpx
 
@@ -51,10 +53,129 @@ _PIPE_TR = "__LICITA_PIPE_TR__"
 _PIPE_DATA = "__LICITA_PIPE_DADOS_USUARIO__"
 _PIPE_STAGES = "__LICITA_PIPE_ETAPAS__"
 _PIPE_CONSULTA_HABILITACAO = "__LICITA_PIPE_CONSULTA_HABILITACAO__"
+_PIPE_DFD_RESUMO = "__LICITA_PIPE_DFD_RESUMO__"
+_PIPE_ETP_RESUMO = "__LICITA_PIPE_ETP_RESUMO__"
 
 
-def _dados_para_prompt(dados_usuario: dict) -> dict:
-    """Remove imagens/base64 e campos internos antes de enviar os dados ao modelo."""
+def _carregar_lista_prompt(valor) -> list:
+    if isinstance(valor, list):
+        return valor
+    if not isinstance(valor, str) or not valor.strip():
+        return []
+    texto = valor.strip()
+    if texto.startswith("__TABLE__"):
+        texto = texto.replace("__TABLE__", "", 1)
+    try:
+        resultado = json.loads(texto)
+    except (TypeError, json.JSONDecodeError):
+        return []
+    return resultado if isinstance(resultado, list) else []
+
+
+def _numero_decimal_prompt(valor) -> Decimal:
+    try:
+        numero = Decimal(str(valor).strip().replace(",", "."))
+    except (InvalidOperation, ValueError, TypeError):
+        return Decimal("0")
+    return numero if numero.is_finite() else Decimal("0")
+
+
+def _amostrar_indices_prompt(total: int, maximo: int) -> list[int]:
+    if total <= maximo:
+        return list(range(total))
+    if maximo <= 1:
+        return [0]
+    return sorted({round(indice * (total - 1) / (maximo - 1)) for indice in range(maximo)})
+
+
+def _resumir_itens_para_prompt(valor) -> dict:
+    itens = [item for item in _carregar_lista_prompt(valor) if isinstance(item, dict)]
+    por_unidade = defaultdict(lambda: {"itens": 0, "quantidade_total": Decimal("0")})
+    for item in itens:
+        unidade = str(item.get("un") or item.get("unidade") or "Não informada").strip() or "Não informada"
+        grupo = por_unidade[unidade]
+        grupo["itens"] += 1
+        grupo["quantidade_total"] += _numero_decimal_prompt(item.get("qtd", item.get("quantidade", 0)))
+
+    amostra = []
+    for indice in _amostrar_indices_prompt(len(itens), 30):
+        item = itens[indice]
+        descricao = re.sub(r"\s+", " ", str(item.get("descricao") or "").strip())
+        amostra.append({
+            "numero": str(item.get("numero", indice + 1)),
+            "descricao": descricao[:160],
+            "unidade": str(item.get("un") or item.get("unidade") or "").strip(),
+            "quantidade": str(item.get("qtd", item.get("quantidade", ""))),
+        })
+
+    unidades = {
+        unidade: {
+            "itens": dados["itens"],
+            "quantidade_total": format(dados["quantidade_total"].normalize(), "f"),
+        }
+        for unidade, dados in sorted(por_unidade.items(), key=lambda par: par[0].casefold())
+    }
+    return {
+        "quantidade_total_de_itens": len(itens),
+        "distribuicao_por_unidade": unidades,
+        "itens_exemplificativos": amostra,
+        "observacao": (
+            "A amostra não é exaustiva. A lista integral, inclusive descrições, quantidades e valores, "
+            "permanece nos dados originais e é usada pelo backend para montar as tabelas dos documentos."
+        ),
+    }
+
+
+def _resumir_lotes_para_prompt(valor) -> dict:
+    lotes = [lote for lote in _carregar_lista_prompt(valor) if isinstance(lote, dict)]
+    exemplos = []
+    for indice in _amostrar_indices_prompt(len(lotes), 25):
+        lote = lotes[indice]
+        itens = [item for item in lote.get("itens", []) if isinstance(item, dict)]
+        exemplos_itens = []
+        for item in itens[:3]:
+            descricao = re.sub(r"\s+", " ", str(item.get("descricao") or "").strip())
+            exemplos_itens.append({
+                "numero": str(item.get("numero", "")),
+                "descricao": descricao[:120],
+            })
+        exemplos.append({
+            "nome": str(lote.get("nome") or "").strip(),
+            "quantidade_de_itens": len(itens),
+            "itens_exemplificativos": exemplos_itens,
+        })
+    return {
+        "quantidade_total_de_lotes": len(lotes),
+        "lotes_exemplificativos": exemplos,
+        "observacao": "Use os nomes e agrupamentos cadastrados; a relação exemplificativa não substitui a distribuição integral preservada pelo backend.",
+    }
+
+
+def _resumir_documento_para_prompt(documento, campos: tuple[str, ...], limite_total: int = 8000) -> dict:
+    if not isinstance(documento, dict):
+        return {}
+    resumo = {}
+    restante = limite_total
+    for campo in campos:
+        valor = documento.get(campo)
+        if valor is None:
+            continue
+        texto = str(valor).strip()
+        if not texto:
+            continue
+        if len(texto) > restante:
+            if restante <= 0:
+                break
+            texto = texto[:max(0, restante - 24)] + " [trecho resumido]"
+        resumo[campo] = texto
+        restante -= len(texto)
+        if restante <= 0:
+            break
+    return resumo
+
+
+def _dados_para_prompt(dados_usuario: dict, *, resumir_itens: bool = True) -> dict:
+    """Sanitiza os dados e, nas etapas documentais, resume listas extensas de itens e lotes."""
     dados = dict(dados_usuario or {})
     dotacao = str(dados.get("{{DOTACAO}}") or "")
     caminho_imagem = str(dados.get("{{CAMINHO_IMAGEM_DOTACAO}}") or "")
@@ -75,6 +196,26 @@ def _dados_para_prompt(dados_usuario: dict) -> dict:
     ):
         dados.pop(chave, None)
 
+    if resumir_itens:
+        dados["RESUMO_ITENS"] = _resumir_itens_para_prompt(dados.pop("{{ITENS}}", "[]"))
+        dados["LOTES_RESUMO"] = _resumir_lotes_para_prompt(dados.pop("LOTES_DADOS", "[]"))
+    else:
+        itens = _carregar_lista_prompt(dados.get("{{ITENS}}", "[]"))
+        itens_auditoria = []
+        for indice, item in enumerate(itens):
+            if not isinstance(item, dict):
+                continue
+            linha = {
+                "numero": str(item.get("numero", indice + 1)),
+                "descricao": str(item.get("descricao") or "").strip(),
+            }
+            for chave, valor in item.items():
+                if "justific" in str(chave).casefold() and chave not in linha:
+                    linha[str(chave)] = valor
+            itens_auditoria.append(linha)
+        dados["{{ITENS}}"] = json.dumps(itens_auditoria, ensure_ascii=False)
+        dados.pop("LOTES_DADOS", None)
+
     def limpar(valor):
         if isinstance(valor, dict):
             return {str(chave): limpar(item) for chave, item in valor.items() if "base64" not in str(chave).casefold()}
@@ -92,8 +233,8 @@ def _dados_para_prompt(dados_usuario: dict) -> dict:
 _PIPE_MARCADOR_RE = re.compile(r"__LICITA_PIPE_[A-Z_]+__")
 
 
-def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str, dict]) -> str:
-    dados_prompt = _dados_para_prompt(dados_usuario)
+def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str, dict], *, resumir_itens: bool = True) -> str:
+    dados_prompt = _dados_para_prompt(dados_usuario, resumir_itens=resumir_itens)
     substituicoes = {
         _PIPE_DATA: json.dumps(dados_prompt, ensure_ascii=False, indent=2),
         _PIPE_DFD: json.dumps(resultados.get("DFD", {}), ensure_ascii=False, indent=2),
@@ -101,6 +242,20 @@ def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str,
         _PIPE_TR: json.dumps(resultados.get("TR", {}), ensure_ascii=False, indent=2),
         _PIPE_STAGES: json.dumps(resultados, ensure_ascii=False, indent=2),
         _PIPE_CONSULTA_HABILITACAO: json.dumps(resultados.get("CONSULTA_HABILITACAO", {}), ensure_ascii=False, indent=2),
+        _PIPE_DFD_RESUMO: json.dumps(_resumir_documento_para_prompt(
+            resultados.get("DFD", {}),
+            ("OBJETO", "TIPO_OBJ", "JUSTIFICATIVA", "ESTIMATIVA_QUANTIDADES", "RESULTADOS_ESPERADOS"),
+            limite_total=3500,
+        ), ensure_ascii=False, indent=2),
+        _PIPE_ETP_RESUMO: json.dumps(_resumir_documento_para_prompt(
+            resultados.get("ETP", {}),
+            (
+                "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "GARANTIAS_ETP", "SOLUCAO",
+                "MODALIDADE_JUSTIFICATIVA_ETP", "AMOSTRA_ETP", "VISTORIA_ETP",
+                "PARCELAMENTO", "CONCLUSAO",
+            ),
+            limite_total=8000,
+        ), ensure_ascii=False, indent=2),
     }
     # Passada única: um marcador digitado pelo usuário dentro dos dados já inseridos
     # não pode ser reexpandido por uma substituição posterior.

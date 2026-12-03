@@ -30,23 +30,31 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         dados, = (self.dados_base(),)
         resultado = montar_pipeline(dados, "Preservar o objeto e não acrescentar marca.")
         pipeline = resultado["__LICITA_PIPELINE__"]
-        self.assertEqual(pipeline["version"], 9)
+        self.assertEqual(pipeline["version"], 10)
         self.assertEqual(pipeline["model"], "unsloth-auto")
         self.assertEqual(
             [etapa["id"] for etapa in pipeline["etapas"]],
-            ["AUDITORIA_MARCAS", "CONSULTA_HABILITACAO", "GERACAO_DFD", "GERACAO_ETP", "GERACAO_TR", "REVISAO_FINAL"],
+            [
+                "AUDITORIA_MARCAS", "CONSULTA_HABILITACAO", "GERACAO_DFD", "GERACAO_ETP",
+                "GERACAO_TR", "REVISAO_DFD", "REVISAO_ETP", "REVISAO_TR",
+            ],
         )
         self.assertEqual(
             [etapa["tipo"] for etapa in pipeline["etapas"]],
-            ["auditoria_marcas", "consulta_habilitacao", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_unificada"],
+            [
+                "auditoria_marcas", "consulta_habilitacao", "geracao_dfd", "geracao_etp",
+                "geracao_tr", "geracao_dfd", "geracao_etp", "geracao_tr",
+            ],
         )
-        revisao = pipeline["etapas"][-1]
-        self.assertEqual(revisao["id"], "REVISAO_FINAL")
-        self.assertIn("__LICITA_PIPE_DFD__", revisao["prompt"])
-        self.assertIn("__LICITA_PIPE_ETP__", revisao["prompt"])
-        self.assertIn("__LICITA_PIPE_TR__", revisao["prompt"])
-        self.assertIn("corrigindo somente o que efetivamente precisar", revisao["prompt"])
-        self.assertIn("Não gere relatório de conformidade", revisao["prompt"])
+        revisoes = {etapa["id"]: etapa for etapa in pipeline["etapas"] if etapa["id"].startswith("REVISAO_")}
+        self.assertIn("__LICITA_PIPE_DFD__", revisoes["REVISAO_DFD"]["prompt"])
+        self.assertNotIn("__LICITA_PIPE_ETP__", revisoes["REVISAO_DFD"]["prompt"])
+        self.assertIn("__LICITA_PIPE_ETP__", revisoes["REVISAO_ETP"]["prompt"])
+        self.assertIn("__LICITA_PIPE_DFD_RESUMO__", revisoes["REVISAO_ETP"]["prompt"])
+        self.assertIn("__LICITA_PIPE_TR__", revisoes["REVISAO_TR"]["prompt"])
+        self.assertIn("__LICITA_PIPE_ETP_RESUMO__", revisoes["REVISAO_TR"]["prompt"])
+        self.assertNotIn("__LICITA_PIPE_DFD__", revisoes["REVISAO_TR"]["prompt"])
+        self.assertIn("Não gere relatório de conformidade", revisoes["REVISAO_TR"]["prompt"])
 
     def test_campos_e_instrucoes_nao_sao_concatenados_ao_prompt(self):
         dados = self.dados_base()
@@ -109,7 +117,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
             "GERACAO_DFD",
             "GERACAO_ETP",
             "GERACAO_TR",
-            "REVISAO_FINAL",
+            "REVISAO_DFD",
+            "REVISAO_ETP",
+            "REVISAO_TR",
         ]
         for modalidade in ("DISPENSA_EMAIL", "DISPENSA_BLL"):
             with self.subTest(modalidade=modalidade):
