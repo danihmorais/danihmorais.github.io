@@ -20,8 +20,8 @@ def _dados_json() -> str:
 def _prompt_auditoria() -> str:
     return (
         "TAREFA: auditoria restrita dos nomes dos itens. Identifique marca comercial, fabricante, linha "
-        "ou produto inequivocamente proprietário sem justificativa específica. Analise apenas ITENS_NOMES "
-        "e as justificativas presentes nos dados. Não melhore gramática, clareza, precisão, unidade, "
+        "ou produto inequivocamente proprietário sem justificativa específica. Analise apenas as descrições dos itens "
+        "e as justificativas presentes nas instruções do usuário ou no próprio item. Não melhore gramática, clareza, precisão, unidade, "
         "quantidade, medida ou especificação. Se houver marca sem justificativa, remova exclusivamente "
         "o token da marca e preserve todo o restante na mesma ordem. Não substitua marca, não invente "
         "texto e não acrescente características. Números de modelo, padrões, normas e códigos devem ser "
@@ -84,7 +84,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         diretriz_criterio = "Na justificativa de parcelamento, priorize adjudicação por item como regra geral para ampliar a competitividade, desde que tecnicamente viável."
     elif criterio == "LOTE":
         diretriz_criterio = (
-            "O julgamento é por menor preço por lote. Use LOTES_DADOS e os campos de lote dos itens para respeitar exatamente os grupos e nomes cadastrados. Não crie, exclua ou redistribua itens. "
+            "O julgamento é por menor preço por lote. Use LOTES_RESUMO e os campos de lote dos itens para respeitar exatamente os grupos e nomes cadastrados. Não crie, exclua ou redistribua itens. "
             "Desenvolva a motivação técnica do agrupamento a partir do campo RAW_MOTIVO_CRITERIO e dos dados; não invente pesquisa, fornecedores ou economias quantificadas."
         )
     else:
@@ -235,6 +235,47 @@ def _prompt_revisao_final() -> str:
     ])
 
 
+def _prompt_revisao_documento(documento: str) -> str:
+    marcadores = {
+        "DFD": "__LICITA_PIPE_DFD__",
+        "ETP": "__LICITA_PIPE_ETP__",
+        "TR": "__LICITA_PIPE_TR__",
+    }
+    if documento not in marcadores:
+        raise ValueError("Documento de revisão inválido.")
+
+    referencias = []
+    if documento == "ETP":
+        referencias.extend([
+            "DFD DA MESMA CONTRATAÇÃO — REFERÊNCIA RESUMIDA PARA CONFERIR NECESSIDADE, OBJETO E QUANTIDADES:\n__LICITA_PIPE_DFD_RESUMO__",
+            "CONSULTA JURÍDICO-TÉCNICA E PESQUISA DE HABILITAÇÃO REALIZADAS:\n__LICITA_PIPE_CONSULTA_HABILITACAO__",
+        ])
+    elif documento == "TR":
+        referencias.extend([
+            "DFD DA MESMA CONTRATAÇÃO — REFERÊNCIA RESUMIDA:\n__LICITA_PIPE_DFD_RESUMO__",
+            "ETP DA MESMA CONTRATAÇÃO — DECISÕES QUE O TR DEVE RESPEITAR:\n__LICITA_PIPE_ETP_RESUMO__",
+            "CONSULTA JURÍDICO-TÉCNICA E PESQUISA DE HABILITAÇÃO REALIZADAS:\n__LICITA_PIPE_CONSULTA_HABILITACAO__",
+        ])
+
+    verificacoes = {
+        "DFD": "Confira necessidade administrativa, objeto, secretaria/setor, justificativa, estimativa metodológica das quantidades e resultados esperados.",
+        "ETP": "Confira alternativas, solução, requisitos, mercado, parcelamento, sustentabilidade, riscos, estimativas, viabilidade e fundamentação. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
+        "TR": "Confira se as condições são objetivas e executáveis, se obrigações, execução, prazos, local, garantias, amostra e qualificação são proporcionais e se os documentos adicionais coincidem exatamente com os nomes e a ordem definidos no ETP.",
+    }[documento]
+
+    return "\n\n".join([
+        f"TAREFA: revisão técnica e jurídica exclusiva do {documento}. Não redija os demais documentos. Leia o documento integral e corrija somente erros objetivos, omissões relevantes, contradições ou incompatibilidades; preserve a redação adequada.",
+        "DADOS DA CONTRATAÇÃO (fonte factual prioritária; os exemplos do resumo de itens não são exaustivos):\n" + _dados_json(),
+        *referencias,
+        f"{documento} EM REVISÃO — DOCUMENTO PRODUZIDO NESTA SOLICITAÇÃO:\n{marcadores[documento]}",
+        "VERIFICAÇÕES OBRIGATÓRIAS: " + verificacoes,
+        "PRESERVAÇÃO: não altere objeto, itens, unidades, quantidades, valores, percentuais, datas, prazos, locais ou condições informadas. A tabela integral de itens é montada pelo backend a partir dos dados originais do usuário; não tente recriá-la nem enumerar os itens no texto. Não acrescente fatos, exigências, normas, artigos, jurisprudência, documentos ou URLs. Não transforme hipótese em certeza.",
+        "HABILITAÇÃO: diferencie obrigação legal de recomendação. Não crie documentos, licenças, registros, atestados ou índices. No TR, preserve os nomes e a ordem dos documentos adicionais do ETP, sem numeração ou prefixos; a numeração é aplicada pelo backend.",
+        "CORREÇÃO: corrija diretamente somente o campo afetado. Quando não houver problema, mantenha o texto original. Se não houver base segura, não invente solução nem altere o dado.",
+        f"SAÍDA: devolva exclusivamente o bloco JSON {documento}, completo e com todos os campos obrigatórios do esquema estrito do servidor. Não gere relatório de conformidade, checklist, resumo, lista de pendências ou texto fora do JSON."
+    ])
+
+
 def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
     if not isinstance(dados_usuario, dict):
         raise ValueError("Os dados da contratação devem ser enviados como objeto.")
@@ -301,15 +342,20 @@ def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
             "temperature": 0.3,
             "prompt": _prompt_documento(dados, documento, amostra, vistoria),
         })
-    etapas.append({
-        "id": "REVISAO_FINAL",
-        "tipo": "geracao_unificada",
-        "temperature": 0.1,
-        "prompt": _prompt_revisao_final(),
-    })
+    for documento, etapa_tipo in (
+        ("DFD", "geracao_dfd"),
+        ("ETP", "geracao_etp"),
+        ("TR", "geracao_tr"),
+    ):
+        etapas.append({
+            "id": "REVISAO_" + documento,
+            "tipo": etapa_tipo,
+            "temperature": 0.1,
+            "prompt": _prompt_revisao_documento(documento),
+        })
     return {
         "__LICITA_PIPELINE__": {
-            "version": 9,
+            "version": 10,
             "model": "unsloth-auto",
             "temperature": 0.3,
             "etapas": etapas,
