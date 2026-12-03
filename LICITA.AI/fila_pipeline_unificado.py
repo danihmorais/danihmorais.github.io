@@ -637,8 +637,68 @@ TIPOS_ETAPA_PERMITIDOS = frozenset({
     "auditoria_marcas", "geracao_json", "consulta_habilitacao", "geracao_unificada",
     "geracao_dfd", "geracao_etp", "geracao_tr",
 })
-MAX_ETAPAS = 8
+MAX_ETAPAS = 9
 _ETAPA_ID_RE = re.compile(r"[A-Z0-9_]{1,40}")
+
+TAMANHO_LOTE_AUDITORIA_MARCAS = 35
+
+
+def _itens_para_auditoria(dados_usuario: dict) -> list[dict]:
+    bruto = dados_usuario.get("{{ITENS}}", "[]")
+    if isinstance(bruto, list):
+        itens = bruto
+    else:
+        texto = str(bruto or "").strip()
+        if texto.startswith("__TABLE__"):
+            texto = texto.replace("__TABLE__", "", 1)
+        try:
+            itens = json.loads(texto) if texto else []
+        except json.JSONDecodeError:
+            itens = []
+    return [dict(item) for item in itens if isinstance(item, dict)] if isinstance(itens, list) else []
+
+
+def _auditar_marcas_em_lotes(prompt: str, dados_usuario: dict, modelo: str, temperatura: float, opcoes: dict):
+    itens = _itens_para_auditoria(dados_usuario)
+    if not itens:
+        return {"itens": []}, modelo
+
+    instrucoes = str(dados_usuario.get("INSTRUCOES_USUARIO") or "").strip()
+    auditoria_completa = []
+    modelo_resolvido = modelo
+    for inicio in range(0, len(itens), TAMANHO_LOTE_AUDITORIA_MARCAS):
+        lote = []
+        for indice, item in enumerate(itens[inicio:inicio + TAMANHO_LOTE_AUDITORIA_MARCAS], start=inicio):
+            linha = {
+                "numero": str(item.get("numero", indice + 1)),
+                "descricao": str(item.get("descricao") or "").strip(),
+            }
+            for chave, valor in item.items():
+                if "justific" in str(chave).casefold() and chave not in linha:
+                    linha[str(chave)] = valor
+            lote.append(linha)
+
+        dados_lote = {
+            "{{ITENS}}": json.dumps(lote, ensure_ascii=False),
+            "INSTRUCOES_USUARIO": instrucoes,
+        }
+        prompt_lote = _substituir_contextos(prompt, dados_lote, {}, resumir_itens=False)
+        limite = limite_prompt_chars()
+        if len(prompt_lote) > limite:
+            raise ErroPermanente(
+                f"O lote de auditoria de marcas excede o limite de contexto seguro ({len(prompt_lote):,} caracteres; limite {limite:,})."
+            )
+        resposta, modelo_lote = _chamar_ia(prompt_lote, modelo_resolvido, temperatura, **opcoes)
+        resposta = _validar_json_geracao(resposta)
+        itens_resposta = resposta.get("itens")
+        if not isinstance(itens_resposta, list):
+            raise RuntimeError("A auditoria de marcas retornou um lote em formato inválido.")
+        auditoria_completa.extend(itens_resposta)
+        if modelo_lote:
+            modelo_resolvido = modelo_lote
+
+    return {"itens": auditoria_completa}, modelo_resolvido
+
 
 def _temperatura_valida(valor, padrao: float) -> float:
     try:
@@ -927,7 +987,7 @@ def _process_pipeline(job: dict) -> None:
         _write_json(_job_path(job["job_id"], ".processing"), job)
 
         prompt_processado = _substituir_contextos(prompt, dados_usuario, resultados)
-        if etapa_id != "REVISAO_FINAL" and etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_json"}:
+        if not etapa_id.startswith("REVISAO_") and etapa_id != "REVISAO_FINAL" and etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_json"}:
             prompt_processado = _adicionar_documentos_de_referencia(prompt_processado, documentos_anteriores)
 
         limite_prompt = limite_prompt_chars()
@@ -940,7 +1000,11 @@ def _process_pipeline(job: dict) -> None:
         opcoes_chamada = _opcoes_chamada_ia_etapa(etapa_tipo, etapa_id, exigir_amostra_tr=exigir_amostra_tr)
         temperatura_etapa = _temperatura_valida(etapa.get("temperature"), temperatura)
         inicio_stage = time.perf_counter()
-        if opcoes_chamada:
+        if etapa_tipo == "auditoria_marcas":
+            resultado, modelo_resolvido = _auditar_marcas_em_lotes(
+                prompt, dados_usuario, modelo, temperatura_etapa, opcoes_chamada
+            )
+        elif opcoes_chamada:
             resultado, modelo_resolvido = _chamar_ia(prompt_processado, modelo, temperatura_etapa, **opcoes_chamada)
         else:
             resultado, modelo_resolvido = _chamar_ia(prompt_processado, modelo, temperatura_etapa)
