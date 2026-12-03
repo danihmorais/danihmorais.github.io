@@ -91,6 +91,65 @@ class TestFilaPipeline(unittest.TestCase):
         self.assertNotIn(segredo, prompt)
         self.assertIn("Fonte 123.456.789/0001-00", prompt)
 
+    def test_resumo_de_itens_e_lotes_limita_o_contexto_sem_alterar_dados_originais(self):
+        itens = [
+            {
+                "numero": indice + 1,
+                "descricao": f"Material de teste {indice + 1} " + ("descrição técnica extensa " * 8),
+                "un": "UN" if indice % 2 == 0 else "CX",
+                "qtd": 2,
+                "valor": 1234.56,
+            }
+            for indice in range(250)
+        ]
+        lotes = [
+            {
+                "nome": f"Lote {indice + 1}",
+                "itens": itens[indice * 10:(indice + 1) * 10],
+            }
+            for indice in range(25)
+        ]
+        dados = {
+            "{{ITENS}}": json.dumps(itens, ensure_ascii=False),
+            "LOTES_DADOS": json.dumps(lotes, ensure_ascii=False),
+        }
+
+        resumo = _dados_para_prompt(dados)
+        serializado = json.dumps(resumo, ensure_ascii=False)
+
+        self.assertNotIn("{{ITENS}}", resumo)
+        self.assertNotIn("LOTES_DADOS", resumo)
+        self.assertEqual(resumo["RESUMO_ITENS"]["quantidade_total_de_itens"], 250)
+        self.assertEqual(len(resumo["RESUMO_ITENS"]["itens_exemplificativos"]), 30)
+        self.assertEqual(resumo["RESUMO_ITENS"]["itens_exemplificativos"][-1]["numero"], "250")
+        self.assertEqual(resumo["RESUMO_ITENS"]["distribuicao_por_unidade"]["UN"]["itens"], 125)
+        self.assertEqual(resumo["LOTES_RESUMO"]["quantidade_total_de_lotes"], 25)
+        self.assertNotIn('"valor":', serializado)
+        self.assertNotIn("descrição técnica extensa " * 8, serializado)
+        self.assertEqual(len(json.loads(dados["{{ITENS}}"])), 250)
+
+    def test_substitui_contextos_resumidos_de_dfd_e_etp(self):
+        resultado = _substituir_contextos(
+            "__LICITA_PIPE_DFD_RESUMO__\\n__LICITA_PIPE_ETP_RESUMO__",
+            {},
+            {
+                "DFD": {
+                    "OBJETO": "Aquisição de materiais",
+                    "JUSTIFICATIVA": "Reposição de estoque",
+                    "CAMPO_LONGO": "Não deve entrar no resumo.",
+                },
+                "ETP": {
+                    "REQUISITOS_ETP": "Qualificação proporcional.",
+                    "GARANTIAS_ETP": "Garantia de 12 meses.",
+                    "CAMPO_LONGO": "Não deve entrar no resumo.",
+                },
+            },
+        )
+        self.assertIn("Aquisição de materiais", resultado)
+        self.assertIn("Qualificação proporcional.", resultado)
+        self.assertNotIn("Não deve entrar no resumo.", resultado)
+
+
     def test_extrair_json(self):
         resultado = _extrair_json('texto antes {"ok": "sim",} texto depois')
         self.assertEqual(resultado, {"ok": "sim"})
