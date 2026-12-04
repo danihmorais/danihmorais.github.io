@@ -291,18 +291,25 @@ def _apply_segments_to_paragraph(paragraph, segments, extracted_runs_data):
             img_ref = part[len("__IMG__"):]
             try:
                 imagem_match = re.fullmatch(
-                    r"data:image/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})",
+                    r"data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})",
                     img_ref,
                     re.IGNORECASE,
                 )
                 if imagem_match is None:
                     raise ValueError("A imagem deve ser fornecida como data URL base64.")
-                b64_data = imagem_match.group(1)
+                b64_data = imagem_match.group(2)
                 if len(b64_data) > ((2 * 1024 * 1024 + 2) // 3) * 4:
                     raise ValueError("A imagem excede o limite permitido.")
                 imagem_bytes = base64.b64decode(b64_data, validate=True)
                 if not imagem_bytes or len(imagem_bytes) > 2 * 1024 * 1024:
                     raise ValueError("A imagem excede o limite permitido.")
+                if imagem_match.group(1).lower() == "webp":
+                    from PIL import Image
+
+                    imagem = Image.open(io.BytesIO(imagem_bytes))
+                    imagem_convertida = io.BytesIO()
+                    imagem.convert("RGB").save(imagem_convertida, format="PNG")
+                    imagem_bytes = imagem_convertida.getvalue()
                 new_run = paragraph.add_run()
                 new_run.add_picture(io.BytesIO(imagem_bytes), width=Inches(6.0))
             except Exception as exc:
