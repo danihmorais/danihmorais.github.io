@@ -1194,7 +1194,7 @@ def listar_resumos_jobs_sqlite(
     termo = str(busca or "").strip().casefold()
     if termo:
         filtros.append("search_text LIKE ?")
-        parametros.append(termo + "%")
+        parametros.append("%" + termo + "%")
     where = (" WHERE " + " AND ".join(filtros)) if filtros else ""
     conexao = _sqlite_fila_conectar()
     try:
