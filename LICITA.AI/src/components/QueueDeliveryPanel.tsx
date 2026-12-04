@@ -41,6 +41,7 @@ export default function QueueDeliveryPanel({ jobId, statusToken, onResent, onSta
       try {
         const status = await consultarFilaFasePreparatoria(jobId, statusToken);
         if (!ativo) return;
+        setError("");
         setJob(status as JobStatus);
         onStatusChange?.(status as JobStatus);
         const finalizado = ["sent", "failed", "cancelled"].includes(String(status.status || "").toLowerCase());
@@ -49,6 +50,10 @@ export default function QueueDeliveryPanel({ jobId, statusToken, onResent, onSta
       } catch (erro: any) {
         if (!ativo) return;
         setError(erro?.message || "Não foi possível atualizar o acompanhamento.");
+        if (Number(erro?.status) === 404) {
+          setJob({ status: "missing", message: "Esta solicitação não existe mais ou foi removida pela política de retenção." });
+          return;
+        }
         intervalo = Math.min(60000, Math.round(intervalo * 2));
       }
       if (ativo) timer = setTimeout(consultar, intervalo);
