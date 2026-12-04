@@ -87,6 +87,68 @@ _OCR_SEMAPHORE = threading.BoundedSemaphore(max(1, min(2, int(os.getenv("LICITA_
 def _extrair_contexto_documentos_limitado(arquivos):
     with _OCR_SEMAPHORE:
         return extrair_contexto_documentos(arquivos)
+
+
+class _LimiteCorpoSolicitacao:
+    def __init__(self, app_asgi, limite: int):
+        self.app_asgi = app_asgi
+        self.limite = max(1, int(limite))
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or not str(scope.get("path") or "").endswith("/api/gerar-fase-preparatoria"):
+            await self.app_asgi(scope, receive, send)
+            return
+
+        headers = {chave.decode("latin1").lower(): valor.decode("latin1") for chave, valor in scope.get("headers", [])}
+        declarado = headers.get("content-length", "")
+        if declarado.isdigit() and int(declarado) > self.limite:
+            corpo = b'{"detail":"O corpo da solicitacao excede o limite de tamanho permitido."}'
+            await send({
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(corpo)).encode("ascii"))],
+            })
+            await send({"type": "http.response.body", "body": corpo})
+            return
+
+        total = 0
+        excedido = False
+        respostas = []
+
+        async def receber_limitado():
+            nonlocal total, excedido
+            mensagem = await receive()
+            if mensagem.get("type") == "http.request":
+                total += len(mensagem.get("body", b""))
+                if total > self.limite:
+                    excedido = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+            return mensagem
+
+        async def capturar_resposta(mensagem):
+            respostas.append(mensagem)
+
+        try:
+            await self.app_asgi(scope, receber_limitado, capturar_resposta)
+        except Exception:
+            if not excedido:
+                raise
+
+        if excedido:
+            corpo = b'{"detail":"O corpo da solicitacao excede o limite de tamanho permitido."}'
+            await send({
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(corpo)).encode("ascii"))],
+            })
+            await send({"type": "http.response.body", "body": corpo})
+            return
+
+        for mensagem in respostas:
+            await send(mensagem)
+
+
+app.add_middleware(_LimiteCorpoSolicitacao, limite=MAX_REQUEST_BODY_BYTES)
 API_UNSLOTH_KEY = os.getenv("LICITA_UNSLOTH_KEY", os.getenv("API_UNSLOTH", "")).strip()
 UNSLOTH_RAG_KB_ID = os.getenv("LICITA_UNSLOTH_RAG_KB_ID", "").strip()
 UNSLOTH_RAG_TOP_K = max(1, min(20, int(os.getenv("LICITA_UNSLOTH_RAG_TOP_K", "5"))))
