@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from pipeline_prompts import montar_pipeline
+from pipeline_prompts import montar_pipeline, _prompt_auditoria, _prompt_consulta, _prompt_pagamento
 from fila_pipeline import _dados_para_prompt
 
 
@@ -55,6 +55,20 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("__LICITA_PIPE_ETP_RESUMO__", revisoes["REVISAO_TR"]["prompt"])
         self.assertNotIn("__LICITA_PIPE_DFD__", revisoes["REVISAO_TR"]["prompt"])
         self.assertIn("Não gere relatório de conformidade", revisoes["REVISAO_TR"]["prompt"])
+
+    def test_consulta_de_habilitacao_retorna_texto_estruturado_sem_conflito_de_json(self):
+        prompt = _prompt_consulta()
+        self.assertIn("Retorne texto estruturado, não JSON", prompt)
+        self.assertIn("FONTES OFICIAIS CONSULTADAS", prompt)
+        self.assertNotIn("Retorne exclusivamente o objeto JSON", prompt)
+
+    def test_prompts_de_auditoria_e_pagamento_usam_quebras_de_linha_reais(self):
+        auditoria = _prompt_auditoria()
+        pagamento = _prompt_pagamento()
+        self.assertIn("\n\nDADOS DA CONTRATAÇÃO:", auditoria)
+        self.assertIn("\n\nDADOS:", pagamento)
+        self.assertNotIn("\\n\\nDADOS DA CONTRATAÇÃO:", auditoria)
+        self.assertNotIn("\\n\\nDADOS:", pagamento)
 
     def test_ata_de_registro_de_precos_e_aplicada_a_bens_e_servicos(self):
         dados = self.dados_base()
