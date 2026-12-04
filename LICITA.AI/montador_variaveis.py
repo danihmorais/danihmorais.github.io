@@ -205,7 +205,7 @@ def validar_consistencia_dados(dados_usuario: dict) -> None:
         totais_lotes: dict[str, Decimal] = {}
         for indice, item in enumerate(itens, start=1):
             lote = str(item.get("loteId") or item.get("lote") or "").strip()
-            chave = lote.casefold() if lote else f"sem-lote:{indice}"
+            chave = lote.casefold() if lote else "lote-sem-identificacao"
             totais_lotes[chave] = totais_lotes.get(chave, Decimal("0")) + total_linha_item(item)
         valores = list(totais_lotes.values())
         rotulo = "lote"
