@@ -1,18 +1,3 @@
-let temporizadorRascunho: ReturnType<typeof setTimeout> | null = null;
-
-function salvarRascunhoDebounced(conteudo: string): void {
-  if (temporizadorRascunho) clearTimeout(temporizadorRascunho);
-  temporizadorRascunho = setTimeout(() => {
-    try {
-      localStorage.setItem("licita-ai-rascunho-v1", conteudo);
-    } catch (erro) {
-      if (erro instanceof DOMException && erro.name === "QuotaExceededError") {
-        try { window.dispatchEvent(new CustomEvent("licita-ai-storage-quota")); } catch {}
-      }
-    }
-  }, 500);
-}
-
 import React, { useContext, useEffect, useRef, useState, useCallback } from "react";
 import { useToast } from "../components/toast";
 import Step1 from "./steps/step1";
@@ -199,12 +184,14 @@ export default function Wizard() {
   const [rascunhoDisponivel, setRascunhoDisponivel] = useState(false);
   const [rascunhoInicializado, setRascunhoInicializado] = useState(false);
   const [salvamentoConcluido, setSalvamentoConcluido] = useState(false);
+  const [rascunhoAviso, setRascunhoAviso] = useState<string | null>(null);
   const [mostrarPromptModal, setMostrarPromptModal] = useState(false);
   const [mostrarAdminPedidos, setMostrarAdminPedidos] = useState(false);
   const [confirmacaoWizard, setConfirmacaoWizard] = useState<{ title: string; message: string; confirmLabel: string; cancelLabel?: string; variant?: "primary" | "danger"; onConfirm: () => void } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const etapaAnteriorRef = useRef(etapaAtual);
   const beforeUnloadHandlerRef = useRef<((evento: BeforeUnloadEvent) => void) | null>(null);
+  const estadoInicialRascunhoRef = useRef<string | null>(null);
   const importDadosRef = useRef<HTMLInputElement>(null);
   const { theme, toggleTheme } = useContext(ThemeContext);
   const isDark = theme === "dark";
@@ -255,7 +242,7 @@ export default function Wizard() {
     setEtapaAtual(0);
     setMaiorEtapaAlcancada(0);
     setTentouAvancar(false);
-    setEmailEnvio("daniel_assis_morais@hotmail.com");
+    setEmailEnvio("");
     setInstrucoesEnvio("");
     setArquivosEnvio({});
     setMostrarPromptModal(false);
@@ -308,6 +295,7 @@ export default function Wizard() {
   }, [etapaAtual]);
 
   useEffect(() => {
+    estadoInicialRascunhoRef.current = JSON.stringify({ dados, etapaAtual, emailEnvio, instrucoesEnvio });
     try {
       const salvo = localStorage.getItem("licita-ai-rascunho-v1");
       if (salvo) {
@@ -336,11 +324,16 @@ export default function Wizard() {
   }, []);
 
   useEffect(() => {
-    if (!rascunhoInicializado || rascunhoDisponivel) return;
+    if (!rascunhoInicializado) return;
+    const estadoAtual = JSON.stringify({ dados, etapaAtual, emailEnvio, instrucoesEnvio });
+    if (rascunhoDisponivel) {
+      if (estadoInicialRascunhoRef.current === estadoAtual) return;
+      setRascunhoDisponivel(false);
+    }
     try {
-      // Não recria um rascunho vazio logo após o usuário descartar o anterior.
       if (!dadosPreenchidos && !emailEnvio.trim() && !instrucoesEnvio.trim()) {
         localStorage.removeItem("licita-ai-rascunho-v1");
+        setRascunhoAviso(null);
         return;
       }
       const dadosSemImagem = {
@@ -351,9 +344,15 @@ export default function Wizard() {
           .map((bloco: any) => ({ tipo: "texto", texto: String(bloco.texto || "") })),
       };
       const conteudo = JSON.stringify({ versao: 1, dados: dadosSemImagem, etapaAtual: Math.min(4, etapaAtual), emailEnvio, instrucoesEnvio, salvoEm: new Date().toISOString() });
-      if (conteudo.length <= 180_000) localStorage.setItem("licita-ai-rascunho-v1", conteudo);
+      if (conteudo.length > 180_000) {
+        setRascunhoAviso("O preenchimento atual ultrapassa o limite de armazenamento do navegador. O salvamento automático está suspenso; use Exportar para guardar os dados. A última versão salva foi preservada.");
+        return;
+      }
+      localStorage.setItem("licita-ai-rascunho-v1", conteudo);
+      setRascunhoAviso(null);
+      estadoInicialRascunhoRef.current = estadoAtual;
     } catch {
-      // O formulário continua utilizável mesmo se o navegador bloquear o armazenamento local.
+      setRascunhoAviso("Não foi possível salvar automaticamente neste navegador. Verifique o espaço disponível ou use Exportar para guardar os dados.");
     }
   }, [dados, dadosPreenchidos, etapaAtual, emailEnvio, instrucoesEnvio, rascunhoInicializado, rascunhoDisponivel]);
 
@@ -438,10 +437,11 @@ export default function Wizard() {
     }
   };
 
-  const salvarESair = () => {
-    if (rascunhoDisponivel) {
-      showToast("Há um rascunho anterior disponível. Retome-o ou descarte-o antes de salvar este preenchimento.", "info");
-      return;
+  const salvarESair = (): boolean => {
+    const estadoAtual = JSON.stringify({ dados, etapaAtual, emailEnvio, instrucoesEnvio });
+    if (rascunhoDisponivel && estadoInicialRascunhoRef.current === estadoAtual) {
+      showToast("Há um rascunho anterior disponível. Retome-o ou descarte-o antes de sair.", "info");
+      return false;
     }
 
     try {
@@ -461,16 +461,25 @@ export default function Wizard() {
         salvoEm: new Date().toISOString(),
       });
       if (conteudo.length > 180_000) {
-        throw new Error("O preenchimento ultrapassa o limite de armazenamento do navegador. Remova textos extensos ou imagens de dotação e tente novamente.");
+        const mensagem = "O preenchimento ultrapassa o limite de armazenamento do navegador. O rascunho não foi salvo; use Exportar antes de sair.";
+        setRascunhoAviso(mensagem);
+        showToast(mensagem, "error");
+        return false;
       }
       localStorage.setItem("licita-ai-rascunho-v1", conteudo);
-
+      estadoInicialRascunhoRef.current = estadoAtual;
+      setRascunhoDisponivel(false);
+      setRascunhoAviso(null);
       const avisar = beforeUnloadHandlerRef.current;
       if (avisar) window.removeEventListener("beforeunload", avisar);
       beforeUnloadHandlerRef.current = null;
       setSalvamentoConcluido(true);
-    } catch (erro: any) {
-      showToast(erro?.message || "Não foi possível salvar o preenchimento neste navegador.", "error");
+      return true;
+    } catch {
+      const mensagem = "Não foi possível salvar o preenchimento neste navegador. O formulário continua aberto; use Exportar antes de sair.";
+      setRascunhoAviso(mensagem);
+      showToast(mensagem, "error");
+      return false;
     }
   };
 
@@ -490,6 +499,8 @@ export default function Wizard() {
       showToast("Não foi possível restaurar o rascunho salvo.", "error");
     }
     setRascunhoDisponivel(false);
+    setRascunhoAviso(null);
+    estadoInicialRascunhoRef.current = null;
     showToast("Rascunho restaurado. Imagens de dotação e arquivos anexados na etapa final precisam ser anexados novamente.", "info");
   };
 
@@ -497,6 +508,8 @@ export default function Wizard() {
     try {
       localStorage.removeItem("licita-ai-rascunho-v1");
       setRascunhoDisponivel(false);
+      setRascunhoAviso(null);
+      estadoInicialRascunhoRef.current = null;
       showToast("Rascunho descartado.", "success");
     } catch {
       showToast("Não foi possível descartar o rascunho neste navegador.", "error");
@@ -559,11 +572,13 @@ export default function Wizard() {
     if (dadosPreenchidos) {
       setConfirmacaoWizard({
         title: "Sair do formulário?",
-        message: "Há dados preenchidos. O rascunho será salvo, mas não incluirá as imagens de dotação.",
-        confirmLabel: "Sair",
+        message: "Há dados preenchidos. O sistema tentará salvar o rascunho antes de sair; imagens de dotação e arquivos anexados não serão incluídos.",
+        confirmLabel: "Salvar e sair",
         cancelLabel: "Continuar preenchendo",
         variant: "danger",
-        onConfirm: sair,
+        onConfirm: () => {
+          if (salvarESair()) sair();
+        },
       });
       return;
     }
@@ -815,6 +830,11 @@ export default function Wizard() {
         {salvamentoConcluido && (
           <div className="save-exit-notice" role="status">
             <p><strong>Preenchimento salvo neste navegador.</strong> Você já pode fechar esta página. Para continuar depois, acesse o LICITA.AI e escolha “Retomar rascunho”. Imagens de dotação e arquivos anexados na etapa final não são armazenados; será necessário anexá-los novamente.</p>
+          </div>
+        )}
+        {rascunhoAviso && (
+          <div className="save-exit-notice" role="alert">
+            <p>{rascunhoAviso}</p>
           </div>
         )}
         {rascunhoDisponivel && (

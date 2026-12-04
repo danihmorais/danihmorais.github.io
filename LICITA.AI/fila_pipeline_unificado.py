@@ -17,7 +17,7 @@ import unicodedata
 logger = logging.getLogger(__name__)
 
 from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
-from fila_pipeline import ErroPermanente, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
+from fila_pipeline import ErroPermanente, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
 from montador_variaveis import amostra_exigida, arredondar_valor_estimado_decimal, calcular_valor_estimado_decimal
 
 
@@ -28,6 +28,8 @@ class JobCancelado(Exception):
 def _classificar_erro_permanente(exc: Exception) -> bool:
     if isinstance(exc, ErroPermanente):
         return True
+    if isinstance(exc, JSONCorrompidoError):
+        return False
     if isinstance(exc, smtplib.SMTPServerDisconnected):
         return False
     codigo_smtp = getattr(exc, "smtp_code", None)
@@ -56,7 +58,15 @@ def _classificar_erro_permanente(exc: Exception) -> bool:
         return True
     if isinstance(exc, RuntimeError):
         mensagem = str(exc).casefold()
-        if any(token in mensagem for token in ("http 5", "http 429", "http 408", "http 425", "timeout", "timed out", "falha de comunicacao", "falha de comunicação", "conexao", "conexão", "fora do ar")):
+        if any(token in mensagem for token in (
+            "http 5", "http 429", "http 408", "http 425", "timeout", "timed out",
+            "falha de comunicacao", "falha de comunicação", "conexao", "conexão",
+            "fora do ar", "dns", "network is unreachable", "temporary failure",
+            "json inválido", "json invalido", "resposta json", "campos vazios",
+            "campos não textuais ou vazios", "resposta vazia", "não retornou o campo",
+            "não retornou conteúdo", "não contém os campos", "bloco ausente",
+            "campos ausentes", "blocos ausentes",
+        )):
             return False
         return True
     return True
@@ -589,18 +599,8 @@ def _validar_json_unificado(resultado: dict, exigir_amostra_tr: bool = True) -> 
         raise RuntimeError("A resposta JSON unificada deve conter exatamente DFD, ETP e TR (" + "; ".join(detalhe) + ").")
 
     campos_esperados = {
-        "DFD": {"OBJETO", "TIPO_OBJ", "JUSTIFICATIVA", "ESTIMATIVA_QUANTIDADES", "RESULTADOS_ESPERADOS"},
-        "ETP": {
-            "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "ME_EPP_ETP", "JUSTIFICATIVA_PAC", "MERCADO",
-            "SOLUCAO", "CRITERIOS_JUSTIFICATIVA_ETP", "CRITERIOS_SUSTENTABILIDADE",
-            "MODALIDADE_JUSTIFICATIVA_ETP", "PROVIDENCIAS_CONT", "CORRELATAS_INTER",
-            "JUSTIFICATIVA_ESTIMATIVA", "GARANTIAS_ETP", "VISTORIA_ETP", "AMOSTRA_ETP",
-            "PARCELAMENTO", "CONCLUSAO",
-        },
-        "TR": {
-            "REQUISITOS_TR", "OBRIGACOES_CONTRATADA", "OBRIGACOES_CONTRANTE", "QUALIFICACAO_TECNICA",
-            "GARANTIAS_TR", "EXECUCAO", "PRAZO_EXEC", "LOCAL", "AMOSTRA_TR",
-        },
+        nome: set(campos)
+        for nome, campos in _FASE_PREPARATORIA_CAMPOS.items()
     }
     if not exigir_amostra_tr:
         campos_esperados["TR"].discard("AMOSTRA_TR")
@@ -763,7 +763,11 @@ def _validar_pesquisa_habilitacao(resultado: dict) -> dict:
     pesquisa = resultado.get("PESQUISA")
     if not isinstance(pesquisa, str) or not pesquisa.strip():
         raise RuntimeError("A consulta de habilitação não retornou conteúdo textual.")
-    return {"PESQUISA": pesquisa.strip()}
+    texto = pesquisa.strip()
+    limite = 12_000
+    if len(texto) > limite:
+        texto = texto[:limite].rsplit(" ", 1)[0] + "\n[Pesquisa resumida pelo limite de contexto.]"
+    return {"PESQUISA": texto}
 
 
 def _validar_json_pagamento_etapas(resultado: dict) -> dict:
@@ -1307,15 +1311,28 @@ def _recuperar_orfaos(agora: float | None = None) -> int:
 
 
 _worker_thread: threading.Thread | None = None
+_worker_threads: list[threading.Thread] = []
 _worker_stop_event = threading.Event()
+_WORKER_RECOVERY_LOCK = threading.Lock()
+
+
+def _quantidade_workers() -> int:
+    try:
+        configurada = int(os.getenv("LICITA_QUEUE_WORKERS", "1"))
+    except (TypeError, ValueError):
+        configurada = 1
+    return max(1, min(4, configurada))
 
 
 def _worker_loop() -> None:
     ciclo = 0
     while not _worker_stop_event.is_set():
         try:
-            if ciclo % _RECUPERACAO_A_CADA_CICLOS == 0:
-                _recuperar_orfaos()
+            if ciclo % _RECUPERACAO_A_CADA_CICLOS == 0 and _WORKER_RECOVERY_LOCK.acquire(blocking=False):
+                try:
+                    _recuperar_orfaos()
+                finally:
+                    _WORKER_RECOVERY_LOCK.release()
             _process_one_job()
         except Exception:
             logger.exception("Erro inesperado no worker da fila.")
@@ -1324,34 +1341,46 @@ def _worker_loop() -> None:
 
 
 def parar_worker(timeout: float | None = None) -> bool:
-    global _worker_thread
+    global _worker_thread, _worker_threads
     _worker_stop_event.set()
-    thread = _worker_thread
-    if thread is None:
+    threads = list(dict.fromkeys([*(_worker_threads or []), *([_worker_thread] if _worker_thread else [])]))
+    if not threads:
         return True
-    if thread is threading.current_thread():
+    if threading.current_thread() in threads:
         return False
     limite = (
         max(1, int(os.getenv("LICITA_QUEUE_SHUTDOWN_TIMEOUT_SECONDS", "1250")))
         if timeout is None
         else max(0, float(timeout))
     )
-    thread.join(timeout=limite)
-    if thread.is_alive():
-        logger.warning("O worker da fila não encerrou dentro do prazo de shutdown configurado.")
+    deadline = time.monotonic() + limite
+    for thread in threads:
+        thread.join(timeout=max(0, deadline - time.monotonic()))
+    if any(thread.is_alive() for thread in threads):
+        logger.warning("Um ou mais workers da fila não encerraram dentro do prazo de shutdown configurado.")
         return False
     _worker_thread = None
+    _worker_threads = []
     return True
 
 
 def iniciar_worker() -> None:
-    global _worker_thread
-    if _worker_thread is not None and _worker_thread.is_alive():
+    global _worker_thread, _worker_threads
+    if any(thread.is_alive() for thread in _worker_threads) or (_worker_thread and _worker_thread.is_alive()):
         return
     QUEUE_DIR.mkdir(parents=True, exist_ok=True)
     _worker_stop_event.clear()
-    _worker_thread = threading.Thread(target=_worker_loop, name="licita-ai-pipeline-unificado", daemon=True)
-    _worker_thread.start()
+    _worker_threads = [
+        threading.Thread(
+            target=_worker_loop,
+            name=f"licita-ai-pipeline-unificado-{indice + 1}",
+            daemon=True,
+        )
+        for indice in range(_quantidade_workers())
+    ]
+    _worker_thread = _worker_threads[0]
+    for thread in _worker_threads:
+        thread.start()
 
 
 atexit.register(parar_worker)

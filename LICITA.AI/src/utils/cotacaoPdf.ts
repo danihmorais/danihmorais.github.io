@@ -37,6 +37,16 @@ export const extrairObjetoCotacaoPdf = (texto: string) => {
   return normalizarLinha(partes.join(" "));
 };
 
+export const extrairNumerosItensCotacaoPdf = (texto: string): number[] => {
+  const numeros = texto
+    .split(/\r?\n/)
+    .map(normalizarLinha)
+    .map((linha) => linha.match(/^(\d+)\)\s*/)?.[1])
+    .filter((numero): numero is string => Boolean(numero))
+    .map(Number);
+  return [...new Set(numeros)];
+};
+
 export const parseRelatorioCotacaoPdf = (texto: string): ItemCotacaoPdf[] => {
   const linhas = texto
     .split(/\r?\n/)
@@ -48,29 +58,37 @@ export const parseRelatorioCotacaoPdf = (texto: string): ItemCotacaoPdf[] => {
     throw new Error("Tabela-resumo da cotação não encontrada. O PDF deve seguir o padrão do Banco de Preços.");
   }
 
-  const linhasTabela = linhas.slice(inicioTabela + 1);
+  const itensBrutos: Array<{ numero: number; linhas: string[] }> = [];
+  let atual: { numero: number; linhas: string[] } | null = null;
+  for (const linha of linhas.slice(inicioTabela + 1)) {
+    if (/^Detalhamento dos Itens/i.test(linha)) break;
+    const inicio = linha.match(/^(\d+)\)\s*(.*)$/);
+    if (inicio) {
+      if (atual) itensBrutos.push(atual);
+      atual = { numero: Number(inicio[1]), linhas: [inicio[2]] };
+    } else if (atual && !/^Relatório de Cotação:|^Pesquisa realizada entre|^Total Geral/i.test(linha)) {
+      atual.linhas.push(linha);
+    }
+  }
+  if (atual) itensBrutos.push(atual);
+
   const itens: ItemCotacaoPdf[] = [];
   const regexItem =
-    /^(\d+)\)\s*(.*?)\s+(\d+)\s+(\d+(?:[\.,]\d+)?)\s+([A-Za-zÀ-ÿ.]+)\s+R\$\s*([\d.]+,\d{2})\s*(?:\([^)]*\)\s*)?[-–—]\s+R\$\s*([\d.]+,\d{2})/i;
+    /^(.*?)\s+(\d+)\s+(\d+(?:[\.,]\d+)?)\s+([A-Za-zÀ-ÿ0-9²³µ.]+(?:[/.-][A-Za-zÀ-ÿ0-9²³µ.]+)*)\s+R\$\s*([\d.]+,\d{2})\s*(?:\([^)]*\)\s*)?[-–—]\s+R\$\s*([\d.]+,\d{2})$/i;
 
-  for (const linha of linhasTabela) {
+  for (const item of itensBrutos) {
+    const linha = normalizarLinha(item.linhas.join(" "));
     const match = linha.match(regexItem);
-    if (!match) {
-      if (/^Detalhamento dos Itens/i.test(linha)) break;
-      continue;
-    }
-
-    const descricao = normalizarLinha(match[2]);
-    const qtd = parseNumeroBrasileiro(match[4]);
-    const valor = parseNumeroBrasileiro(match[6]);
-
+    if (!match) continue;
+    const descricao = normalizarLinha(match[1]);
+    const qtd = parseNumeroBrasileiro(match[3]);
+    const valor = parseNumeroBrasileiro(match[5]);
     if (!descricao || qtd <= 0 || valor <= 0) continue;
-
     itens.push({
-      numero: Number(match[1]),
+      numero: item.numero,
       descricao,
       qtd,
-      un: match[5].trim(),
+      un: match[4].trim(),
       valor,
     });
   }

@@ -13,7 +13,7 @@ Aplicação web para preparação de documentos de contratação pública, com i
 - `processador_docx.py`: preenchimento dos modelos DOCX.
 - `tests/backend` e `tests/unit`: testes de backend e front-end.
 
-A fila mantém os arquivos JSON como espelho de recuperação e usa um índice SQLite em modo WAL para consultas por `job_id`, status e posição. O banco `queue.sqlite3` é criado automaticamente no diretório configurado em `LICITA_QUEUE_DIR`; os índices são reconstruídos a partir dos arquivos existentes quando necessário. O heartbeat atualiza o arquivo `.processing`; jobs abandonados são recuperados após o limite configurado. O worker continua usando os arquivos para claim e recuperação durante esta etapa de migração. Não compartilhe o diretório da fila entre servidores sem armazenamento e coordenação comuns.
+A fila mantém os arquivos JSON como espelho de recuperação e usa um índice SQLite em modo WAL para consultas por `job_id`, status, posição e resumos administrativos paginados. Os resumos não carregam os dados integrais do pedido nem imagens em base64. O banco `queue.sqlite3` é criado automaticamente no diretório configurado em `LICITA_QUEUE_DIR`; os índices são reconstruídos a partir dos arquivos existentes quando necessário. A exclusão administrativa e a rotina de retenção removem também as linhas correspondentes do SQLite e fazem checkpoint do WAL. O heartbeat atualiza o arquivo `.processing`; jobs abandonados são recuperados após o limite configurado. O worker continua usando os arquivos para claim e recuperação durante esta etapa de migração. Não compartilhe o diretório da fila entre servidores sem armazenamento e coordenação comuns.
 
 ## Configuração
 
@@ -41,9 +41,9 @@ Para habilitar a base de conhecimento **Licitação**, obtenha o `kb_id` no endp
 | `SMTP_USERNAME` | Usuário de autenticação SMTP. |
 | `SMTP_PASSWORD` | Senha SMTP. |
 | `SMTP_FROM` | Endereço remetente dos e-mails. |
-| `LICITA_EMAIL_ALLOWED_DOMAINS` | Lista opcional de domínios permitidos, separados por vírgula. Quando vazia, qualquer domínio com endereço sintaticamente válido é aceito. |
+| `LICITA_EMAIL_ALLOWED_DOMAINS` | Lista de domínios permitidos, separados por vírgula. Quando vazia, usa a lista padrão Gmail, Hotmail, Outlook e domínios `sp.gov.br`. Quando configurada, substitui integralmente a lista padrão. |
 
-Não é exigida confirmação do endereço por código. O sistema valida o formato do e-mail e aplica a lista de domínios permitidos somente quando `LICITA_EMAIL_ALLOWED_DOMAINS` estiver configurada.
+Não é exigida confirmação do endereço por código. O sistema valida o formato do e-mail e aplica a allowlist estrita.
 
 ### Rate limit e proxy reverso
 
@@ -54,10 +54,22 @@ Não é exigida confirmação do endereço por código. O sistema valida o forma
 | `LICITA_IA_RATE_LIMIT` | Limite de chamadas pontuais por identidade de cliente, persistido no SQLite. |
 | `LICITA_QUEUE_RATE_LIMIT` | Limite de criação de pedidos por IP, persistido no SQLite. |
 | `LICITA_QUEUE_EMAIL_RATE_LIMIT` | Limite de criação de pedidos por e-mail, persistido no SQLite. |
-| `LICITA_QUEUE_DIR` | Diretório de persistência dos jobs e arquivos ZIP, conforme `fila.py`. |
+| `LICITA_QUEUE_DIR` | Diretório de persistência dos jobs, SQLite e arquivos ZIP, conforme `fila.py`. |
 | `LICITA_QUEUE_RETENTION_DAYS` | Retenção padrão de arquivos de pedidos concluídos. Padrão: 7 dias. |
+| `LICITA_ADMIN_PASSWORD` | Senha de login do painel administrativo. |
+| `LICITA_ADMIN_TOKEN_SECRET` | Segredo HMAC independente e obrigatório para assinar tokens de sessão administrativa. Não use a senha administrativa como segredo. |
+| `LICITA_IA_ITEM_ALLOWED_ORIGINS` | Origens permitidas para a rota pontual `/api/ia/item`, separadas por vírgula. Padrão: GitHub Pages e localhost de desenvolvimento. |
+| `LICITA_IA_ITEM_RATE_LIMIT` | Limite de chamadas pontuais de IA por IP. Padrão: 5 por janela. |
+| `LICITA_IA_ITEM_RATE_WINDOW` | Janela de rate limit da rota pontual de IA, em segundos. Padrão: 60. |
+| `LICITA_IA_ITEM_MAX_PROMPT_CHARS` | Limite de caracteres do prompt de auditoria por item. Padrão: 100.000. |
+| `LICITA_REQUEST_MAX_BYTES` | Limite do corpo total de `/api/gerar-fase-preparatoria`. Padrão: 40 MiB. |
+| `LICITA_DADOS_USUARIO_MAX_BYTES` | Limite serializado dos dados do formulário. Padrão: 22 MiB. |
+| `LICITA_DOCUMENT_MAX_BYTES` | Limite individual de arquivo enviado. Padrão: 15 MiB. |
+| `LICITA_PDF_MAX_PAGES` | Máximo de páginas de PDF processadas para OCR/contexto. Padrão: 25. |
 
 O endpoint `/metrics` exige `Authorization: Bearer <LICITA_METRICS_TOKEN>`. As métricas incluem contagem de jobs por status, duração e quantidade de execuções por etapa, falhas categorizadas, requisições HTTP e uso de tokens de IA. Não são expostos e-mails nem identificadores individuais de pedidos.
+
+A rota `/api/ia/item` confere o cabeçalho `Origin`, limita chamadas por IP e rejeita prompts acima do limite com HTTP 422. A verificação de origem reduz chamadas disparadas por páginas de terceiros, mas não equivale à autenticação: clientes HTTP não-browser podem forjar esse cabeçalho. Para uma barreira forte contra consumo deliberado da GPU, mantenha rate limit também no proxy reverso ou integre um desafio/token de acesso antes de ampliar a exposição pública.
 
 Não confie em `X-Forwarded-For` de clientes que não pertençam a `LICITA_TRUSTED_PROXY_CIDRS`. O Uvicorn também deve receber apenas os headers de proxy da infraestrutura confiável.
 
@@ -68,6 +80,8 @@ Não confie em `X-Forwarded-For` de clientes que não pertençam a `LICITA_TRUST
 | `LICITA_QUEUE_HEARTBEAT_SECONDS` | Intervalo do heartbeat de jobs em processamento. Padrão: 45 segundos. |
 | `LICITA_QUEUE_STALE_PROCESSING_SECONDS` | Tempo sem heartbeat para considerar um job órfão. Padrão: 300 segundos. |
 | `LICITA_QUEUE_SHUTDOWN_TIMEOUT_SECONDS` | Tempo máximo de espera para encerramento gracioso do worker. Padrão: 1250 segundos. |
+| `LICITA_QUEUE_WORKERS` | Quantidade de workers concorrentes da fila, limitada a 1–4. Padrão: 1; aumente somente após validar concorrência de inferência, memória e estabilidade do Unsloth. |
+| `LICITA_OCR_CONCURRENCY` | Concorrência máxima de processamentos de contexto/OCR. Limitada a 2. Padrão: 1. |
 
 Os arquivos da fila e os ZIPs precisam estar em volume persistente, com permissões de leitura e escrita para o usuário do serviço. O procedimento de backup deve incluir o diretório inteiro da fila, inclusive `queue.sqlite3`, `queue.sqlite3-wal`, `queue.sqlite3-shm` e os arquivos JSON. Antes de copiar o banco, prefira o mecanismo de backup do SQLite ou interrompa o serviço para garantir consistência.
 
@@ -79,18 +93,10 @@ Os arquivos da fila e os ZIPs precisam estar em volume persistente, com permiss�
 As modalidades Dispensa por e-mail (`DISPENSA_EMAIL`) e Dispensa com lances na BLL (`DISPENSA_BLL`) seguem a mesma geração da fase preparatória (DFD, ETP e TR); não há documento autônomo de contratação direcionada a fornecedor específico.
 4. A consulta de habilitação retorna texto livre, incorporado ao contexto das etapas seguintes. A geração do DFD, ETP e TR retorna dados estruturados conforme os JSON Schemas definidos pelo servidor.
 5. DFD, ETP e TR são gerados em etapas separadas; ETP recebe DFD e TR recebe DFD e ETP.
-6. O usuário pode acompanhar o job após recarregar a página, baixar o ZIP com o token de status no cabeçalho e solicitar reenvio somente quando os documentos já foram gerados e o envio SMTP falhou. Os ZIPs permanecem no diretório da fila até a rotina de retenção removê-los.
-
-O worker monta os documentos DOCX e o ZIP. Falhas ao inserir tabelas ou imagens interrompem a geração.
-7. O ZIP é enviado por e-mail e permanece disponível na fila durante o período de retenção para download autenticado.
+6. DFD, ETP e TR passam por revisões específicas por documento, que corrigem somente o necessário e preservam trechos adequados. O worker monta os DOCX e o ZIP depois das revisões. Falhas ao inserir tabelas ou imagens interrompem a geração.
+7. O ZIP é enviado por e-mail e permanece disponível na fila durante o período de retenção para download autenticado. O acompanhamento encerra a consulta quando o job foi removido ou retorna 404.
 
 Tokens de status e confirmação são enviados em cabeçalhos, não na URL. O token de status deve ser tratado como credencial: não o grave em logs nem o compartilhe.
-
-## Importação de itens por planilha
-
-Na etapa de itens, a interface aceita arquivos CSV e XLSX de até 5 MB, com limite de 1.000 itens. A primeira linha deve conter os cabeçalhos; a coluna de descrição é obrigatória. São reconhecidos sinônimos em português para número/item, descrição/especificação, unidade, quantidade e valor/preço unitário. O exemplo fica em `modelos/importacao-itens.csv`.
-
-O parser converte as linhas para os campos `numero`, `descricao`, `un`, `qtd` e `valor`. Revise os itens importados e confira unidades, quantidades e valores antes de enviar a solicitação.
 
 ## Geração e entrega dos documentos
 

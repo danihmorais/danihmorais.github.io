@@ -149,6 +149,8 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
   const [entrando, setEntrando] = useState(false);
   const [itens, setItens] = useState<AdminJob[]>([]);
   const [total, setTotal] = useState(0);
+  const [pagina, setPagina] = useState(1);
+  const [totalPaginas, setTotalPaginas] = useState(1);
   const [statusFiltro, setStatusFiltro] = useState("todos");
   const [buscaDigitada, setBuscaDigitada] = useState("");
   const [busca, setBusca] = useState("");
@@ -176,9 +178,10 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
     setCarregando(true);
     setErro(null);
     try {
-      const resposta = await listarAdminPedidos(sessao, statusFiltro, busca);
+      const resposta = await listarAdminPedidos(sessao, statusFiltro, busca, pagina);
       setItens(resposta.items);
       setTotal(resposta.total);
+      setTotalPaginas(Math.max(1, Number(resposta.total_pages) || 1));
     } catch (falha: unknown) {
       const mensagem = falha instanceof Error ? falha.message : "Não foi possível carregar os pedidos.";
       setErro(mensagem);
@@ -193,7 +196,7 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
     } finally {
       setCarregando(false);
     }
-  }, [statusFiltro, busca]);
+  }, [statusFiltro, busca, pagina]);
 
   useEffect(() => {
     if (token) void carregarPedidos(token);
@@ -556,7 +559,7 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
               </div>
             </section>
             <div className="admin-toolbar">
-              <form className="admin-search" onSubmit={(evento) => { evento.preventDefault(); setBusca(buscaDigitada.trim()); }}>
+              <form className="admin-search" onSubmit={(evento) => { evento.preventDefault(); setPagina(1); setBusca(buscaDigitada.trim()); }}>
                 <input
                   type="search"
                   value={buscaDigitada}
@@ -567,7 +570,7 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
                 <button type="submit" className="button button-secondary">Buscar</button>
               </form>
               <div className="admin-toolbar-actions">
-                <select aria-label="Filtrar por status" value={statusFiltro} onChange={(evento) => setStatusFiltro(evento.target.value)}>
+                <select aria-label="Filtrar por status" value={statusFiltro} onChange={(evento) => { setPagina(1); setStatusFiltro(evento.target.value); }}>
                   <option value="todos">Todos os status</option>
                   <option value="queued">Na fila</option>
                   <option value="processing">Processando</option>
@@ -585,7 +588,17 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
             <div className="admin-body">
             <div className="admin-list-summary">
               <span>{total} {total === 1 ? "pedido encontrado" : "pedidos encontrados"}</span>
-              <span>{atualizadoEm ? "Atualizado às " + new Date(atualizadoEm).toLocaleTimeString("pt-BR") : "Até 300 registros por consulta"} · horários no fuso local do navegador</span>
+              <span>{atualizadoEm ? "Atualizado às " + new Date(atualizadoEm).toLocaleTimeString("pt-BR") : "50 registros por página"} · horários no fuso local do navegador</span>
+            </div>
+
+            <div className="admin-toolbar-actions" aria-label="Paginação dos pedidos">
+              <button type="button" className="button button-secondary" onClick={() => setPagina((atual) => Math.max(1, atual - 1))} disabled={carregando || pagina <= 1}>
+                Página anterior
+              </button>
+              <span aria-live="polite">Página {pagina} de {totalPaginas}</span>
+              <button type="button" className="button button-secondary" onClick={() => setPagina((atual) => Math.min(totalPaginas, atual + 1))} disabled={carregando || pagina >= totalPaginas}>
+                Próxima página
+              </button>
             </div>
 
             {carregando && itens.length === 0 ? (

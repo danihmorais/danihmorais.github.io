@@ -701,6 +701,7 @@ def _sqlite_fila_conectar():
     conexao.execute("PRAGMA journal_mode=WAL")
     conexao.execute("PRAGMA synchronous=NORMAL")
     conexao.execute("PRAGMA busy_timeout=30000")
+    conexao.execute("PRAGMA secure_delete=ON")
     conexao.execute(
         """
         CREATE TABLE IF NOT EXISTS queue_jobs (
@@ -709,13 +710,82 @@ def _sqlite_fila_conectar():
             created_at TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL DEFAULT '',
             file_path TEXT NOT NULL DEFAULT '',
-            payload TEXT NOT NULL
+            payload TEXT NOT NULL,
+            summary_payload TEXT NOT NULL DEFAULT '{}',
+            search_text TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            objeto TEXT NOT NULL DEFAULT '',
+            current_stage TEXT NOT NULL DEFAULT ''
         )
         """
     )
-    conexao.execute("CREATE INDEX IF NOT EXISTS idx_queue_jobs_status_created ON queue_jobs(status, created_at, job_id)")
+    colunas = {str(linha["name"]) for linha in conexao.execute("PRAGMA table_info(queue_jobs)")}
+    for nome, definicao in (
+        ("summary_payload", "TEXT NOT NULL DEFAULT '{}'"),
+        ("search_text", "TEXT NOT NULL DEFAULT ''"),
+        ("email", "TEXT NOT NULL DEFAULT ''"),
+        ("objeto", "TEXT NOT NULL DEFAULT ''"),
+        ("current_stage", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if nome not in colunas:
+            conexao.execute(f"ALTER TABLE queue_jobs ADD COLUMN {nome} {definicao}")
+    conexao.execute("CREATE INDEX IF NOT EXISTS idx_queue_jobs_status_created ON queue_jobs(status, created_at DESC, job_id)")
     conexao.execute("CREATE INDEX IF NOT EXISTS idx_queue_jobs_updated ON queue_jobs(updated_at DESC)")
+    conexao.execute("CREATE INDEX IF NOT EXISTS idx_queue_jobs_email ON queue_jobs(email)")
+    conexao.execute("CREATE INDEX IF NOT EXISTS idx_queue_jobs_objeto ON queue_jobs(objeto)")
+    conexao.execute(
+        """
+        CREATE TABLE IF NOT EXISTS queue_retry_requests (
+            source_job_id TEXT PRIMARY KEY,
+            reserved_until REAL NOT NULL,
+            retry_job_id TEXT NOT NULL DEFAULT '',
+            updated_at REAL NOT NULL
+        )
+        """
+    )
     return conexao
+
+
+def _resumo_sqlite_job(job: dict) -> tuple[str, str, str, str, str]:
+    dados = job.get("dados_usuario") if isinstance(job.get("dados_usuario"), dict) else {}
+    processados = job.get("dados_usuario_processados") or job.get("pipeline_dados_usuario") or {}
+    if not isinstance(processados, dict):
+        processados = {}
+    objeto = str(
+        dados.get("{{OBJETO}}") or dados.get("OBJETO")
+        or processados.get("{{OBJETO}}") or processados.get("OBJETO") or ""
+    )[:500]
+    email = str(job.get("email") or "")[:254]
+    etapa = str(job.get("current_stage") or "")[:100]
+    resumo = {
+        "job_id": str(job.get("job_id") or ""),
+        "status": str(job.get("status") or "unknown"),
+        "email": email,
+        "objeto": objeto,
+        "created_at": job.get("created_at") or job.get("criado_em"),
+        "started_at": job.get("started_at"),
+        "last_attempt_started_at": job.get("last_attempt_started_at"),
+        "completed_at": job.get("completed_at"),
+        "last_error_at": job.get("last_error_at"),
+        "current_stage": etapa,
+        "attempts": int(job.get("attempts", 0) or 0),
+        "resolved_model": job.get("resolved_model"),
+        "completed_stages": job.get("completed_stages", []),
+        "retry_at": job.get("retry_at"),
+        "retry_of": job.get("retry_of"),
+        "last_error": str(job.get("last_error") or "")[:4000],
+        "result": job.get("result"),
+        "failure_notification": job.get("failure_notification"),
+        "attempt_history": job.get("attempt_history", []) if isinstance(job.get("attempt_history"), list) else [],
+        "stage_history": job.get("stage_history", []) if isinstance(job.get("stage_history"), list) else [],
+        "cancel_requested": bool(job.get("cancel_requested")),
+        "cancelled_at": job.get("cancelled_at"),
+        "cancelled_by": job.get("cancelled_by"),
+        "dados_usuario": {"{{OBJETO}}": objeto},
+        "dados_usuario_processados": {},
+    }
+    pesquisa = " ".join((resumo["job_id"], email, objeto, etapa, resumo["last_error"])).casefold()
+    return json.dumps(resumo, ensure_ascii=False, default=str), pesquisa, email, objeto, etapa
 
 
 def _sqlite_fila_gravar(job: dict, caminho: str | Path) -> None:
@@ -729,21 +799,30 @@ def _sqlite_fila_gravar(job: dict, caminho: str | Path) -> None:
     created_at = str(job.get("created_at") or job.get("criado_em") or "")
     updated_at = str(job.get("updated_at") or job.get("atualizado_em") or created_at)
     payload = json.dumps(job, ensure_ascii=False, default=str)
+    resumo, pesquisa, email, objeto, etapa = _resumo_sqlite_job(job)
     conexao = _sqlite_fila_conectar()
     try:
         with conexao:
             conexao.execute(
                 """
-                INSERT INTO queue_jobs(job_id, status, created_at, updated_at, file_path, payload)
-                VALUES(?, ?, ?, ?, ?, ?)
+                INSERT INTO queue_jobs(
+                    job_id, status, created_at, updated_at, file_path, payload,
+                    summary_payload, search_text, email, objeto, current_stage
+                )
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(job_id) DO UPDATE SET
                     status=excluded.status,
                     created_at=CASE WHEN excluded.created_at='' THEN queue_jobs.created_at ELSE excluded.created_at END,
                     updated_at=excluded.updated_at,
                     file_path=excluded.file_path,
-                    payload=excluded.payload
+                    payload=excluded.payload,
+                    summary_payload=excluded.summary_payload,
+                    search_text=excluded.search_text,
+                    email=excluded.email,
+                    objeto=excluded.objeto,
+                    current_stage=excluded.current_stage
                 """,
-                (job_id, status, created_at, updated_at, caminho_str, payload),
+                (job_id, status, created_at, updated_at, caminho_str, payload, resumo, pesquisa, email, objeto, etapa),
             )
     finally:
         conexao.close()
@@ -774,24 +853,29 @@ def _sqlite_fila_reindexar() -> None:
                     status = str(job.get("status") or "").lower() or "unknown"
                     created_at = str(job.get("created_at") or job.get("criado_em") or "")
                     updated_at = str(job.get("updated_at") or job.get("atualizado_em") or created_at)
+                    resumo, pesquisa, email, objeto, etapa = _resumo_sqlite_job(job)
                     conexao.execute(
                         """
-                        INSERT INTO queue_jobs(job_id, status, created_at, updated_at, file_path, payload)
-                        VALUES(?, ?, ?, ?, ?, ?)
+                        INSERT INTO queue_jobs(
+                            job_id, status, created_at, updated_at, file_path, payload,
+                            summary_payload, search_text, email, objeto, current_stage
+                        )
+                        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(job_id) DO UPDATE SET
                             status=excluded.status,
                             created_at=CASE WHEN excluded.created_at='' THEN queue_jobs.created_at ELSE excluded.created_at END,
                             updated_at=excluded.updated_at,
                             file_path=excluded.file_path,
-                            payload=excluded.payload
+                            payload=excluded.payload,
+                            summary_payload=excluded.summary_payload,
+                            search_text=excluded.search_text,
+                            email=excluded.email,
+                            objeto=excluded.objeto,
+                            current_stage=excluded.current_stage
                         """,
                         (
-                            str(job["job_id"]),
-                            status,
-                            created_at,
-                            updated_at,
-                            str(arquivo),
-                            json.dumps(job, ensure_ascii=False, default=str),
+                            str(job["job_id"]), status, created_at, updated_at, str(arquivo),
+                            json.dumps(job, ensure_ascii=False, default=str), resumo, pesquisa, email, objeto, etapa,
                         ),
                     )
             _SQLITE_FILA_INICIALIZADO = True
@@ -998,6 +1082,140 @@ def obter_metricas_fila_sqlite(limite: int = 5000) -> dict:
         "failures": failures,
         "sampled_jobs": len(payload_rows),
     }
+
+
+
+
+
+def remover_job_sqlite(job_id: str) -> None:
+    conexao = _sqlite_fila_conectar()
+    try:
+        with conexao:
+            conexao.execute("DELETE FROM queue_jobs WHERE job_id = ?", (str(job_id),))
+            conexao.execute("DELETE FROM queue_retry_requests WHERE source_job_id = ? OR retry_job_id = ?", (str(job_id), str(job_id)))
+        conexao.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conexao.close()
+
+
+def limpar_jobs_sqlite_orfaos(preservar_job_ids: set[str]) -> int:
+    _sqlite_fila_reindexar()
+    conexao = _sqlite_fila_conectar()
+    try:
+        registros = conexao.execute("SELECT job_id FROM queue_jobs").fetchall()
+        orfaos = [str(linha["job_id"]) for linha in registros if str(linha["job_id"]) not in preservar_job_ids]
+        if not orfaos:
+            return 0
+        with conexao:
+            conexao.executemany("DELETE FROM queue_jobs WHERE job_id = ?", ((job_id,) for job_id in orfaos))
+            conexao.executemany("DELETE FROM queue_retry_requests WHERE source_job_id = ? OR retry_job_id = ?", ((job_id, job_id) for job_id in orfaos))
+        conexao.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return len(orfaos)
+    finally:
+        conexao.close()
+
+
+def reservar_reenvio_sqlite(source_job_id: str, cooldown_seconds: int = 900, agora: float | None = None) -> bool:
+    instante = time.time() if agora is None else float(agora)
+    prazo = instante + max(60, int(cooldown_seconds))
+    conexao = _sqlite_fila_conectar()
+    try:
+        conexao.execute("BEGIN IMMEDIATE")
+        registro = conexao.execute(
+            "SELECT reserved_until FROM queue_retry_requests WHERE source_job_id = ?",
+            (str(source_job_id),),
+        ).fetchone()
+        if registro is not None and float(registro["reserved_until"]) > instante:
+            conexao.rollback()
+            return False
+        conexao.execute(
+            """
+            INSERT INTO queue_retry_requests(source_job_id, reserved_until, retry_job_id, updated_at)
+            VALUES(?, ?, '', ?)
+            ON CONFLICT(source_job_id) DO UPDATE SET
+                reserved_until=excluded.reserved_until,
+                retry_job_id='',
+                updated_at=excluded.updated_at
+            """,
+            (str(source_job_id), prazo, instante),
+        )
+        conexao.commit()
+        return True
+    except Exception:
+        conexao.rollback()
+        raise
+    finally:
+        conexao.close()
+
+
+def confirmar_reenvio_sqlite(source_job_id: str, retry_job_id: str, cooldown_seconds: int = 900) -> None:
+    instante = time.time()
+    conexao = _sqlite_fila_conectar()
+    try:
+        with conexao:
+            conexao.execute(
+                """
+                UPDATE queue_retry_requests
+                SET retry_job_id = ?, reserved_until = ?, updated_at = ?
+                WHERE source_job_id = ?
+                """,
+                (str(retry_job_id), instante + max(60, int(cooldown_seconds)), instante, str(source_job_id)),
+            )
+    finally:
+        conexao.close()
+
+
+def liberar_reenvio_sqlite(source_job_id: str) -> None:
+    conexao = _sqlite_fila_conectar()
+    try:
+        with conexao:
+            conexao.execute(
+                "DELETE FROM queue_retry_requests WHERE source_job_id = ? AND retry_job_id = ''",
+                (str(source_job_id),),
+            )
+    finally:
+        conexao.close()
+
+
+def listar_resumos_jobs_sqlite(
+    status: str | None = None,
+    busca: str | None = None,
+    limite: int = 100,
+    deslocamento: int = 0,
+) -> tuple[list[dict], int]:
+    _sqlite_fila_reindexar()
+    limite = max(1, min(int(limite), 500))
+    deslocamento = max(0, int(deslocamento))
+    filtros = []
+    parametros: list[object] = []
+    if status and status.lower() != "todos":
+        filtros.append("status = ?")
+        parametros.append(status.lower())
+    termo = str(busca or "").strip().casefold()
+    if termo:
+        filtros.append("search_text LIKE ?")
+        parametros.append("%" + termo + "%")
+    where = (" WHERE " + " AND ".join(filtros)) if filtros else ""
+    conexao = _sqlite_fila_conectar()
+    try:
+        total = int(conexao.execute("SELECT COUNT(*) FROM queue_jobs" + where, parametros).fetchone()[0])
+        registros = conexao.execute(
+            "SELECT summary_payload FROM queue_jobs" + where
+            + " ORDER BY created_at DESC, job_id DESC LIMIT ? OFFSET ?",
+            [*parametros, limite, deslocamento],
+        ).fetchall()
+        resultado = []
+        for registro in registros:
+            try:
+                resumo = json.loads(registro["summary_payload"])
+            except (TypeError, ValueError):
+                continue
+            if isinstance(resumo, dict):
+                resultado.append(resumo)
+        return resultado, total
+    finally:
+        conexao.close()
+
 
 
 def listar_jobs_sqlite(status: str | None = None, limite: int = 500) -> list[dict]:

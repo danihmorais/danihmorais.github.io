@@ -336,10 +336,21 @@ class TestHeartbeatEFimDeWorker(unittest.TestCase):
 
     def test_worker_aceita_sinal_de_encerramento(self):
         pipeline._worker_stop_event.clear()
-        with patch.object(pipeline, "_worker_thread", None):
+        with (
+            patch.object(pipeline, "_worker_thread", None),
+            patch.object(pipeline, "_worker_threads", []),
+        ):
             self.assertTrue(pipeline.parar_worker(timeout=0))
         self.assertTrue(pipeline._worker_stop_event.is_set())
         pipeline._worker_stop_event.clear()
+
+    def test_quantidade_de_workers_e_limitada_e_mantem_padrao_unitario(self):
+        with patch.dict(os.environ, {"LICITA_QUEUE_WORKERS": "99"}):
+            self.assertEqual(pipeline._quantidade_workers(), 4)
+        with patch.dict(os.environ, {"LICITA_QUEUE_WORKERS": "2"}):
+            self.assertEqual(pipeline._quantidade_workers(), 2)
+        with patch.dict(os.environ, {"LICITA_QUEUE_WORKERS": "valor-invalido"}):
+            self.assertEqual(pipeline._quantidade_workers(), 1)
 
 
 

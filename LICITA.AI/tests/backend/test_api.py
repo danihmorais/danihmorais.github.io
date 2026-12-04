@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from io import BytesIO
 import os
@@ -219,7 +220,8 @@ class LicitaBackendTests(unittest.TestCase):
         prompts_por_id = {etapa["id"]: etapa["prompt"] for etapa in pipeline["etapas"]}
         self.assertIn("__LICITA_PIPE_DFD__", prompts_por_id["GERACAO_ETP"])
         self.assertIn("__LICITA_PIPE_DFD__", prompts_por_id["GERACAO_TR"])
-        self.assertIn("__LICITA_PIPE_ETP__", prompts_por_id["GERACAO_TR"])
+        self.assertIn("__LICITA_PIPE_ETP_RESUMO__", prompts_por_id["GERACAO_TR"])
+        self.assertNotIn("__LICITA_PIPE_ETP__", prompts_por_id["GERACAO_TR"])
         self.assertIn("__LICITA_PIPE_DFD_RESUMO__", prompts_por_id["REVISAO_ETP"])
         self.assertIn("__LICITA_PIPE_ETP_RESUMO__", prompts_por_id["REVISAO_TR"])
         self.assertTrue(all("Objeto atual" not in etapa["prompt"] for etapa in pipeline["etapas"]))
@@ -278,6 +280,25 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertFalse(captura)
         return
 
+    def test_ia_item_rejeita_origem_ausente(self):
+        with TestClient(app) as client:
+            resposta = client.post(
+                "/api/ia/item",
+                json={"tarefa": "melhorar_descricao", "descricao": "Caneta", "unidade": "UN"},
+            )
+        self.assertEqual(resposta.status_code, 403)
+
+    def test_ia_item_retorna_422_quando_auditoria_excede_limite_de_prompt(self):
+        itens = [{"numero": indice, "descricao": "x" * 2000} for indice in range(1, 61)]
+        with TestClient(app) as client:
+            resposta = client.post(
+                "/api/ia/item",
+                headers={"Origin": "https://danihmorais.github.io"},
+                json={"tarefa": "auditoria_marcas", "itens": itens},
+            )
+        self.assertEqual(resposta.status_code, 422, resposta.text)
+        self.assertIn("limite de contexto", resposta.json()["detail"])
+
     def test_ia_item_usa_modelo_e_schema_controlados_pelo_servidor(self):
         captura = {}
 
@@ -299,6 +320,7 @@ class LicitaBackendTests(unittest.TestCase):
         ):
             response = client.post(
                 "/api/ia/item",
+                headers={"Origin": "https://danihmorais.github.io"},
                 json={
                     "tarefa": "auditoria_marcas",
                     "itens": [{"numero": 1, "descricao": "Caderno Tilibra universitário"}],
@@ -358,7 +380,7 @@ class LicitaBackendTests(unittest.TestCase):
         with patch.dict(os.environ, {"LICITA_TRUSTED_PROXY_CIDRS": "127.0.0.1/32"}):
             self.assertEqual(main._client_identity(Requisicao()), "198.51.100.5")
 
-    def test_email_permitido_aceita_dominios_publicos_e_sp_gov_br(self):
+    def test_email_permitido_obedece_lista_configurada_inclusive_provedores_publicos(self):
         emails = [
             "usuario@hotmail.com",
             "usuario@outlook.com",
@@ -370,7 +392,14 @@ class LicitaBackendTests(unittest.TestCase):
         with patch.dict(os.environ, {"LICITA_EMAIL_ALLOWED_DOMAINS": "example.com"}):
             for email in emails:
                 with self.subTest(email=email):
-                    self.assertTrue(main._email_permitido(email))
+                    self.assertFalse(main._email_permitido(email))
+
+    def test_email_permitido_usa_lista_padrao_quando_nao_configurada(self):
+        with patch.dict(os.environ, {"LICITA_EMAIL_ALLOWED_DOMAINS": ""}):
+            self.assertTrue(main._email_permitido("usuario@gmail.com"))
+            self.assertTrue(main._email_permitido("usuario@hotmail.com"))
+            self.assertTrue(main._email_permitido("usuario@prefeitura.sp.gov.br"))
+            self.assertFalse(main._email_permitido("usuario@example.com"))
 
     def test_email_permitido_preserva_lista_configurada_e_rejeita_sufixos_falsos(self):
         with patch.dict(os.environ, {"LICITA_EMAIL_ALLOWED_DOMAINS": "example.com"}):
@@ -578,13 +607,18 @@ class LicitaBackendTests(unittest.TestCase):
         senha_original = main.ADMIN_PASSWORD
         main.ADMIN_PASSWORD = "senha-admin-teste"
         try:
-            with TestClient(app) as client:
-                login = client.post("/api/admin/login", json={"password": "senha-admin-teste"})
-                self.assertEqual(login.status_code, 200, login.text)
-                token = login.json()["token"]
-                return callback(client, token)
+            with patch.dict(os.environ, {"LICITA_ADMIN_TOKEN_SECRET": "segredo-hmac-teste"}):
+                with TestClient(app) as client:
+                    login = client.post("/api/admin/login", json={"password": "senha-admin-teste"})
+                    self.assertEqual(login.status_code, 200, login.text)
+                    token = login.json()["token"]
+                    return callback(client, token)
         finally:
             main.ADMIN_PASSWORD = senha_original
+
+    def test_segredo_hmac_administrativo_nao_usa_senha_como_fallback(self):
+        with patch.dict(os.environ, {"LICITA_ADMIN_PASSWORD": "senha-admin", "LICITA_ADMIN_TOKEN_SECRET": ""}):
+            self.assertEqual(main._admin_token_secret(), "")
 
     def test_painel_admin_exige_token_e_lista_pedidos(self):
         def executar(client, token):
@@ -822,6 +856,36 @@ class TestEntregaZipAutenticada(unittest.TestCase):
             resposta = client.post("/api/gerar-fase-preparatoria", json=payload)
         self.assertEqual(resposta.status_code, 422)
         self.assertIn("marcador de imagem", resposta.json()["detail"])
+
+    def test_middleware_rejeita_corpo_multipart_em_blocos_acima_do_limite(self):
+        async def app_falsa(scope, receive, send):
+            while True:
+                mensagem = await receive()
+                if not mensagem.get("more_body", False):
+                    break
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+        mensagens = iter([
+            {"type": "http.request", "body": b"1234", "more_body": True},
+            {"type": "http.request", "body": b"5678", "more_body": False},
+        ])
+        respostas = []
+
+        async def receber():
+            return next(mensagens)
+
+        async def enviar(mensagem):
+            respostas.append(mensagem)
+
+        middleware = main._LimiteCorpoSolicitacao(app_falsa, limite=6)
+        asyncio.run(middleware(
+            {"type": "http", "path": "/api/gerar-fase-preparatoria", "headers": []},
+            receber,
+            enviar,
+        ))
+        inicio = next(mensagem for mensagem in respostas if mensagem["type"] == "http.response.start")
+        self.assertEqual(inicio["status"], 413)
 
     def test_endpoint_rejeita_marcador_de_tabela_enviado_pelo_usuario(self):
         payload = {

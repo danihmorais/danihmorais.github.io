@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from io import BytesIO
 from pathlib import Path
@@ -36,6 +37,7 @@ except ImportError:  # pragma: no cover - dependência obrigatória em produçã
 
 MAX_DOCUMENT_CHARS = 45_000
 MAX_CONTEXT_CHARS = 100_000
+MAX_PDF_PAGES = max(1, int(os.getenv("LICITA_PDF_MAX_PAGES", "25")))
 MIN_TEXT_FOR_OCR_PAGE = 80
 OCR_DPI = 220
 OCR_LANG = "por+eng"
@@ -127,6 +129,8 @@ def _ocr_pdf(data: bytes) -> str:
     paginas: list[str] = []
     try:
         with fitz.open(stream=data, filetype="pdf") as documento:
+            if documento.page_count > MAX_PDF_PAGES:
+                raise ValueError(f"O PDF contém {documento.page_count} páginas; o limite é {MAX_PDF_PAGES}.")
             for numero, pagina in enumerate(documento, start=1):
                 texto_nativo = _normalizar_texto(pagina.get_text("text") or "")
                 if len(texto_nativo) >= MIN_TEXT_FOR_OCR_PAGE:
@@ -195,7 +199,9 @@ def _extrair_pdf(data: bytes) -> str:
     if PdfReader is None:
         raise RuntimeError("A biblioteca pypdf não está disponível no backend.")
     leitor = PdfReader(BytesIO(data))
-    # extract_text() é caro; extrai uma única vez por página.
+    quantidade_paginas = len(leitor.pages)
+    if quantidade_paginas > MAX_PDF_PAGES:
+        raise ValueError(f"O PDF contém {quantidade_paginas} páginas; o limite é {MAX_PDF_PAGES}.")
     textos_paginas = [_normalizar_texto(pagina.extract_text() or "") for pagina in leitor.pages]
     texto_nativo = _normalizar_texto(
         "\n\n".join(

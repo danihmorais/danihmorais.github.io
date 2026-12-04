@@ -93,6 +93,17 @@ class TestDocumentosContexto(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nenhum deles foi reconhecido"):
             extrair_anexos_dfd_etp_tr(texto, "edital.txt")
 
+    def test_pdf_com_excesso_de_paginas_e_rejeitado_antes_do_ocr(self):
+        from documentos_contexto import MAX_PDF_PAGES, _extrair_pdf
+
+        class Leitor:
+            def __init__(self, _stream):
+                self.pages = [object()] * (MAX_PDF_PAGES + 1)
+
+        with patch("documentos_contexto.PdfReader", Leitor):
+            with self.assertRaisesRegex(ValueError, "limite"):
+                _extrair_pdf(b"%PDF-falso")
+
     def test_formato_nao_suportado(self):
         with self.assertRaisesRegex(ValueError, "Formato não suportado"):
             extrair_texto_arquivo("edital.rtf", b"texto")

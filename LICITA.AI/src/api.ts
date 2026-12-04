@@ -54,7 +54,9 @@ export const consultarFilaFasePreparatoria = async (jobId: string, statusToken?:
       const erroJson = await response.json();
       detalhe = erroJson?.detail || detalhe;
     } catch {}
-    throw new Error(detalhe);
+    const erro = new Error(detalhe) as Error & { status?: number };
+    erro.status = response.status;
+    throw erro;
   }
   return response.json();
 };
@@ -249,8 +251,9 @@ export async function listarAdminPedidos(
   token: string,
   status = "todos",
   q = "",
-): Promise<{ items: AdminJob[]; total: number; generated_at: string }> {
-  const params = new URLSearchParams({ status, limit: "300" });
+  page = 1,
+): Promise<{ items: AdminJob[]; total: number; page: number; limit: number; total_pages: number; generated_at: string }> {
+  const params = new URLSearchParams({ status, limit: "50", page: String(page) });
   if (q.trim()) params.set("q", q.trim());
   const response = await fetch(BASE_URL + "/licita/api/admin/jobs?" + params.toString(), {
     headers: { Authorization: "Bearer " + token },
