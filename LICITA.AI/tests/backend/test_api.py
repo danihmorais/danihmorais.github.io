@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from io import BytesIO
 import os
@@ -853,6 +854,33 @@ class TestEntregaZipAutenticada(unittest.TestCase):
             resposta = client.post("/api/gerar-fase-preparatoria", json=payload)
         self.assertEqual(resposta.status_code, 422)
         self.assertIn("marcador de imagem", resposta.json()["detail"])
+
+    def test_middleware_rejeita_corpo_multipart_em_blocos_acima_do_limite(self):
+        async def app_falsa(scope, receive, send):
+            await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+        mensagens = iter([
+            {"type": "http.request", "body": b"1234", "more_body": True},
+            {"type": "http.request", "body": b"5678", "more_body": False},
+        ])
+        respostas = []
+
+        async def receber():
+            return next(mensagens)
+
+        async def enviar(mensagem):
+            respostas.append(mensagem)
+
+        middleware = main._LimiteCorpoSolicitacao(app_falsa, limite=6)
+        asyncio.run(middleware(
+            {"type": "http", "path": "/api/gerar-fase-preparatoria", "headers": []},
+            receber,
+            enviar,
+        ))
+        inicio = next(mensagem for mensagem in respostas if mensagem["type"] == "http.response.start")
+        self.assertEqual(inicio["status"], 413)
 
     def test_endpoint_rejeita_marcador_de_tabela_enviado_pelo_usuario(self):
         payload = {
