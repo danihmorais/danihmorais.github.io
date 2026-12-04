@@ -129,7 +129,9 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         diretriz_objeto,
         "O OBJETO deve informar o Município de " + MUNICIPIO + ", vigência e secretaria/setor destinatário, conforme os dados. Mencione convênio, recurso vinculado ou programa governamental somente se estiver nos dados.",
         "A JUSTIFICATIVA deve conter motivação administrativa detalhada, interesse público, necessidade institucional, impactos da não contratação, alinhamento ao planejamento e continuidade administrativa.",
-        "ESTIMATIVA_QUANTIDADES deve conter memória metodológica baseada nas quantidades e necessidades informadas; só mencione processo anterior quando documento de referência comprovar."
+        "ESTIMATIVA_QUANTIDADES deve conter memória metodológica baseada nas quantidades e necessidades informadas; só mencione processo anterior quando documento de referência comprovar.",
+        "RESULTADOS_ESPERADOS deve apresentar resultados administrativos verificáveis, continuidade do serviço, eficiência, qualidade, economicidade e indicadores de acompanhamento compatíveis com o objeto, sem inventar metas numéricas.",
+        "Profundidade mínima do DFD: JUSTIFICATIVA deve desenvolver necessidade, interesse público, finalidade, público atendido, consequência da não contratação e vínculo com o planejamento, em parágrafos completos; ESTIMATIVA_QUANTIDADES deve explicar fontes, período de consumo, memória de cálculo, premissas e limitações; RESULTADOS_ESPERADOS deve relacionar entregas e efeitos práticos à necessidade."
     ])
 
     regras_etp = "\n".join([
@@ -151,7 +153,8 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         amostra_etp,
         "PARCELAMENTO: analise parcelamento por item, lote ou global considerando economicidade, eficiência, competitividade, planejamento e dados fornecidos. " + diretriz_criterio,
         "CONCLUSAO: conclua sobre viabilidade, adequação da solução e providências pendentes, sem suprir lacunas com fatos inventados.",
-        "ME/EPP observar LC 123/2006; sustentabilidade abordar impactos ambientais, logística reversa, descarte, durabilidade e eficiência quando pertinentes."
+        "ME/EPP observar LC 123/2006; sustentabilidade abordar impactos ambientais, logística reversa, descarte, durabilidade e eficiência quando pertinentes.",
+        "Profundidade mínima do ETP: MERCADO deve comparar alternativas e soluções viáveis por critérios técnicos, econômicos, operacionais e de risco, distinguindo evidências disponíveis de hipóteses; SOLUCAO deve justificar a solução integral e seu ciclo de vida, implantação, suporte, manutenção, compatibilidade e destinação final quando pertinentes; ME_EPP_ETP, GARANTIAS_ETP, MODALIDADE_JUSTIFICATIVA_ETP e CONCLUSAO devem conter motivação individual ligada aos dados e às consequências práticas, sem parágrafos genéricos ou repetição de fórmulas."
     ])
 
     regras_tr = "\n".join([
@@ -165,7 +168,8 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         diretriz_execucao,
         "PRAZO_EXEC: redija prazo completo, por extenso e em algarismos, somente quando houver prazo informado.",
         "LOCAL: detalhe o local de entrega ou execução com base nos dados. O local é no Município de " + MUNICIPIO + "; não invente endereço específico ou horário não informado.",
-        amostra_tr
+        amostra_tr,
+        "Profundidade mínima do TR: OBRIGACOES_CONTRATADA e OBRIGACOES_CONTRANTE devem separar deveres concretos e fiscalizáveis, adequados ao objeto; EXECUCAO deve descrever sequência operacional, ordens de fornecimento/serviço, prazos informados, recebimento, aceite e correção de falhas; QUALIFICACAO_TECNICA deve exigir somente prova indispensável e proporcional; AMOSTRA_TR, quando exigida, deve indicar critérios objetivos e procedimento de avaliação. Não invente quantitativos de obrigações, prazos, endereços ou condições."
     ])
 
     return "\n\n".join([
