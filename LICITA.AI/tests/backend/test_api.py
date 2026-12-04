@@ -813,6 +813,26 @@ class TestEntregaZipAutenticada(unittest.TestCase):
         self.assertEqual(resposta.status_code, 409)
         enqueue.assert_not_called()
 
+    def test_endpoint_rejeita_caminho_local_em_marcador_de_imagem(self):
+        payload = {
+            "email": "teste@example.com",
+            "dados_usuario": {"{{DOTACAO}}": "__IMG__/etc/passwd"},
+        }
+        with TestClient(app) as client:
+            resposta = client.post("/api/gerar-fase-preparatoria", json=payload)
+        self.assertEqual(resposta.status_code, 422)
+        self.assertIn("marcador de imagem", resposta.json()["detail"])
+
+    def test_endpoint_rejeita_marcador_de_tabela_enviado_pelo_usuario(self):
+        payload = {
+            "email": "teste@example.com",
+            "dados_usuario": {"{{OBJETO}}": "__TABLE__[]"},
+        }
+        with TestClient(app) as client:
+            resposta = client.post("/api/gerar-fase-preparatoria", json=payload)
+        self.assertEqual(resposta.status_code, 422)
+        self.assertIn("Marcadores de tabela", resposta.json()["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

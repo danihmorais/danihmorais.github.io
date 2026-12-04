@@ -73,10 +73,14 @@ def _prompt_consulta() -> str:
 
 
 def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) -> str:
-    instrumento_arp = _texto(dados, "{{INSTRUMENTO}}").upper() == "ARP"
+    instrumento_ata = _texto(dados, "{{INSTRUMENTO}}").upper() in {"ATA", "ARP"}
     criterio = _texto(dados, "{{CRITERIOS}}", "ITEM").upper()
     modalidade = _texto(dados, "{{MODALIDADE}}", "PREGAO_ELETRONICO").upper()
-    if instrumento_arp:
+    objeto = _texto(dados, "{{OBJETO}}").casefold()
+    objeto_de_servico = bool(re.search(r"\b(?:servi[cç]os?|presta[cç][aã]o)\b", objeto))
+    if instrumento_ata and objeto_de_servico:
+        diretriz_objeto = "O OBJETO deve iniciar obrigatoriamente com 'Registro de preços para futura e eventual contratação de serviços'."
+    elif instrumento_ata:
         diretriz_objeto = "O OBJETO deve iniciar obrigatoriamente com 'Registro de preços para futura e eventual aquisição'."
     else:
         diretriz_objeto = "O OBJETO deve iniciar com 'Aquisição' para aquisição comum ou 'Contratação de empresa especializada' para serviços."

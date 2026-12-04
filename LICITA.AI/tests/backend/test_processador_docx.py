@@ -112,13 +112,16 @@ class ProcessadorDocxTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "inserir uma tabela"):
             replace_text_in_paragraph(paragraph, {"{{ITENS}}": "__TABLE__{json inválido"})
 
-    def test_imagem_de_dotacao_indisponivel_interrompe_a_geracao_do_documento(self):
+    def test_caminho_local_de_imagem_de_dotacao_e_rejeitado_mesmo_quando_existe(self):
+        from PIL import Image
+
         doc = Document()
         paragraph = doc.add_paragraph("{{DOTACAO}}")
         with tempfile.TemporaryDirectory() as diretorio:
-            inexistente = Path(diretorio) / "imagem-inexistente.png"
+            imagem_local = Path(diretorio) / "imagem.png"
+            Image.new("RGB", (1, 1)).save(imagem_local, format="PNG")
             with self.assertRaisesRegex(RuntimeError, "imagem de dotação"):
-                replace_text_in_paragraph(paragraph, {"{{DOTACAO}}": "__IMG__" + str(inexistente)})
+                replace_text_in_paragraph(paragraph, {"{{DOTACAO}}": "__IMG__" + str(imagem_local)})
 
     def test_placeholder_dividido_em_runs_preserva_formatacao_ao_redor(self):
         doc = Document()
