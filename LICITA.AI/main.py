@@ -1315,7 +1315,7 @@ def _limpar_fila_antiga_uma_vez(agora: float | None = None) -> None:
                 pass
         preservar = set()
         for path in QUEUE_DIR.iterdir():
-            correspondencia = re.match(r"^([0-9a-f]{32})(?:\\.|$)", path.name, re.IGNORECASE)
+            correspondencia = re.match(r"^([0-9a-f]{32})(?:\.|$)", path.name, re.IGNORECASE)
             if correspondencia and path.is_file():
                 preservar.add(correspondencia.group(1).lower())
         limpar_jobs_sqlite_orfaos(preservar)
