@@ -30,6 +30,11 @@ class TestRetryClassification(unittest.TestCase):
         self.assertFalse(_classificar_erro_permanente(ErroHttp(429)))
         self.assertFalse(_classificar_erro_permanente(ErroHttp(503)))
 
+    def test_respostas_vazias_ou_json_invalido_da_ia_sao_retentaveis(self):
+        self.assertFalse(_classificar_erro_permanente(RuntimeError("A resposta JSON é inválida.")))
+        self.assertFalse(_classificar_erro_permanente(RuntimeError("O bloco DFD contém campos não textuais ou vazios.")))
+        self.assertFalse(_classificar_erro_permanente(RuntimeError("O Unsloth não retornou conteúdo textual.")))
+
     def test_falhas_transitorias_de_smtp_sao_retentaveis(self):
         self.assertFalse(_classificar_erro_permanente(smtplib.SMTPServerDisconnected("servidor desconectado")))
         self.assertFalse(_classificar_erro_permanente(smtplib.SMTPDataError(450, b"tente novamente")))
