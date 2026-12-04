@@ -288,18 +288,23 @@ def _apply_segments_to_paragraph(paragraph, segments, extracted_runs_data):
         original_run_data = extracted_runs_data[segment["original_run_index"]]
         part = segment["text"]
         if part.startswith("__IMG__"):
-            img_ref = part.replace("__IMG__", "")
+            img_ref = part[len("__IMG__"):]
             try:
-                if img_ref.startswith("data:image"):
-                    _, b64_data = img_ref.split(",", 1)
-                    imagem_bytes = base64.b64decode(b64_data)
-                    new_run = paragraph.add_run()
-                    new_run.add_picture(io.BytesIO(imagem_bytes), width=Inches(6.0))
-                elif os.path.exists(img_ref):
-                    new_run = paragraph.add_run()
-                    new_run.add_picture(img_ref, width=Inches(6.0))
-                else:
-                    raise FileNotFoundError(img_ref)
+                imagem_match = re.fullmatch(
+                    r"data:image/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})",
+                    img_ref,
+                    re.IGNORECASE,
+                )
+                if imagem_match is None:
+                    raise ValueError("A imagem deve ser fornecida como data URL base64.")
+                b64_data = imagem_match.group(1)
+                if len(b64_data) > ((2 * 1024 * 1024 + 2) // 3) * 4:
+                    raise ValueError("A imagem excede o limite permitido.")
+                imagem_bytes = base64.b64decode(b64_data, validate=True)
+                if not imagem_bytes or len(imagem_bytes) > 2 * 1024 * 1024:
+                    raise ValueError("A imagem excede o limite permitido.")
+                new_run = paragraph.add_run()
+                new_run.add_picture(io.BytesIO(imagem_bytes), width=Inches(6.0))
             except Exception as exc:
                 raise RuntimeError("Não foi possível inserir uma imagem de dotação no documento DOCX.") from exc
         elif part.startswith("__TABLE_CENTER_JUSTIFY__"):
