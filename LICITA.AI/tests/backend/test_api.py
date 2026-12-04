@@ -220,7 +220,8 @@ class LicitaBackendTests(unittest.TestCase):
         prompts_por_id = {etapa["id"]: etapa["prompt"] for etapa in pipeline["etapas"]}
         self.assertIn("__LICITA_PIPE_DFD__", prompts_por_id["GERACAO_ETP"])
         self.assertIn("__LICITA_PIPE_DFD__", prompts_por_id["GERACAO_TR"])
-        self.assertIn("__LICITA_PIPE_ETP__", prompts_por_id["GERACAO_TR"])
+        self.assertIn("__LICITA_PIPE_ETP_RESUMO__", prompts_por_id["GERACAO_TR"])
+        self.assertNotIn("__LICITA_PIPE_ETP__", prompts_por_id["GERACAO_TR"])
         self.assertIn("__LICITA_PIPE_DFD_RESUMO__", prompts_por_id["REVISAO_ETP"])
         self.assertIn("__LICITA_PIPE_ETP_RESUMO__", prompts_por_id["REVISAO_TR"])
         self.assertTrue(all("Objeto atual" not in etapa["prompt"] for etapa in pipeline["etapas"]))
@@ -288,7 +289,7 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertEqual(resposta.status_code, 403)
 
     def test_ia_item_retorna_422_quando_auditoria_excede_limite_de_prompt(self):
-        itens = [{"numero": indice, "descricao": "x" * 6000} for indice in range(1, 25)]
+        itens = [{"numero": indice, "descricao": "x" * 2000} for indice in range(1, 61)]
         with TestClient(app) as client:
             resposta = client.post(
                 "/api/ia/item",
