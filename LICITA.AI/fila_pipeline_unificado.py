@@ -948,6 +948,18 @@ def _gerar_documentos_e_enviar(job: dict, dados_usuario: dict, dados_ia_final: d
     _job_path(job["job_id"], ".processing").unlink(missing_ok=True)
 
 
+def _montar_dados_ia_final(resultados: dict) -> dict:
+    dados_ia_final: dict = {}
+    for documento in ("DFD", "ETP", "TR"):
+        bloco = resultados.get(documento)
+        if isinstance(bloco, dict):
+            dados_ia_final.update(bloco)
+    pagamento = resultados.get("PAGAMENTO_ETAPAS")
+    if isinstance(pagamento, dict):
+        dados_ia_final.update(pagamento)
+    return dados_ia_final
+
+
 def _process_pipeline(job: dict) -> None:
     if job.get("retry_mode") == "email_only":
         _process_email_only_retry(job)
@@ -1051,26 +1063,7 @@ def _process_pipeline(job: dict) -> None:
         _finalizar_etapa(job, etapa_id, "completed")
         _write_json(_job_path(job["job_id"], ".processing"), job)
 
-    dados_ia_final: dict = {}
-    for etapa_id, resultado in resultados.items():
-        if etapa_id in {"AUDITORIA_MARCAS", "CONSULTA_HABILITACAO", "DFD", "ETP", "TR"} or not isinstance(resultado, dict):
-            continue
-        documento_etapa = {
-            "GERACAO_DFD": "DFD",
-            "GERACAO_ETP": "ETP",
-            "GERACAO_TR": "TR",
-        }.get(etapa_id)
-        if documento_etapa:
-            blocos = {documento_etapa: resultado[documento_etapa]} if isinstance(resultado.get(documento_etapa), dict) else {}
-        else:
-            blocos = resultado if etapa_id in {"FASE_PREPARATORIA", "REVISAO_FINAL"} and all(isinstance(resultado.get(bloco), dict) for bloco in ("DFD", "ETP", "TR")) else {"_": resultado}
-        for bloco in blocos.values():
-            if not isinstance(bloco, dict):
-                continue
-            for chave, valor in bloco.items():
-                if chave == "PAGAMENTO" and etapa_id != "PAGAMENTO_ETAPAS":
-                    continue
-                dados_ia_final[chave] = valor
+    dados_ia_final = _montar_dados_ia_final(resultados)
 
     total_anterior_ia = None
     if job.get("total_anterior_ia"):
