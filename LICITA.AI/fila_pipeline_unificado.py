@@ -1321,15 +1321,28 @@ def _recuperar_orfaos(agora: float | None = None) -> int:
 
 
 _worker_thread: threading.Thread | None = None
+_worker_threads: list[threading.Thread] = []
 _worker_stop_event = threading.Event()
+_WORKER_RECOVERY_LOCK = threading.Lock()
+
+
+def _quantidade_workers() -> int:
+    try:
+        configurada = int(os.getenv("LICITA_QUEUE_WORKERS", "1"))
+    except (TypeError, ValueError):
+        configurada = 1
+    return max(1, min(4, configurada))
 
 
 def _worker_loop() -> None:
     ciclo = 0
     while not _worker_stop_event.is_set():
         try:
-            if ciclo % _RECUPERACAO_A_CADA_CICLOS == 0:
-                _recuperar_orfaos()
+            if ciclo % _RECUPERACAO_A_CADA_CICLOS == 0 and _WORKER_RECOVERY_LOCK.acquire(blocking=False):
+                try:
+                    _recuperar_orfaos()
+                finally:
+                    _WORKER_RECOVERY_LOCK.release()
             _process_one_job()
         except Exception:
             logger.exception("Erro inesperado no worker da fila.")
@@ -1338,34 +1351,46 @@ def _worker_loop() -> None:
 
 
 def parar_worker(timeout: float | None = None) -> bool:
-    global _worker_thread
+    global _worker_thread, _worker_threads
     _worker_stop_event.set()
-    thread = _worker_thread
-    if thread is None:
+    threads = list(dict.fromkeys([*(_worker_threads or []), *([_worker_thread] if _worker_thread else [])]))
+    if not threads:
         return True
-    if thread is threading.current_thread():
+    if threading.current_thread() in threads:
         return False
     limite = (
         max(1, int(os.getenv("LICITA_QUEUE_SHUTDOWN_TIMEOUT_SECONDS", "1250")))
         if timeout is None
         else max(0, float(timeout))
     )
-    thread.join(timeout=limite)
-    if thread.is_alive():
-        logger.warning("O worker da fila não encerrou dentro do prazo de shutdown configurado.")
+    deadline = time.monotonic() + limite
+    for thread in threads:
+        thread.join(timeout=max(0, deadline - time.monotonic()))
+    if any(thread.is_alive() for thread in threads):
+        logger.warning("Um ou mais workers da fila não encerraram dentro do prazo de shutdown configurado.")
         return False
     _worker_thread = None
+    _worker_threads = []
     return True
 
 
 def iniciar_worker() -> None:
-    global _worker_thread
-    if _worker_thread is not None and _worker_thread.is_alive():
+    global _worker_thread, _worker_threads
+    if any(thread.is_alive() for thread in _worker_threads) or (_worker_thread and _worker_thread.is_alive()):
         return
     QUEUE_DIR.mkdir(parents=True, exist_ok=True)
     _worker_stop_event.clear()
-    _worker_thread = threading.Thread(target=_worker_loop, name="licita-ai-pipeline-unificado", daemon=True)
-    _worker_thread.start()
+    _worker_threads = [
+        threading.Thread(
+            target=_worker_loop,
+            name=f"licita-ai-pipeline-unificado-{indice + 1}",
+            daemon=True,
+        )
+        for indice in range(_quantidade_workers())
+    ]
+    _worker_thread = _worker_threads[0]
+    for thread in _worker_threads:
+        thread.start()
 
 
 atexit.register(parar_worker)
