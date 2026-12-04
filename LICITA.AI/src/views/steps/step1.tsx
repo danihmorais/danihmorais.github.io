@@ -4,7 +4,7 @@ import ConfirmDialog from "../../components/ConfirmDialog";
 
 import { calcularValorEstimadoItens } from "../../utils/regrasContratacao";
 import { melhorarDescricaoItem } from "../../providers/services/descricaoItensIA";
-import { extrairObjetoCotacaoPdf, parseRelatorioCotacaoPdf } from "../../utils/cotacaoPdf";
+import { extrairObjetoCotacaoPdf, parseRelatorioCotacaoPdf, extrairNumerosItensCotacaoPdf } from "../../utils/cotacaoPdf";
 import { obterLotes, obterLoteIdItem, distribuicaoLotesValida } from "../../utils/lotes";
 
 function ajustarAlturaDescricao(elemento: HTMLTextAreaElement | null) {
@@ -213,8 +213,15 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
       const pdfjs: any = (pdfModule as any).default || pdfModule;
       const pdfWorkerUrl: string = (workerModule as any).default || String(workerModule);
       pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+      if (arquivo.size > 20 * 1024 * 1024) {
+        throw new Error("O PDF da cotação excede o limite de 20 MB.");
+      }
       const dadosPdf = new Uint8Array(await arquivo.arrayBuffer());
       const documento = await pdfjs.getDocument({ data: dadosPdf, isEvalSupported: false }).promise;
+      if (documento.numPages > 60) {
+        await documento.destroy();
+        throw new Error("O PDF da cotação excede o limite de 60 páginas.");
+      }
       const linhas: string[] = [];
 
       try {
@@ -253,6 +260,8 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
 
       const texto = linhas.join("\n");
       const importados = parseRelatorioCotacaoPdf(texto);
+      const encontrados = new Set(importados.map((item) => item.numero));
+      const naoImportados = extrairNumerosItensCotacaoPdf(texto).filter((numero) => !encontrados.has(numero));
       const objetoPdf = extrairObjetoCotacaoPdf(texto);
       const objetoAtual = String(dados.objeto || "").trim();
 
@@ -262,6 +271,12 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
         id: Date.now() + Math.random() + index,
       }));
       decidirImportacaoItens(itensImportados);
+      if (naoImportados.length > 0) {
+        showToast(
+          "Atenção: não foi possível interpretar os itens " + naoImportados.join(", ") + " do PDF. Confira a cotação antes de prosseguir.",
+          "info"
+        );
+      }
       if (!objetoAtual && objetoPdf) atualizarDados((anterior: any) => ({ objeto: anterior.objeto?.trim() ? anterior.objeto : objetoPdf }));
     } catch (erro: any) {
       console.error("Erro ao importar cotação PDF:", erro);
