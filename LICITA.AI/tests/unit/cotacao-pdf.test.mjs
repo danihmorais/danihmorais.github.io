@@ -20,7 +20,7 @@ test("importa descrições quebradas em várias linhas e unidades com expoentes"
   const itens = parseRelatorioCotacaoPdf(texto);
   assert.equal(itens.length, 2);
   assert.deepEqual(
-    itens.map((item) => ({ numero: item.numero, qtd: item.qtd, un: item.un, valor: item.valor })),
+    Array.from(itens, (item) => ({ numero: item.numero, qtd: item.qtd, un: item.un, valor: item.valor })),
     [
       { numero: 1, qtd: 10, un: "M²", valor: 3 },
       { numero: 2, qtd: 2, un: "M²/MÊS", valor: 100 },
@@ -40,8 +40,8 @@ test("identifica números de itens que não foram interpretados para exibir aler
 
   const importados = parseRelatorioCotacaoPdf(texto);
   const importadosNumeros = new Set(importados.map((item) => item.numero));
-  const naoImportados = extrairNumerosItensCotacaoPdf(texto).filter((numero) => !importadosNumeros.has(numero));
+  const naoImportados = Array.from(extrairNumerosItensCotacaoPdf(texto)).filter((numero) => !importadosNumeros.has(numero));
 
-  assert.deepEqual(importados.map((item) => item.numero), [1]);
+  assert.deepEqual(Array.from(importados, (item) => item.numero), [1]);
   assert.deepEqual(naoImportados, [2]);
 });
