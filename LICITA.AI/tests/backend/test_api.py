@@ -278,6 +278,25 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertFalse(captura)
         return
 
+    def test_ia_item_rejeita_origem_ausente(self):
+        with TestClient(app) as client:
+            resposta = client.post(
+                "/api/ia/item",
+                json={"tarefa": "melhorar_descricao", "descricao": "Caneta", "unidade": "UN"},
+            )
+        self.assertEqual(resposta.status_code, 403)
+
+    def test_ia_item_retorna_422_quando_auditoria_excede_limite_de_prompt(self):
+        itens = [{"numero": indice, "descricao": "x" * 6000} for indice in range(1, 25)]
+        with TestClient(app) as client:
+            resposta = client.post(
+                "/api/ia/item",
+                headers={"Origin": "https://danihmorais.github.io"},
+                json={"tarefa": "auditoria_marcas", "itens": itens},
+            )
+        self.assertEqual(resposta.status_code, 422, resposta.text)
+        self.assertIn("limite de contexto", resposta.json()["detail"])
+
     def test_ia_item_usa_modelo_e_schema_controlados_pelo_servidor(self):
         captura = {}
 
@@ -299,6 +318,7 @@ class LicitaBackendTests(unittest.TestCase):
         ):
             response = client.post(
                 "/api/ia/item",
+                headers={"Origin": "https://danihmorais.github.io"},
                 json={
                     "tarefa": "auditoria_marcas",
                     "itens": [{"numero": 1, "descricao": "Caderno Tilibra universitário"}],
