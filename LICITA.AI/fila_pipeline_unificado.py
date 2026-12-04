@@ -599,18 +599,8 @@ def _validar_json_unificado(resultado: dict, exigir_amostra_tr: bool = True) -> 
         raise RuntimeError("A resposta JSON unificada deve conter exatamente DFD, ETP e TR (" + "; ".join(detalhe) + ").")
 
     campos_esperados = {
-        "DFD": {"OBJETO", "TIPO_OBJ", "JUSTIFICATIVA", "ESTIMATIVA_QUANTIDADES", "RESULTADOS_ESPERADOS"},
-        "ETP": {
-            "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "ME_EPP_ETP", "JUSTIFICATIVA_PAC", "MERCADO",
-            "SOLUCAO", "CRITERIOS_JUSTIFICATIVA_ETP", "CRITERIOS_SUSTENTABILIDADE",
-            "MODALIDADE_JUSTIFICATIVA_ETP", "PROVIDENCIAS_CONT", "CORRELATAS_INTER",
-            "JUSTIFICATIVA_ESTIMATIVA", "GARANTIAS_ETP", "VISTORIA_ETP", "AMOSTRA_ETP",
-            "PARCELAMENTO", "CONCLUSAO",
-        },
-        "TR": {
-            "REQUISITOS_TR", "OBRIGACOES_CONTRATADA", "OBRIGACOES_CONTRANTE", "QUALIFICACAO_TECNICA",
-            "GARANTIAS_TR", "EXECUCAO", "PRAZO_EXEC", "LOCAL", "AMOSTRA_TR",
-        },
+        nome: set(campos)
+        for nome, campos in _FASE_PREPARATORIA_CAMPOS.items()
     }
     if not exigir_amostra_tr:
         campos_esperados["TR"].discard("AMOSTRA_TR")
