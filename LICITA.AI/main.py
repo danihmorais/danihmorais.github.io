@@ -546,6 +546,51 @@ def _queue_position(job_id: str) -> tuple[int | None, int | None]:
 
 
 
+def _validar_marcadores_entrada(req: FasePreparatoriaRequest) -> None:
+    padrao_imagem = re.compile(
+        r"__IMG__(data:image/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/]+={0,2}))(?=\r?$|\n)",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    imagens_validas = {"{{DOTACAO}}", "{{CAMINHO_IMAGEM_DOTACAO}}"}
+
+    def validar(valor, chave=None):
+        if isinstance(valor, dict):
+            for chave_filha, valor_filho in valor.items():
+                validar(valor_filho, str(chave_filha))
+            return
+        if isinstance(valor, list):
+            for item in valor:
+                validar(item, chave)
+            return
+        if not isinstance(valor, str):
+            return
+        if "__TABLE__" in valor or "__TABLE_CENTER_JUSTIFY__" in valor:
+            raise HTTPException(status_code=422, detail="Marcadores de tabela não são aceitos nos dados enviados.")
+        quantidade_imagens = valor.count("__IMG__")
+        if "data:image/" in valor and not quantidade_imagens:
+            raise HTTPException(status_code=422, detail="Imagens devem ser enviadas como marcadores válidos da dotação.")
+        if not quantidade_imagens:
+            return
+        if chave not in imagens_validas:
+            raise HTTPException(status_code=422, detail="O marcador de imagem só é permitido nos campos de dotação.")
+        correspondencias = list(padrao_imagem.finditer(valor))
+        if len(correspondencias) != quantidade_imagens or quantidade_imagens > 8:
+            raise HTTPException(status_code=422, detail="A dotação contém marcador de imagem inválido ou quantidade excessiva.")
+        for correspondencia in correspondencias:
+            base64_imagem = correspondencia.group(2)
+            if len(base64_imagem) > ((2 * 1024 * 1024 + 2) // 3) * 4:
+                raise HTTPException(status_code=422, detail="Cada imagem da dotação deve ter no máximo 2 MB.")
+            try:
+                imagem = base64.b64decode(base64_imagem, validate=True)
+            except Exception as exc:
+                raise HTTPException(status_code=422, detail="A imagem da dotação contém base64 inválido.") from exc
+            if not imagem or len(imagem) > 2 * 1024 * 1024:
+                raise HTTPException(status_code=422, detail="Cada imagem da dotação deve ter no máximo 2 MB.")
+
+    validar(req.dados_usuario)
+    validar(req.instrucoes)
+
+
 def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[dict] | None = None) -> tuple[dict, dict]:
     dados_usuario = dict(req.dados_usuario)
     dados_usuario["INSTRUCOES_USUARIO"] = req.instrucoes.strip()
@@ -585,6 +630,7 @@ async def _ler_payload_fase_preparatoria(request: Request) -> tuple[FasePreparat
             req = FasePreparatoriaRequest.model_validate(payload)
         except (ValueError, TypeError) as exc:
             raise HTTPException(status_code=400, detail="Payload JSON inválido ou contém campos não permitidos.") from exc
+        _validar_marcadores_entrada(req)
         dados_usuario, dados_ia = _montar_pipeline_requisicao(req)
         req = req.model_copy(update={"dados_usuario": dados_usuario})
         return req, None, dados_ia
@@ -603,6 +649,7 @@ async def _ler_payload_fase_preparatoria(request: Request) -> tuple[FasePreparat
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=400, detail="Payload JSON inválido no envio multipart ou contém campos não permitidos.") from exc
 
+    _validar_marcadores_entrada(req)
     arquivos: dict[str, tuple[str, bytes] | None] = {campo: None for campo in UPLOAD_FIELDS}
     houve_upload = False
     for campo in UPLOAD_FIELDS:
