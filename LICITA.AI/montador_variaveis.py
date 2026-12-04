@@ -194,10 +194,27 @@ def calcular_valor_estimado(dados_usuario: dict) -> float:
 
 
 def validar_consistencia_dados(dados_usuario: dict) -> None:
-    meepp = dados_usuario.get("{{ME_EPP}}", "NAO")
-    if _converter_para_sim(meepp) and calcular_valor_estimado(dados_usuario) > LIMITE_EXCLUSIVIDADE_MEEPP:
+    if not _converter_para_sim(dados_usuario.get("{{ME_EPP}}", "NAO")):
+        return
+    itens = _extrair_itens(dados_usuario)
+    criterio = str(dados_usuario.get("{{CRITERIOS}}") or "ITEM").strip().upper()
+    if criterio == "ITEM":
+        valores = [total_linha_item(item) for item in itens]
+        rotulo = "item"
+    elif criterio == "LOTE":
+        totais_lotes: dict[str, Decimal] = {}
+        for indice, item in enumerate(itens, start=1):
+            lote = str(item.get("loteId") or item.get("lote") or "").strip()
+            chave = lote.casefold() if lote else f"sem-lote:{indice}"
+            totais_lotes[chave] = totais_lotes.get(chave, Decimal("0")) + total_linha_item(item)
+        valores = list(totais_lotes.values())
+        rotulo = "lote"
+    else:
+        valores = [calcular_valor_estimado_decimal(dados_usuario)]
+        rotulo = "contratação global"
+    if any(valor > LIMITE_EXCLUSIVIDADE_MEEPP for valor in valores):
         raise ValueError(
-            "A exclusividade para ME/EPP não pode ser utilizada quando o valor estimado da contratação supera R$ 80.000,00."
+            f"A exclusividade para ME/EPP não pode ser utilizada quando o valor estimado de cada {rotulo} supera R$ 80.000,00."
         )
 
 
