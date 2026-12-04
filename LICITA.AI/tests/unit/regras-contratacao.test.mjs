@@ -9,6 +9,10 @@ test("exclusividade ME/EPP respeita o limite de R$ 80.000,00", () => {
   assert.equal(calcularValorEstimadoItens([{ qtd: 8, valor: 10000 }]), 80000);
   assert.equal(exclusividadeMeeppPermitida([{ qtd: 8, valor: 10000 }]), true);
   assert.equal(exclusividadeMeeppPermitida([{ qtd: 8, valor: 10000.01 }]), false);
+  assert.equal(exclusividadeMeeppPermitida([
+    { qtd: 1, valor: 50000 },
+    { qtd: 1, valor: 50000 },
+  ]), false);
 });
 test("limite ME/EPP acompanha configuração municipal carregada", () => {
   const config = loadTsModule("src/utils/configMunicipal.ts");

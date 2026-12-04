@@ -12,56 +12,42 @@ from montador_variaveis import amostra_exigida, filtrar_chaves_docx, montar_vari
 
 
 class MontadorVariaveisTests(unittest.TestCase):
-    def test_exclusividade_meepp_aceita_limite_e_rejeita_acima(self):
+    def test_exclusividade_meepp_considera_todos_os_itens_e_o_total_da_contratacao(self):
         limite = {
             "{{ME_EPP}}": "SIM",
-            "{{ITENS}}": json.dumps([{"numero": 1, "qtd": 8, "valor": 10000}]),
+            "{{ITENS}}": json.dumps([
+                {"numero": 1, "qtd": 1, "valor": 40000},
+                {"numero": 2, "qtd": 1, "valor": 40000},
+            ]),
         }
         acima = {
             "{{ME_EPP}}": "SIM",
-            "{{ITENS}}": json.dumps([{"numero": 1, "qtd": 8, "valor": 10000.01}]),
+            "{{ITENS}}": json.dumps([
+                {"numero": 1, "lote": "A", "qtd": 1, "valor": 40000},
+                {"numero": 2, "lote": "B", "qtd": 1, "valor": 40000.01},
+            ]),
         }
 
         resultado = montar_variaveis_fixas(limite)
-        self.assertIn("SERÁ exclusiva para ME/EPP", resultado["{{ME_EPP_TR}}"])
-        with self.assertRaisesRegex(ValueError, "supera R\$ 80.000,00"):
-            montar_variaveis_fixas(acima)
+        self.assertIn("todos os itens", resultado["{{ME_EPP_TR}}"])
+        for criterio in ("ITEM", "LOTE", "GLOBAL"):
+            dados = {**acima, "{{CRITERIOS}}": criterio}
+            with self.subTest(criterio=criterio):
+                with self.assertRaisesRegex(ValueError, "valor estimado total da contratação"):
+                    montar_variaveis_fixas(dados)
 
-    def test_exclusividade_meepp_considera_valor_de_cada_item_no_julgamento_por_item(self):
+    def test_nao_exclusivo_meepp_aceita_total_acima_do_limite(self):
         dados = {
-            "{{ME_EPP}}": "SIM",
-            "{{CRITERIOS}}": "ITEM",
+            "{{ME_EPP}}": "NAO",
             "{{ITENS}}": json.dumps([
                 {"numero": 1, "qtd": 1, "valor": 50000},
                 {"numero": 2, "qtd": 1, "valor": 50000},
             ]),
         }
+
         resultado = montar_variaveis_fixas(dados)
-        self.assertIn("SERÁ exclusiva para ME/EPP", resultado["{{ME_EPP_TR}}"])
-
-    def test_exclusividade_meepp_considera_soma_do_lote(self):
-        dados = {
-            "{{ME_EPP}}": "SIM",
-            "{{CRITERIOS}}": "LOTE",
-            "{{ITENS}}": json.dumps([
-                {"numero": 1, "lote": "Materiais", "qtd": 1, "valor": 50000},
-                {"numero": 2, "lote": "Materiais", "qtd": 1, "valor": 50000},
-            ]),
-        }
-        with self.assertRaisesRegex(ValueError, "cada lote"):
-            montar_variaveis_fixas(dados)
-
-    def test_exclusividade_meepp_considera_valor_global_no_julgamento_global(self):
-        dados = {
-            "{{ME_EPP}}": "SIM",
-            "{{CRITERIOS}}": "GLOBAL",
-            "{{ITENS}}": json.dumps([
-                {"numero": 1, "qtd": 1, "valor": 50000},
-                {"numero": 2, "qtd": 1, "valor": 50000},
-            ]),
-        }
-        with self.assertRaisesRegex(ValueError, "contratação global"):
-            montar_variaveis_fixas(dados)
+        self.assertEqual(resultado["{{ME_EPP}}"], "Não exclusiva para ME/EPP")
+        self.assertIn("não haverá exclusividade", resultado["{{ME_EPP_TR}}"])
 
     def test_referencia_de_decreto_e_obtida_da_configuracao_municipal(self):
         import config
