@@ -23,30 +23,24 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from starlette.datastructures import UploadFile as StarletteUploadFile
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from typing import Literal
 
 from documentos_contexto import MAX_CONTEXT_CHARS, extrair_contexto_documentos
-from fila import EMAIL_RE, MAX_ATTEMPTS, QUEUE_DIR, _artifact_path, _job_path, atualizar_indice_job_sqlite, cancel_job, consumir_limite_taxa_sqlite, enqueue_job, get_job, listar_jobs_sqlite, obter_metricas_fila_sqlite, obter_posicao_fila_sqlite
+from fila import (
+    EMAIL_RE, MAX_ATTEMPTS, QUEUE_DIR, _artifact_path, _job_path, cancel_job,
+    consumir_limite_taxa_sqlite, enqueue_job, get_job, obter_metricas_fila_sqlite,
+    obter_posicao_fila_sqlite, remover_job_sqlite, limpar_jobs_sqlite_orfaos,
+    reservar_reenvio_sqlite, confirmar_reenvio_sqlite, liberar_reenvio_sqlite,
+    listar_resumos_jobs_sqlite,
+)
 from fila_pipeline import _dados_para_prompt, limite_prompt_chars
 from fila_pipeline_unificado import iniciar_worker
 from pipeline_prompts import montar_pipeline
 
 app = FastAPI(title="Licita.AI API")
 logger = logging.getLogger(__name__)
-
-
-def _write_json(path: Path, dados: dict) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporario = path.with_name(path.name + f".{uuid.uuid4().hex}.tmp")
-    with temporario.open("w", encoding="utf-8") as arquivo:
-        json.dump(dados, arquivo, ensure_ascii=False, indent=2)
-    os.replace(temporario, path)
-    try:
-        atualizar_indice_job_sqlite(dados, path)
-    except Exception:
-        logger.exception("Não foi possível atualizar o índice SQLite da fila.")
 
 
 class FasePreparatoriaRequest(BaseModel):
@@ -84,7 +78,15 @@ class AdminLoginRequest(BaseModel):
 
 API_UNSLOTH_URL = os.getenv("LICITA_UNSLOTH_URL", os.getenv("UNSLOTH_URL", "http://127.0.0.1:8888/v1")).rstrip("/")
 MAX_UPLOAD_BYTES = max(1_000_000, int(os.getenv("LICITA_DOCUMENT_MAX_BYTES", str(15 * 1024 * 1024))))
+MAX_REQUEST_BODY_BYTES = max(MAX_UPLOAD_BYTES, int(os.getenv("LICITA_REQUEST_MAX_BYTES", str(40 * 1024 * 1024))))
+MAX_DADOS_USUARIO_BYTES = max(1_000_000, int(os.getenv("LICITA_DADOS_USUARIO_MAX_BYTES", str(22 * 1024 * 1024))))
 UPLOAD_FIELDS = ("dfd", "etp", "tr", "edital")
+_OCR_SEMAPHORE = threading.BoundedSemaphore(max(1, min(2, int(os.getenv("LICITA_OCR_CONCURRENCY", "1")))))
+
+
+def _extrair_contexto_documentos_limitado(arquivos):
+    with _OCR_SEMAPHORE:
+        return extrair_contexto_documentos(arquivos)
 API_UNSLOTH_KEY = os.getenv("LICITA_UNSLOTH_KEY", os.getenv("API_UNSLOTH", "")).strip()
 UNSLOTH_RAG_KB_ID = os.getenv("LICITA_UNSLOTH_RAG_KB_ID", "").strip()
 UNSLOTH_RAG_TOP_K = max(1, min(20, int(os.getenv("LICITA_UNSLOTH_RAG_TOP_K", "5"))))
@@ -169,9 +171,25 @@ def _check_ia_rate_limit(request: Request) -> None:
     _check_rate_limit(_ia_rate_buckets, _ia_rate_lock, _client_identity(request), IA_RATE_LIMIT, IA_RATE_WINDOW_SECONDS, "Limite de requisições de IA excedido. Tente novamente em instantes.", "ia-ip")
 
 
+def _check_queue_ip_rate_limit(request: Request) -> None:
+    _check_rate_limit(
+        _queue_ip_rate_buckets, _queue_rate_lock, _client_identity(request),
+        QUEUE_RATE_LIMIT, QUEUE_RATE_WINDOW_SECONDS,
+        "Limite de solicitações de geração excedido. Tente novamente mais tarde.", "queue-ip",
+    )
+
+
+def _check_queue_email_rate_limit(email: str) -> None:
+    _check_rate_limit(
+        _queue_email_rate_buckets, _queue_rate_lock, email.casefold(),
+        QUEUE_EMAIL_RATE_LIMIT, QUEUE_EMAIL_RATE_WINDOW_SECONDS,
+        "Este e-mail atingiu o limite de solicitações. Tente novamente mais tarde.", "queue-email",
+    )
+
+
 def _check_queue_rate_limit(request: Request, email: str) -> None:
-    _check_rate_limit(_queue_ip_rate_buckets, _queue_rate_lock, _client_identity(request), QUEUE_RATE_LIMIT, QUEUE_RATE_WINDOW_SECONDS, "Limite de solicitações de geração excedido. Tente novamente mais tarde.", "queue-ip")
-    _check_rate_limit(_queue_email_rate_buckets, _queue_rate_lock, email.casefold(), QUEUE_EMAIL_RATE_LIMIT, QUEUE_EMAIL_RATE_WINDOW_SECONDS, "Este e-mail atingiu o limite de solicitações. Tente novamente mais tarde.", "queue-email")
+    _check_queue_ip_rate_limit(request)
+    _check_queue_email_rate_limit(email)
 
 
 def _token_matches(esperado: str, recebido: str) -> bool:
@@ -180,17 +198,12 @@ def _token_matches(esperado: str, recebido: str) -> bool:
 
 def _email_permitido(email: str) -> bool:
     dominio = email.rsplit("@", 1)[-1].casefold().strip()
-    dominios_publicos_permitidos = {"hotmail.com", "outlook.com", "gmail.com"}
-    if dominio in dominios_publicos_permitidos or dominio == "sp.gov.br" or dominio.endswith(".sp.gov.br"):
-        return True
     configuracao = os.getenv("LICITA_EMAIL_ALLOWED_DOMAINS", "").strip()
-    if not configuracao:
-        return True
-    permitidos = [
-        item.strip().casefold().lstrip("@").lstrip(".")
-        for item in configuracao.split(",")
-        if item.strip()
-    ]
+    permitidos = (
+        [item.strip().casefold().lstrip("@").lstrip(".") for item in configuracao.split(",") if item.strip()]
+        if configuracao
+        else ["hotmail.com", "outlook.com", "gmail.com", "sp.gov.br"]
+    )
     return any(dominio == item or dominio.endswith("." + item) for item in permitidos)
 
 
@@ -525,10 +538,39 @@ async def metricas_prometheus(request: Request):
     return Response(content="\n".join(linhas) + "\n", media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
+IA_ITEM_RATE_WINDOW_SECONDS = max(60, int(os.getenv("LICITA_IA_ITEM_RATE_WINDOW", "60")))
+IA_ITEM_RATE_LIMIT = max(1, int(os.getenv("LICITA_IA_ITEM_RATE_LIMIT", "5")))
+IA_ITEM_MAX_PROMPT_CHARS = max(20000, min(120000, int(os.getenv("LICITA_IA_ITEM_MAX_PROMPT_CHARS", "100000"))))
+IA_ITEM_ALLOWED_ORIGINS = {
+    origem.strip().rstrip("/")
+    for origem in os.getenv(
+        "LICITA_IA_ITEM_ALLOWED_ORIGINS",
+        "https://danihmorais.github.io,http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origem.strip()
+}
+
+
+def _validar_origem_ia_item(request: Request) -> None:
+    origem = request.headers.get("origin", "").strip().rstrip("/")
+    if not origem or origem not in IA_ITEM_ALLOWED_ORIGINS:
+        raise HTTPException(status_code=403, detail="Origem não autorizada para esta operação de IA.")
+
+
 @app.post("/api/ia/item")
 async def gerar_ia_item(request: Request, req: IAItemRequest):
-    _check_ia_rate_limit(request)
+    _validar_origem_ia_item(request)
+    _check_rate_limit(
+        _ia_rate_buckets, _ia_rate_lock, _client_identity(request),
+        IA_ITEM_RATE_LIMIT, IA_ITEM_RATE_WINDOW_SECONDS,
+        "Limite de operações de IA por item excedido. Tente novamente mais tarde.", "ia-item-ip",
+    )
     sistema, dados, response_format, temperature = _preparar_ia_item(req)
+    if len(sistema) + len(dados) > IA_ITEM_MAX_PROMPT_CHARS:
+        raise HTTPException(
+            status_code=422,
+            detail="O conjunto de itens ultrapassa o limite de contexto para a auditoria. Divida a lista em grupos menores.",
+        )
     return await _gerar_ia(
         IAChatRequest(
             model="unsloth-auto",
@@ -587,6 +629,12 @@ def _validar_marcadores_entrada(req: FasePreparatoriaRequest) -> None:
             if not imagem or len(imagem) > 2 * 1024 * 1024:
                 raise HTTPException(status_code=422, detail="Cada imagem da dotação deve ter no máximo 2 MB.")
 
+    try:
+        tamanho_dados = len(json.dumps(req.dados_usuario, ensure_ascii=False).encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Os dados do formulário não podem ser serializados.") from exc
+    if tamanho_dados > MAX_DADOS_USUARIO_BYTES:
+        raise HTTPException(status_code=413, detail="Os dados do formulário excedem o limite de tamanho permitido.")
     validar(req.dados_usuario)
     validar(req.instrucoes)
 
@@ -623,6 +671,12 @@ def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[d
 
 async def _ler_payload_fase_preparatoria(request: Request) -> tuple[FasePreparatoriaRequest, dict | None, dict]:
     content_type = request.headers.get("content-type", "").lower()
+    tamanho_declarado = request.headers.get("content-length", "").strip()
+    if tamanho_declarado.isdigit() and int(tamanho_declarado) > MAX_REQUEST_BODY_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"O corpo da solicitação excede o limite de {MAX_REQUEST_BODY_BYTES // (1024 * 1024)} MB.",
+        )
 
     if "multipart/form-data" not in content_type:
         try:
@@ -673,7 +727,7 @@ async def _ler_payload_fase_preparatoria(request: Request) -> tuple[FasePreparat
     contexto = None
     if houve_upload:
         try:
-            contexto = extrair_contexto_documentos(arquivos)
+            contexto = await run_in_threadpool(_extrair_contexto_documentos_limitado, arquivos)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
@@ -697,6 +751,7 @@ async def _ler_payload_fase_preparatoria(request: Request) -> tuple[FasePreparat
 
 @app.post("/api/gerar-fase-preparatoria")
 async def agendar_fase_preparatoria(request: Request):
+    _check_queue_ip_rate_limit(request)
     req, contexto_resumo, dados_ia = await _ler_payload_fase_preparatoria(request)
     email = req.email.strip()
     if not EMAIL_RE.fullmatch(email):
@@ -704,7 +759,7 @@ async def agendar_fase_preparatoria(request: Request):
     if not _email_permitido(email):
         raise HTTPException(status_code=403, detail="O domínio deste e-mail não está autorizado a receber documentos. Utilize um endereço institucional autorizado.")
 
-    _check_queue_rate_limit(request, email)
+    _check_queue_email_rate_limit(email)
     job_id = uuid.uuid4().hex
 
     try:
@@ -792,7 +847,7 @@ async def consultar_fila(job_id: str, request: Request):
 
 
 def _admin_token_secret() -> str:
-    return os.getenv("LICITA_ADMIN_TOKEN_SECRET", "") or ADMIN_PASSWORD
+    return os.getenv("LICITA_ADMIN_TOKEN_SECRET", "").strip()
 
 
 def _criar_token_admin() -> str:
@@ -1041,39 +1096,30 @@ async def listar_pedidos_admin(
     request: Request,
     status: str | None = None,
     q: str | None = None,
-    limit: int = 200,
+    limit: int = 50,
+    page: int = 1,
 ):
     _exigir_admin(request)
-    if limit < 1 or limit > 500:
-        raise HTTPException(status_code=400, detail="O limite deve ficar entre 1 e 500.")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=400, detail="O limite deve ficar entre 1 e 100.")
+    if page < 1:
+        raise HTTPException(status_code=400, detail="A página deve ser maior que zero.")
     status_filtro = (status or "todos").strip().lower()
     status_validos = {"todos", "queued", "processing", "sent", "failed", "cancelled"}
     if status_filtro not in status_validos:
         raise HTTPException(status_code=400, detail="Filtro de status inválido.")
-    termo = (q or "").strip().casefold()
-    jobs = _listar_jobs_admin()
-    if status_filtro != "todos":
-        jobs = [job for job in jobs if str(job.get("status", "")).casefold() == status_filtro]
-    if termo:
-        def corresponde(job: dict) -> bool:
-            dados = job.get("dados_usuario") if isinstance(job.get("dados_usuario"), dict) else {}
-            processados = job.get("dados_usuario_processados") or job.get("pipeline_dados_usuario") or {}
-            if not isinstance(processados, dict):
-                processados = {}
-            objeto = dados.get("{{OBJETO}}") or dados.get("OBJETO") or processados.get("{{OBJETO}}") or processados.get("OBJETO") or ""
-            return termo in " ".join((
-                str(job.get("job_id", "")),
-                str(job.get("email", "")),
-                str(objeto),
-                str(job.get("current_stage", "")),
-                str(job.get("last_error", "")),
-            )).casefold()
-        jobs = [job for job in jobs if corresponde(job)]
-    jobs.sort(key=lambda job: str(job.get("created_at") or ""), reverse=True)
-    total = len(jobs)
+    items, total = listar_resumos_jobs_sqlite(
+        status=status_filtro,
+        busca=(q or "").strip(),
+        limite=limit,
+        deslocamento=(page - 1) * limit,
+    )
     return {
-        "items": [_resumo_job_admin(job) for job in jobs[:limit]],
+        "items": [_resumo_job_admin(job) for job in items],
         "total": total,
+        "page": page,
+        "limit": limit,
+        "total_pages": max(1, (total + limit - 1) // limit),
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -1104,9 +1150,10 @@ async def excluir_pedido_admin(job_id: str, request: Request):
             _job_path(job_id, sufixo).unlink(missing_ok=True)
         _artifact_path(job_id).unlink(missing_ok=True)
         (QUEUE_DIR / f"{job_id}.cancel").unlink(missing_ok=True)
+        remover_job_sqlite(job_id)
     except OSError as exc:
         raise HTTPException(status_code=500, detail="Não foi possível excluir todos os arquivos da solicitação.") from exc
-    return {"job_id": job_id, "deleted": True, "message": "JSON do pedido e arquivos associados excluídos permanentemente."}
+    return {"job_id": job_id, "deleted": True, "message": "JSON do pedido, índice SQLite e arquivos associados excluídos permanentemente."}
 
 
 @app.post("/api/admin/jobs/{job_id}/cancel")
@@ -1139,6 +1186,15 @@ async def reenviar_fila_usuario(job_id: str, request: Request):
     dados_ia_final = job.get("dados_ia_final") or job.get("dados_ia")
     if not isinstance(dados_processados, dict) or not isinstance(dados_ia_final, dict) or not dados_ia_final:
         raise HTTPException(status_code=409, detail="Não há documentos concluídos suficientes para refazer somente o envio. Faça uma nova solicitação.")
+    _check_rate_limit(
+        _queue_ip_rate_buckets, _queue_rate_lock, _client_identity(request),
+        3, 3600, "O limite de reenvios foi atingido. Tente novamente mais tarde.", "queue-resend-ip",
+    )
+    if not reservar_reenvio_sqlite(job_id, cooldown_seconds=900):
+        raise HTTPException(
+            status_code=409,
+            detail="Já existe um reenvio recente para esta solicitação. Aguarde antes de tentar novamente.",
+        )
     try:
         novo = enqueue_job(
             email=str(job.get("email") or ""),
@@ -1150,9 +1206,14 @@ async def reenviar_fila_usuario(job_id: str, request: Request):
             dados_usuario_processados=dados_processados,
         )
         novo["retry_of"] = job_id
+        confirmar_reenvio_sqlite(job_id, str(novo.get("job_id") or ""), cooldown_seconds=900)
         return novo
     except ValueError as exc:
+        liberar_reenvio_sqlite(job_id)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        liberar_reenvio_sqlite(job_id)
+        raise
 
 
 @app.get("/api/fila/{job_id}/download")
@@ -1248,14 +1309,18 @@ def _limpar_fila_antiga_uma_vez(agora: float | None = None) -> None:
             if path.name.endswith(".processing.json"):
                 continue
             try:
-                modified_at = path.stat().st_mtime
-                if modified_at >= cutoff:
-                    continue
-                path.unlink()
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
             except OSError:
                 pass
+        preservar = set()
+        for path in QUEUE_DIR.iterdir():
+            correspondencia = re.match(r"^([0-9a-f]{32})(?:\\.|$)", path.name, re.IGNORECASE)
+            if correspondencia and path.is_file():
+                preservar.add(correspondencia.group(1).lower())
+        limpar_jobs_sqlite_orfaos(preservar)
     except OSError:
-        pass
+        logger.exception("Não foi possível concluir a limpeza da fila e do índice SQLite.")
 
 
 def _limpar_fila_antiga() -> None:
