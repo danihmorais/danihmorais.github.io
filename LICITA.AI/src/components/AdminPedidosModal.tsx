@@ -591,7 +591,7 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
               <span>{atualizadoEm ? "Atualizado às " + new Date(atualizadoEm).toLocaleTimeString("pt-BR") : "50 registros por página"} · horários no fuso local do navegador</span>
             </div>
 
-            <div className="admin-toolbar-actions" aria-label="Paginação dos pedidos">
+            <div className="admin-pagination" aria-label="Paginação dos pedidos">
               <button type="button" className="button button-secondary" onClick={() => setPagina((atual) => Math.max(1, atual - 1))} disabled={carregando || pagina <= 1}>
                 Página anterior
               </button>

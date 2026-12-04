@@ -2423,3 +2423,33 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   width: 100%;
   max-width: none;
 }
+
+/* Paginação independente da barra de filtros do painel administrativo. */
+.admin-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 24px 16px;
+}
+.admin-pagination > span {
+  padding-inline: 2px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.admin-pagination .button {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+@media (max-width: 800px) {
+  .admin-pagination { padding-inline: 16px; }
+}
+@media (max-width: 480px) {
+  .admin-pagination { padding-inline: 12px; }
+  .admin-pagination .button { padding-inline: 10px; font-size: 12px; }
+}
