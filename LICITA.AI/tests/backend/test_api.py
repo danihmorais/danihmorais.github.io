@@ -857,7 +857,10 @@ class TestEntregaZipAutenticada(unittest.TestCase):
 
     def test_middleware_rejeita_corpo_multipart_em_blocos_acima_do_limite(self):
         async def app_falsa(scope, receive, send):
-            await receive()
+            while True:
+                mensagem = await receive()
+                if not mensagem.get("more_body", False):
+                    break
             await send({"type": "http.response.start", "status": 200, "headers": []})
             await send({"type": "http.response.body", "body": b"ok"})
 
