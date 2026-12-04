@@ -1022,3 +1022,26 @@ class TestMontagemDiretaWorker(unittest.TestCase):
                 self.assertEqual(dados_gerados[0]["OBJETO"], "Objeto original")
                 self.assertEqual(job["status"], "sent")
                 self.assertTrue((raiz / f"{job_id}.done.json").is_file())
+
+
+
+class TestMontagemDadosIaFinal(unittest.TestCase):
+    def test_documentos_revisados_sao_usados_no_resultado_final(self):
+        from fila_pipeline_unificado import _montar_dados_ia_final
+
+        resultados = {
+            "GERACAO_DFD": {"DFD": {"OBJETO": "GERADO"}},
+            "GERACAO_ETP": {"ETP": {"SOLUCAO": "GERADA"}},
+            "GERACAO_TR": {"TR": {"EXECUCAO": "GERADA"}},
+            "DFD": {"OBJETO": "REVISADO"},
+            "ETP": {"SOLUCAO": "REVISADA"},
+            "TR": {"EXECUCAO": "REVISADA"},
+            "PAGAMENTO_ETAPAS": {"PAGAMENTO": "Pagamento revisado por etapas."},
+        }
+
+        resultado_final = _montar_dados_ia_final(resultados)
+
+        self.assertEqual(resultado_final["OBJETO"], "REVISADO")
+        self.assertEqual(resultado_final["SOLUCAO"], "REVISADA")
+        self.assertEqual(resultado_final["EXECUCAO"], "REVISADA")
+        self.assertEqual(resultado_final["PAGAMENTO"], "Pagamento revisado por etapas.")
