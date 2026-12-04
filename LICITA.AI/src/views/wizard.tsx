@@ -242,7 +242,7 @@ export default function Wizard() {
     setEtapaAtual(0);
     setMaiorEtapaAlcancada(0);
     setTentouAvancar(false);
-    setEmailEnvio("daniel_assis_morais@hotmail.com");
+    setEmailEnvio("");
     setInstrucoesEnvio("");
     setArquivosEnvio({});
     setMostrarPromptModal(false);
