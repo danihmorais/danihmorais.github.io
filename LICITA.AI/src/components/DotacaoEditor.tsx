@@ -165,26 +165,23 @@ export default function DotacaoEditor({ value, onChange, placeholder }: DotacaoE
   const editorRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const savedRangeRef = useRef<Range | null>(null);
-  const montouRef = useRef(false);
+  const ultimoValorEmitidoRef = useRef<DotacaoBloco[] | null>(null);
 
   useEffect(() => {
-    const editor = editorRef.current as HTMLElement | null;
+    const editor = editorRef.current;
     if (!editor) return;
-    const conteudo = String(value ?? "");
-    if (editor.innerHTML !== conteudo) editor.innerHTML = conteudo;
-  }, [value]);
-
-
-  useEffect(() => {
-    if (montouRef.current) return;
-    montouRef.current = true;
-    if (editorRef.current) {
-      editorRef.current.innerHTML = blocosParaHtml(value || []);
+    if (ultimoValorEmitidoRef.current === value) {
+      ultimoValorEmitidoRef.current = null;
+      return;
     }
+    editor.innerHTML = blocosParaHtml(value || []);
   }, [value]);
 
   const sincronizar = useCallback(() => {
-    if (editorRef.current) onChange(serializarConteudo(editorRef.current));
+    if (!editorRef.current) return;
+    const blocos = serializarConteudo(editorRef.current);
+    ultimoValorEmitidoRef.current = blocos;
+    onChange(blocos);
   }, [onChange]);
 
   const salvarSelecao = () => {
