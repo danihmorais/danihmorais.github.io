@@ -950,6 +950,26 @@ def _gerar_documentos_e_enviar(job: dict, dados_usuario: dict, dados_ia_final: d
 
 def _montar_dados_ia_final(resultados: dict) -> dict:
     dados_ia_final: dict = {}
+    for etapa_id, resultado in resultados.items():
+        if etapa_id in {"AUDITORIA_MARCAS", "CONSULTA_HABILITACAO", "DFD", "ETP", "TR"} or not isinstance(resultado, dict):
+            continue
+        documento_etapa = {
+            "GERACAO_DFD": "DFD",
+            "GERACAO_ETP": "ETP",
+            "GERACAO_TR": "TR",
+        }.get(etapa_id)
+        if documento_etapa:
+            blocos = {documento_etapa: resultado[documento_etapa]} if isinstance(resultado.get(documento_etapa), dict) else {}
+        else:
+            blocos = resultado if etapa_id in {"FASE_PREPARATORIA", "REVISAO_FINAL"} and all(isinstance(resultado.get(bloco), dict) for bloco in ("DFD", "ETP", "TR")) else {"_": resultado}
+        for bloco in blocos.values():
+            if not isinstance(bloco, dict):
+                continue
+            for chave, valor in bloco.items():
+                if chave == "PAGAMENTO" and etapa_id != "PAGAMENTO_ETAPAS":
+                    continue
+                dados_ia_final[chave] = valor
+
     for documento in ("DFD", "ETP", "TR"):
         bloco = resultados.get(documento)
         if isinstance(bloco, dict):
