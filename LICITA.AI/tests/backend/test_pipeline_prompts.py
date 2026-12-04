@@ -119,7 +119,8 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("__LICITA_PIPE_DFD__", por_id["GERACAO_ETP"])
         self.assertNotIn("__LICITA_PIPE_ETP__", por_id["GERACAO_ETP"])
         self.assertIn("__LICITA_PIPE_DFD__", por_id["GERACAO_TR"])
-        self.assertIn("__LICITA_PIPE_ETP__", por_id["GERACAO_TR"])
+        self.assertIn("__LICITA_PIPE_ETP_RESUMO__", por_id["GERACAO_TR"])
+        self.assertNotIn("__LICITA_PIPE_ETP__", por_id["GERACAO_TR"])
         self.assertNotIn("ETAPA: ESTUDO TÉCNICO PRELIMINAR.", por_id["GERACAO_DFD"])
         self.assertNotIn("ETAPA: TERMO DE REFERÊNCIA.", por_id["GERACAO_ETP"])
 
