@@ -358,7 +358,7 @@ class LicitaBackendTests(unittest.TestCase):
         with patch.dict(os.environ, {"LICITA_TRUSTED_PROXY_CIDRS": "127.0.0.1/32"}):
             self.assertEqual(main._client_identity(Requisicao()), "198.51.100.5")
 
-    def test_email_permitido_aceita_dominios_publicos_e_sp_gov_br(self):
+    def test_email_permitido_obedece_lista_configurada_inclusive_provedores_publicos(self):
         emails = [
             "usuario@hotmail.com",
             "usuario@outlook.com",
@@ -370,7 +370,14 @@ class LicitaBackendTests(unittest.TestCase):
         with patch.dict(os.environ, {"LICITA_EMAIL_ALLOWED_DOMAINS": "example.com"}):
             for email in emails:
                 with self.subTest(email=email):
-                    self.assertTrue(main._email_permitido(email))
+                    self.assertFalse(main._email_permitido(email))
+
+    def test_email_permitido_usa_lista_padrao_quando_nao_configurada(self):
+        with patch.dict(os.environ, {"LICITA_EMAIL_ALLOWED_DOMAINS": ""}):
+            self.assertTrue(main._email_permitido("usuario@gmail.com"))
+            self.assertTrue(main._email_permitido("usuario@hotmail.com"))
+            self.assertTrue(main._email_permitido("usuario@prefeitura.sp.gov.br"))
+            self.assertFalse(main._email_permitido("usuario@example.com"))
 
     def test_email_permitido_preserva_lista_configurada_e_rejeita_sufixos_falsos(self):
         with patch.dict(os.environ, {"LICITA_EMAIL_ALLOWED_DOMAINS": "example.com"}):
@@ -585,6 +592,10 @@ class LicitaBackendTests(unittest.TestCase):
                 return callback(client, token)
         finally:
             main.ADMIN_PASSWORD = senha_original
+
+    def test_segredo_hmac_administrativo_nao_usa_senha_como_fallback(self):
+        with patch.dict(os.environ, {"LICITA_ADMIN_PASSWORD": "senha-admin", "LICITA_ADMIN_TOKEN_SECRET": ""}):
+            self.assertEqual(main._admin_token_secret(), "")
 
     def test_painel_admin_exige_token_e_lista_pedidos(self):
         def executar(client, token):
