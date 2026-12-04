@@ -606,11 +606,12 @@ class LicitaBackendTests(unittest.TestCase):
         senha_original = main.ADMIN_PASSWORD
         main.ADMIN_PASSWORD = "senha-admin-teste"
         try:
-            with TestClient(app) as client:
-                login = client.post("/api/admin/login", json={"password": "senha-admin-teste"})
-                self.assertEqual(login.status_code, 200, login.text)
-                token = login.json()["token"]
-                return callback(client, token)
+            with patch.dict(os.environ, {"LICITA_ADMIN_TOKEN_SECRET": "segredo-hmac-teste"}):
+                with TestClient(app) as client:
+                    login = client.post("/api/admin/login", json={"password": "senha-admin-teste"})
+                    self.assertEqual(login.status_code, 200, login.text)
+                    token = login.json()["token"]
+                    return callback(client, token)
         finally:
             main.ADMIN_PASSWORD = senha_original
 
