@@ -17,7 +17,7 @@ import unicodedata
 logger = logging.getLogger(__name__)
 
 from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
-from fila_pipeline import ErroPermanente, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
+from fila_pipeline import ErroPermanente, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
 from montador_variaveis import amostra_exigida, arredondar_valor_estimado_decimal, calcular_valor_estimado_decimal
 
 
@@ -28,6 +28,8 @@ class JobCancelado(Exception):
 def _classificar_erro_permanente(exc: Exception) -> bool:
     if isinstance(exc, ErroPermanente):
         return True
+    if isinstance(exc, JSONCorrompidoError):
+        return False
     if isinstance(exc, smtplib.SMTPServerDisconnected):
         return False
     codigo_smtp = getattr(exc, "smtp_code", None)
@@ -56,7 +58,15 @@ def _classificar_erro_permanente(exc: Exception) -> bool:
         return True
     if isinstance(exc, RuntimeError):
         mensagem = str(exc).casefold()
-        if any(token in mensagem for token in ("http 5", "http 429", "http 408", "http 425", "timeout", "timed out", "falha de comunicacao", "falha de comunicação", "conexao", "conexão", "fora do ar")):
+        if any(token in mensagem for token in (
+            "http 5", "http 429", "http 408", "http 425", "timeout", "timed out",
+            "falha de comunicacao", "falha de comunicação", "conexao", "conexão",
+            "fora do ar", "dns", "network is unreachable", "temporary failure",
+            "json inválido", "json invalido", "resposta json", "campos vazios",
+            "campos não textuais ou vazios", "resposta vazia", "não retornou o campo",
+            "não retornou conteúdo", "não contém os campos", "bloco ausente",
+            "campos ausentes", "blocos ausentes",
+        )):
             return False
         return True
     return True
@@ -763,7 +773,11 @@ def _validar_pesquisa_habilitacao(resultado: dict) -> dict:
     pesquisa = resultado.get("PESQUISA")
     if not isinstance(pesquisa, str) or not pesquisa.strip():
         raise RuntimeError("A consulta de habilitação não retornou conteúdo textual.")
-    return {"PESQUISA": pesquisa.strip()}
+    texto = pesquisa.strip()
+    limite = 12_000
+    if len(texto) > limite:
+        texto = texto[:limite].rsplit(" ", 1)[0] + "\n[Pesquisa resumida pelo limite de contexto.]"
+    return {"PESQUISA": texto}
 
 
 def _validar_json_pagamento_etapas(resultado: dict) -> dict:
