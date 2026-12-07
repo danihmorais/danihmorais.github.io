@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import threading
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 import main
@@ -21,41 +22,67 @@ def setup():
             return
         conn = main.db()
         try:
-        conn.executescript("""
-        CREATE TABLE IF NOT EXISTS exemplares (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          livro_id INTEGER NOT NULL REFERENCES livros(id),
-          codigo TEXT UNIQUE NOT NULL,
-          criado_em TEXT NOT NULL,
-          ativo INTEGER NOT NULL DEFAULT 1
-        );
-        CREATE TABLE IF NOT EXISTS emprestimo_exemplares (
-          emprestimo_id INTEGER NOT NULL REFERENCES emprestimos(id),
-          exemplar_id INTEGER NOT NULL REFERENCES exemplares(id),
-          devolvida_em TEXT,
-          PRIMARY KEY (emprestimo_id, exemplar_id)
-        );
-        CREATE INDEX IF NOT EXISTS idx_exemplares_livro ON exemplares(livro_id, ativo);
-        CREATE INDEX IF NOT EXISTS idx_emprestimo_exemplares_emprestimo ON emprestimo_exemplares(emprestimo_id);
-        CREATE INDEX IF NOT EXISTS idx_emprestimo_exemplares_exemplar ON emprestimo_exemplares(exemplar_id);
-        """)
-        books = conn.execute("SELECT id,codigo,quantidade FROM livros WHERE ativo=1 ORDER BY id").fetchall()
-        for b in books:
-            active = conn.execute("SELECT id FROM exemplares WHERE livro_id=? AND ativo=1 ORDER BY id", (b["id"],)).fetchall()
-            if len(active) < b["quantidade"]:
-                for _ in range(len(active) + 1, b["quantidade"] + 1):
-                    code = next_exemplar_code(conn, b["codigo"])
-                    conn.execute("INSERT INTO exemplares(livro_id,codigo,criado_em) VALUES(?,?,?)", (b["id"], code, now()))
-            elif len(active) > b["quantidade"]:
-                excess = len(active) - b["quantidade"]
-                candidates = conn.execute("SELECT x.id FROM exemplares x WHERE x.livro_id=? AND x.ativo=1 AND NOT EXISTS (SELECT 1 FROM emprestimo_exemplares ee WHERE ee.exemplar_id=x.id AND ee.devolvida_em IS NULL) ORDER BY x.id DESC LIMIT ?", (b["id"], excess)).fetchall()
-                for x in candidates: conn.execute("UPDATE exemplares SET ativo=0 WHERE id=?", (x["id"],))
-        active = conn.execute("SELECT e.id,e.livro_id,e.quantidade FROM emprestimos e WHERE e.devolvida_em IS NULL AND NOT EXISTS (SELECT 1 FROM emprestimo_exemplares x WHERE x.emprestimo_id=e.id)").fetchall()
-        for loan in active:
-            available = conn.execute("SELECT x.id FROM exemplares x WHERE x.livro_id=? AND x.ativo=1 AND NOT EXISTS (SELECT 1 FROM emprestimo_exemplares y WHERE y.exemplar_id=x.id AND y.devolvida_em IS NULL) ORDER BY x.id LIMIT ?", (loan["livro_id"], loan["quantidade"])).fetchall()
-            for x in available: conn.execute("INSERT OR IGNORE INTO emprestimo_exemplares(emprestimo_id,exemplar_id) VALUES(?,?)", (loan["id"], x["id"]))
-        conn.commit()
-
+            conn.executescript("""
+            CREATE TABLE IF NOT EXISTS exemplares (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              livro_id INTEGER NOT NULL REFERENCES livros(id),
+              codigo TEXT UNIQUE NOT NULL,
+              criado_em TEXT NOT NULL,
+              ativo INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE IF NOT EXISTS emprestimo_exemplares (
+              emprestimo_id INTEGER NOT NULL REFERENCES emprestimos(id),
+              exemplar_id INTEGER NOT NULL REFERENCES exemplares(id),
+              devolvida_em TEXT,
+              PRIMARY KEY (emprestimo_id, exemplar_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_exemplares_livro ON exemplares(livro_id, ativo);
+            CREATE INDEX IF NOT EXISTS idx_emprestimo_exemplares_emprestimo ON emprestimo_exemplares(emprestimo_id);
+            CREATE INDEX IF NOT EXISTS idx_emprestimo_exemplares_exemplar ON emprestimo_exemplares(exemplar_id);
+            """)
+            books = conn.execute("SELECT id,codigo,quantidade FROM livros WHERE ativo=1 ORDER BY id").fetchall()
+            for book in books:
+                active = conn.execute(
+                    "SELECT id FROM exemplares WHERE livro_id=? AND ativo=1 ORDER BY id",
+                    (book["id"],),
+                ).fetchall()
+                if len(active) < book["quantidade"]:
+                    for _ in range(len(active) + 1, book["quantidade"] + 1):
+                        code = next_exemplar_code(conn, book["codigo"])
+                        conn.execute(
+                            "INSERT INTO exemplares(livro_id,codigo,criado_em) VALUES(?,?,?)",
+                            (book["id"], code, now()),
+                        )
+                elif len(active) > book["quantidade"]:
+                    excess = len(active) - book["quantidade"]
+                    candidates = conn.execute(
+                        "SELECT x.id FROM exemplares x WHERE x.livro_id=? AND x.ativo=1 "
+                        "AND NOT EXISTS (SELECT 1 FROM emprestimo_exemplares ee "
+                        "WHERE ee.exemplar_id=x.id AND ee.devolvida_em IS NULL) "
+                        "ORDER BY x.id DESC LIMIT ?",
+                        (book["id"], excess),
+                    ).fetchall()
+                    for exemplar in candidates:
+                        conn.execute("UPDATE exemplares SET ativo=0 WHERE id=?", (exemplar["id"],))
+            active_loans = conn.execute(
+                "SELECT e.id,e.livro_id,e.quantidade FROM emprestimos e "
+                "WHERE e.devolvida_em IS NULL AND NOT EXISTS "
+                "(SELECT 1 FROM emprestimo_exemplares x WHERE x.emprestimo_id=e.id)"
+            ).fetchall()
+            for loan in active_loans:
+                available = conn.execute(
+                    "SELECT x.id FROM exemplares x WHERE x.livro_id=? AND x.ativo=1 "
+                    "AND NOT EXISTS (SELECT 1 FROM emprestimo_exemplares y "
+                    "WHERE y.exemplar_id=x.id AND y.devolvida_em IS NULL) "
+                    "ORDER BY x.id LIMIT ?",
+                    (loan["livro_id"], loan["quantidade"]),
+                ).fetchall()
+                for exemplar in available:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO emprestimo_exemplares(emprestimo_id,exemplar_id) VALUES(?,?)",
+                        (loan["id"], exemplar["id"]),
+                    )
+            conn.commit()
         finally:
             conn.close()
         _SETUP_DONE = True
