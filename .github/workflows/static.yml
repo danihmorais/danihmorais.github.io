@@ -1,10 +1,10 @@
 name: Deploy static content to Pages
 
 on:
-  workflow_run:
-    workflows: ["LICITA.AI checks"]
-    types: [completed]
+  pull_request:
     branches: ["main"]
+    types: [closed]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.merged == true)
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -27,7 +27,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -79,7 +79,7 @@ jobs:
       - name: Assemble final site
         env:
           API_URL: ${{ secrets.API_URL }}
-          PAGES_VERSION: ${{ github.event.workflow_run.head_sha }}
+          PAGES_VERSION: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
         run: |
           set -euo pipefail
           mkdir -p site
