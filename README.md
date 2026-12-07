@@ -4,6 +4,9 @@ Hub de ferramentas web para automação de processos de **licitação pública m
 
 🔗 **Site:** [danihmorais.github.io](https://danihmorais.github.io)
 
+[![Frontend CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/frontend-ci.yml/badge.svg?branch=main)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/frontend-ci.yml)
+[![Backend CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/backend-ci.yml/badge.svg?branch=main)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/backend-ci.yml)
+
 ## 📦 Ferramentas
 
 | Ferramenta | Finalidade |
