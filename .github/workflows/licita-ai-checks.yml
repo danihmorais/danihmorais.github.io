@@ -16,7 +16,7 @@ on:
       - "estudos.html"
       - "assets/**"
       - "README.md"
-      - ".github/workflows/frontend-ci.yml"
+      - ".github/workflows/licita-ai-checks.yml"
   workflow_dispatch:
 
 permissions:
