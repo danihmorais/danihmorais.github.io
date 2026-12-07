@@ -3,6 +3,18 @@ name: Deploy FastAPI to Ubuntu
 on:
   push:
     branches: ["main"]
+  pull_request:
+    paths:
+      - "main.py"
+      - "requirements.txt"
+      - "LICITA.AI/**"
+      - "MONTAEDITAL/**"
+      - "EMAIL-ATAS-CONTRATOS/**"
+      - "GERADOREXTRATO/**"
+      - "BIBLIOTECA-MUNICIPAL/backend/**"
+      - "scripts/smoke_aggregator.py"
+      - "README.md"
+      - ".github/workflows/deploy-fastapi.yml"
   workflow_dispatch:
 
 permissions:
@@ -25,49 +37,10 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - name: Wait for Backend CI on the same commit
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          BEFORE: ${{ github.event.before }}
+      - name: Setup OCR
         run: |
-          set -euo pipefail
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            echo "Não foi possível identificar a revisão anterior; os testes específicos serão exigidos pelo preflight quando disponíveis."
-          else
-            if ! git diff --name-only "$BEFORE" "$SHA" | grep -Eq '^(LICITA\.AI/|main\.py$|MONTAEDITAL/|EMAIL-ATAS-CONTRATOS/|GERADOREXTRATO/|BIBLIOTECA-MUNICIPAL/backend/|requirements\.txt$|scripts/smoke_aggregator\.py$|\.github/workflows/(backend-ci|deploy-fastapi|static)\.yml$)'; then
-              echo "O commit não altera LICITA.AI; a verificação específica não é necessária."
-              exit 0
-            fi
-          fi
-
-          echo "Aguardando o workflow Backend CI para $SHA."
-          for tentativa in $(seq 1 72); do
-            respostas="$(gh api "repos/$REPOSITORY/actions/workflows/backend-ci.yml/runs?branch=main&per_page=50")"
-            execucao="$(jq -c --arg sha "$SHA" '.workflow_runs | map(select(.head_sha == $sha and .event == "push")) | sort_by(.created_at) | last // {}' <<< "$respostas")"
-            run_id="$(jq -r '.id // empty' <<< "$execucao")"
-            status="$(jq -r '.status // empty' <<< "$execucao")"
-            conclusao="$(jq -r '.conclusion // empty' <<< "$execucao")"
-
-            if [ -z "$run_id" ]; then
-              echo "Execução ainda não localizada (tentativa $tentativa/72)."
-            elif [ "$status" = "completed" ]; then
-              if [ "$conclusao" = "success" ]; then
-                echo "Backend CI aprovado no workflow $run_id."
-                exit 0
-              fi
-              echo "Backend CI terminou com resultado: $conclusao (workflow $run_id)."
-              exit 1
-            else
-              echo "Workflow $run_id em andamento: $status (tentativa $tentativa/72)."
-            fi
-            sleep 10
-          done
-
-          echo "Tempo limite aguardando Backend CI para o commit $SHA."
-          exit 1
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-por
 
       - uses: actions/setup-python@v7
         with:
@@ -91,6 +64,15 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip check
 
+      - name: Audit LICITA.AI backend dependencies
+        run: |
+          python -m pip install pip-audit
+          pip-audit -r LICITA.AI/requirements.txt
+
+      - name: LICITA.AI backend tests
+        working-directory: LICITA.AI
+        run: python -m unittest discover -s tests/backend -p 'test_*.py' -v
+
       - name: Gerador de Extrato unit tests
         working-directory: GERADOREXTRATO
         run: python -m unittest discover -s tests -v
@@ -107,6 +89,7 @@ jobs:
         run: python scripts/smoke_aggregator.py
 
   deploy:
+    if: github.event_name != 'pull_request'
     name: Deploy FastAPI to Ubuntu
     needs: preflight
     runs-on: ubuntu-latest
