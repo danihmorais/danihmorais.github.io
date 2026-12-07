@@ -15,10 +15,10 @@ const CHUNK_SAFETY_MARGIN_BYTES = 200 * 1024
 const MAX_CHUNK_BYTES = VERCEL_BODY_LIMIT_BYTES - CHUNK_SAFETY_MARGIN_BYTES
 
 type Security = 'starttls' | 'ssl' | 'none'
-type SmtpSettings = { host: string; port: number; username: string; password: string; security: Security; save_locally: boolean }
+type SmtpSettings = { host: string; port: number; username: string; password: string; security: Security }
 type Document = { file: File; recipient: string; error?: string }
 
-const blankSettings: SmtpSettings = { host: '', port: 587, username: '', password: '', security: 'starttls', save_locally: false }
+const blankSettings: SmtpSettings = { host: '', port: 587, username: '', password: '', security: 'starttls' }
 
 function isBlockedRecipient(email: string): boolean {
   return BLOCKED_RECIPIENT_EMAILS.has(email.trim().toLowerCase())
@@ -67,7 +67,13 @@ function App() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(SETTINGS_STORAGE_KEY)
-      if (saved) setSettings({ ...blankSettings, ...JSON.parse(saved) })
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        delete parsed.password
+        delete parsed.save_locally
+        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(parsed))
+        setSettings({ ...blankSettings, ...parsed, password: '' })
+      }
 
       const savedTheme = localStorage.getItem(THEME_STORAGE_KEY)
       const initialTheme = savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : 'light'
@@ -95,8 +101,17 @@ function App() {
 
   async function addFiles(files: FileList | null) {
     if (!files?.length) return
-    const valid = Array.from(files).filter(file => file.name.toLowerCase().endsWith('.pdf'))
-    if (!valid.length) return setNotice('Selecione arquivos no formato PDF.')
+    const selected = Array.from(files)
+    const validPdfs = selected.filter(file => file.name.toLowerCase().endsWith('.pdf'))
+    const oversized = validPdfs.filter(file => file.size > MAX_CHUNK_BYTES)
+    const valid = validPdfs.filter(file => file.size <= MAX_CHUNK_BYTES)
+    if (oversized.length) {
+      setNotice(`${oversized.length} PDF(s) excedem o limite de ${(MAX_CHUNK_BYTES / 1024 / 1024).toFixed(1)} MB e foram ignorados.`)
+    }
+    if (!valid.length) {
+      if (!oversized.length) setNotice('Selecione arquivos no formato PDF.')
+      return
+    }
     setExtracting(true); setNotice('Lendo os e-mails institucionais nos PDFs…')
     const batches = chunkBySize(valid, file => file.size, MAX_CHUNK_BYTES)
     const results: { filename: string; recipient: string | null; error?: string }[] = []
@@ -131,10 +146,9 @@ function App() {
 
   async function saveConfiguration() {
     try {
-      const savedSettings = { ...settings, save_locally: true }
+      const { password, ...savedSettings } = settings
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(savedSettings))
-      setSettings(savedSettings)
-      setNotice('Configurações salvas somente neste navegador.')
+      setNotice('Configurações salvas neste navegador. A senha permanece somente em memória.')
     } catch { setNotice('Não foi possível acessar o armazenamento local do navegador.') }
   }
 
