@@ -4,8 +4,11 @@ Hub de ferramentas web para automação de processos de **licitação pública m
 
 🔗 **Site:** [danihmorais.github.io](https://danihmorais.github.io)
 
-[![Frontend CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml/badge.svg?branch=main&label=Frontend%20CI)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml)
-[![Backend CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/deploy-fastapi.yml/badge.svg?branch=main&label=Backend%20CI)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/deploy-fastapi.yml)
+[![LICITA.AI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml/badge.svg?branch=main&job=licita_ai_ci&label=LICITA.AI)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml)
+[![MontaEdital](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml/badge.svg?branch=main&job=montaedital_ci&label=MontaEdital)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml)
+[![Enviador](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml/badge.svg?branch=main&job=email_atas_ci&label=Enviador)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml)
+[![Gerador de Extrato](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml/badge.svg?branch=main&job=gerador_extrato_ci&label=Gerador%20de%20Extrato)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml)
+[![Biblioteca Municipal](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml/badge.svg?branch=main&job=biblioteca_ci&label=Biblioteca%20Municipal)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-checks.yml)
 
 ## 📦 Ferramentas
 
