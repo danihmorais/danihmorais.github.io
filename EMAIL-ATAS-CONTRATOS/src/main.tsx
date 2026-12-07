@@ -146,7 +146,12 @@ function App() {
 
   async function saveConfiguration() {
     try {
-      const { password, ...savedSettings } = settings
+      const savedSettings = {
+        host: settings.host,
+        port: settings.port,
+        username: settings.username,
+        security: settings.security,
+      }
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(savedSettings))
       setNotice('Configurações salvas neste navegador. A senha permanece somente em memória.')
     } catch { setNotice('Não foi possível acessar o armazenamento local do navegador.') }
