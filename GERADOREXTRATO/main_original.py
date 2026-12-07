@@ -353,10 +353,19 @@ async def health(): return {"status":"ok"}
 @app.post("/api/analyze")
 @app.post("/geradorextrato/api/analyze")
 async def analyze(files:list[UploadFile]=File(...)):
+    semaphore=asyncio.Semaphore(2)
+
     async def one(upload):
         data=await upload.read()
-        try: return await run_in_threadpool(extract,data,upload.filename or "documento.pdf")
-        except Exception as exc: return {"filename":upload.filename or "documento.pdf","process_number":None,"modality_number":None,"detected_modality":None,"modality":None,"detected_instrument":None,"instrument":None,"instrument_number":None,"object":None,"contractor":None,"cnpj":None,"value":None,"signature_date":None,"signature_datetime":None,"vigencia_meses":None,"error":str(exc)}
+        try:
+            async with semaphore:
+                return await asyncio.wait_for(
+                    run_in_threadpool(extract,data,upload.filename or "documento.pdf"),
+                    timeout=25,
+                )
+        except Exception as exc:
+            return {"filename":upload.filename or "documento.pdf","process_number":None,"modality_number":None,"detected_modality":None,"modality":None,"detected_instrument":None,"instrument":None,"instrument_number":None,"object":None,"contractor":None,"cnpj":None,"value":None,"signature_date":None,"signature_datetime":None,"vigencia_meses":None,"error":str(exc)}
+
     return await asyncio.gather(*(one(upload) for upload in files))
 
 @app.post("/api/generate-docx")
