@@ -137,6 +137,8 @@ load_module_from_path(
     "BIBLIOTECA-MUNICIPAL/backend",
     compatibility_main=biblioteca_main_module,
 )
+sys.modules["enhancements"] = sys.modules["biblioteca_enhancements"]
+sys.modules["exemplares"] = sys.modules["biblioteca_exemplares"]
 load_module_from_path(
     "biblioteca_routes",
     "BIBLIOTECA-MUNICIPAL/backend/routes.py",
@@ -150,6 +152,7 @@ load_module_from_path(
     compatibility_main=biblioteca_main_module,
 )
 app_biblioteca.init_db()
+sys.modules["biblioteca_exemplares"].setup()
 app.mount("/biblioteca-api", app_biblioteca)
 
 
