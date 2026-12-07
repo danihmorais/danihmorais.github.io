@@ -48,10 +48,10 @@ function recuperarContatos(valor: unknown, secretarias: string[]): Record<string
     const inicio = bruto.indexOf(secretaria + " (");
     if (inicio < 0) continue;
     const inicioConteudo = inicio + secretaria.length + 2;
-    const fim = bruto.indexOf(")", inicioConteudo);
-    if (fim < 0) continue;
+    const proximaSecretaria = bruto.indexOf(" | ", inicioConteudo);
+    const fim = proximaSecretaria < 0 ? bruto.length : proximaSecretaria;
 
-    const lista = bruto.slice(inicioConteudo, fim).trim();
+    const lista = bruto.slice(inicioConteudo, fim).replace(/\)\s*$/, "").trim();
     contatos[secretaria] = lista
       ? lista.split(/,\s*/).map((registro) => {
           const separador = registro.indexOf(" - ");
