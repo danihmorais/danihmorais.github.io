@@ -1304,7 +1304,9 @@ def _recuperar_orfaos(agora: float | None = None) -> int:
             job.pop("retry_at", None)
             _write_json(_job_path(job_id, ".failed"), job)
         caminho.unlink(missing_ok=True)
-        _artifact_path(job_id).unlink(missing_ok=True)  # a próxima tentativa gera o pacote de novo
+        artifact = _artifact_path(job_id)
+        if etapa.upper() != "ENVIO_EMAIL" or not artifact.is_file() or artifact.stat().st_size <= 0:
+            artifact.unlink(missing_ok=True)
         logger.warning("Solicitação %s recuperada de .processing órfão (status=%s).", job_id, job["status"])
         recuperados += 1
     return recuperados
