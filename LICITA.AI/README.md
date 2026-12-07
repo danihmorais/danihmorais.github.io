@@ -127,7 +127,7 @@ Para o backend, instale as dependências de `requirements.txt` e execute:
 python -m unittest discover -s tests/backend -p 'test_*.py' -v
 ```
 
-O workflow `LICITA.AI checks` executa os testes front-end, build, smoke test e testes backend. Os workflows de publicação do Pages e deploy do FastAPI são acionados após o sucesso do workflow de validação na branch `main`.
+Os workflows `Frontend CI` e `Backend CI` validam as camadas separadamente. O primeiro executa os testes unitários existentes do front-end da LICITA.AI, o smoke test do pacote compilado e os builds dos demais frontends. O segundo executa os testes dos backends da LICITA.AI, Biblioteca Municipal, MontaEdital e Gerador de Extrato, além da verificação sintática e do smoke test do agregador. O deploy do FastAPI aguarda a aprovação do `Backend CI` no mesmo commit quando há alterações em subsistemas de backend; a publicação do Pages mantém seus próprios builds.
 
 ## Deploy e rollback
 
