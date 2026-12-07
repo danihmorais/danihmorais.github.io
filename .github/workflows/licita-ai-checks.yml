@@ -1,8 +1,6 @@
 name: Application CI
 
 on:
-  push:
-    branches: ["main"]
   pull_request:
     paths:
       - "main.py"
