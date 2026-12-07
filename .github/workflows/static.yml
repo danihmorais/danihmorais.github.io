@@ -37,7 +37,7 @@ jobs:
         env:
           VITE_API_URL: ${{ secrets.API_URL }}
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
       - name: Setup Python for backend tests
         uses: actions/setup-python@v7
@@ -60,14 +60,14 @@ jobs:
         env:
           VITE_API_URL: ${{ secrets.API_URL }}
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
       - name: Build Gerador de Extrato de Atas e Contratos
         working-directory: ./GERADOREXTRATO
         env:
           VITE_API_URL: ${{ secrets.API_URL }}
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
       - name: Build Biblioteca Municipal
         working-directory: ./BIBLIOTECA-MUNICIPAL
