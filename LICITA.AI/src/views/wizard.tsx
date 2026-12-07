@@ -17,12 +17,14 @@ import {
   salvarAcompanhamentoJob,
   recuperarAcompanhamentoJob,
   limparAcompanhamentoJob,
+  type AdminFormularioPedido,
   type DocumentosReferenciaUpload,
   type FasePreparatoriaJob,
 } from "../api";
 import { criarDadosTeste, TipoTesteContratacao } from "../utils/dadosTeste";
 import type { ConfigMunicipalPublica } from "../utils/configMunicipal";
 import { obterLotes, distribuicaoLotesValida } from "../utils/lotes";
+import { mapearFormularioAdmin } from "../utils/adminFormulario";
 
 function criarDadosIniciais(): Record<string, any> {
   return {
@@ -401,6 +403,42 @@ export default function Wizard() {
     }
   };
 
+  const preencherFormulario = (
+    dadosCarregados: Record<string, any>,
+    email: string,
+    instrucoes: string,
+    etapa = 0,
+  ) => {
+    setDados({ ...criarDadosIniciais(), ...dadosCarregados });
+    setEmailEnvio(email);
+    setInstrucoesEnvio(instrucoes);
+    setArquivosEnvio({});
+    setEtapaAtual(etapa);
+    setMaiorEtapaAlcancada(etapa);
+    setTentouAvancar(false);
+    setSalvamentoConcluido(false);
+    setRascunhoDisponivel(false);
+    setRascunhoAviso(null);
+    setJobAgendado(null);
+    setJobDetalhe(null);
+    setErroConsultaJob(null);
+    setUltimaAtualizacao(null);
+    setErroMsg(null);
+    setGeracaoSucesso(false);
+    setCarregando(false);
+    setMostrarPromptModal(false);
+    estadoInicialRascunhoRef.current = null;
+    limparAcompanhamentoJob();
+    localStorage.removeItem("licita-ai-rascunho-v1");
+  };
+
+  const carregarPedidoAdminNoFormulario = (formulario: AdminFormularioPedido) => {
+    const dadosCarregados = mapearFormularioAdmin(formulario.dados_usuario);
+    preencherFormulario(dadosCarregados, formulario.email || "", formulario.instrucoes || "");
+    setMostrarAdminPedidos(false);
+    showToast("Dados carregados no formulário. Confira as informações e anexe novamente os documentos de referência.", "success");
+  };
+
   const importarDados = async (evento: React.ChangeEvent<HTMLInputElement>) => {
     const arquivo = evento.target.files?.[0];
     evento.target.value = "";
@@ -412,25 +450,12 @@ export default function Wizard() {
         throw new Error("O arquivo selecionado não contém dados válidos do LICITA.AI.");
       }
       const etapa = Number.isInteger(pacote?.etapaAtual) ? Math.max(0, Math.min(4, pacote.etapaAtual)) : 0;
-      setDados({ ...criarDadosIniciais(), ...dadosImportados });
-      setEmailEnvio(typeof pacote?.emailEnvio === "string" ? pacote.emailEnvio : "");
-      setInstrucoesEnvio(typeof pacote?.instrucoesEnvio === "string" ? pacote.instrucoesEnvio : "");
-      setArquivosEnvio({});
-      setEtapaAtual(etapa);
-      setMaiorEtapaAlcancada(etapa);
-      setTentouAvancar(false);
-      setSalvamentoConcluido(false);
-      setRascunhoDisponivel(false);
-      setJobAgendado(null);
-      setJobDetalhe(null);
-      setErroConsultaJob(null);
-      setUltimaAtualizacao(null);
-      setErroMsg(null);
-      setGeracaoSucesso(false);
-      setCarregando(false);
-      setMostrarPromptModal(false);
-      limparAcompanhamentoJob();
-      localStorage.removeItem("licita-ai-rascunho-v1");
+      preencherFormulario(
+        dadosImportados,
+        typeof pacote?.emailEnvio === "string" ? pacote.emailEnvio : "",
+        typeof pacote?.instrucoesEnvio === "string" ? pacote.instrucoesEnvio : "",
+        etapa,
+      );
       showToast("Dados importados com sucesso. Anexe novamente os arquivos da etapa final.", "success");
     } catch (erro: any) {
       showToast(erro?.message || "Não foi possível importar o arquivo JSON.", "error");
@@ -915,6 +940,7 @@ export default function Wizard() {
           sessaoInicial={adminSessao}
           onSessaoChange={setAdminSessao}
           onLoadTestData={carregarTestePeloAdmin}
+          onLoadRequest={carregarPedidoAdminNoFormulario}
         />
       )}
       {confirmacaoWizard && (

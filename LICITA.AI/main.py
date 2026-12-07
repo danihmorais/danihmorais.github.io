@@ -1279,6 +1279,21 @@ async def detalhar_pedido_admin(job_id: str, request: Request):
     return resumo
 
 
+@app.get("/api/admin/jobs/{job_id}/form")
+async def obter_formulario_pedido_admin(job_id: str, request: Request):
+    _exigir_admin(request)
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Solicitação não encontrada ou já removida pela retenção.")
+    dados_usuario = job.get("dados_usuario")
+    return {
+        "job_id": str(job.get("job_id") or job_id),
+        "email": str(job.get("email") or ""),
+        "instrucoes": str(job.get("instrucoes") or ""),
+        "dados_usuario": dados_usuario if isinstance(dados_usuario, dict) else {},
+    }
+
+
 @app.delete("/api/admin/jobs/{job_id}")
 async def excluir_pedido_admin(job_id: str, request: Request):
     _exigir_admin(request)

@@ -275,6 +275,20 @@ export async function detalharAdminPedido(token: string, jobId: string): Promise
   return respostaAdmin(response);
 }
 
+export interface AdminFormularioPedido {
+  job_id: string;
+  email: string;
+  instrucoes: string;
+  dados_usuario: Record<string, unknown>;
+}
+
+export async function carregarFormularioAdminPedido(token: string, jobId: string): Promise<AdminFormularioPedido> {
+  const response = await fetch(BASE_URL + "/licita/api/admin/jobs/" + encodeURIComponent(jobId) + "/form", {
+    headers: { Authorization: "Bearer " + token },
+  });
+  return respostaAdmin(response);
+}
+
 export async function excluirAdminPedido(
   token: string,
   jobId: string,

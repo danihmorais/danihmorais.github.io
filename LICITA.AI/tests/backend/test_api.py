@@ -657,6 +657,51 @@ class LicitaBackendTests(unittest.TestCase):
             self.assertNotIn("status_token", json.dumps(detalhe.json()))
         self._com_admin(executar)
 
+    def test_painel_admin_carrega_formulario_completo_para_edicao(self):
+        def executar(client, token):
+            itens = [
+                {
+                    "id": indice + 1,
+                    "numero": indice + 1,
+                    "descricao": f"Item de teste {indice + 1} com descrição extensa para validar a preservação integral dos dados do formulário",
+                    "un": "UN",
+                    "qtd": indice + 1,
+                    "valor": 10.5,
+                }
+                for indice in range(80)
+            ]
+            segredo_imagem = "A" * 4096
+            dados_usuario = {
+                "{{OBJETO}}": "Aquisição para edição no formulário",
+                "{{ITENS}}": json.dumps(itens, ensure_ascii=False),
+                "{{DOTACAO}}": "__IMG__data:image/png;base64," + segredo_imagem + "\nFonte original da dotação",
+            }
+            job = fila.enqueue_job(
+                email="admin-formulario@example.com",
+                dados_usuario=dados_usuario,
+                dados_ia={},
+                instrucoes="Instruções originais do pedido",
+            )
+
+            sem_token = client.get("/api/admin/jobs/" + job["job_id"] + "/form")
+            self.assertEqual(sem_token.status_code, 401)
+
+            resposta = client.get(
+                "/api/admin/jobs/" + job["job_id"] + "/form",
+                headers={"Authorization": "Bearer " + token},
+            )
+            self.assertEqual(resposta.status_code, 200, resposta.text)
+            formulario = resposta.json()
+            self.assertEqual(formulario["job_id"], job["job_id"])
+            self.assertEqual(formulario["email"], "admin-formulario@example.com")
+            self.assertEqual(formulario["instrucoes"], "Instruções originais do pedido")
+            self.assertEqual(formulario["dados_usuario"], dados_usuario)
+            self.assertGreater(len(formulario["dados_usuario"]["{{ITENS}}"]), 2500)
+            self.assertIn(segredo_imagem, formulario["dados_usuario"]["{{DOTACAO}}"])
+            self.assertNotIn("status_token", json.dumps(formulario))
+
+        self._com_admin(executar)
+
     def test_painel_admin_refaz_falha_preservando_registro_original(self):
         def executar(client, token):
             dados_ia = {
