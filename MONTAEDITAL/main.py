@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 import zipfile
 import tempfile
@@ -150,7 +151,7 @@ def _formatar_gestor_procedimento(nomes_str: str, cargos_str: str) -> str:
         linhas = [nome]
         if cargo:
             linhas.append(cargo)
-        linhas.append("GESTORA")
+        linhas.append("GESTOR(A)")
         blocos.append("\n".join(linhas))
 
     return "\n".join(blocos)
@@ -319,7 +320,7 @@ def _data_para_nome_aviso(data_str: str) -> str:
 
 
 @app.post("/api/gerar-edital")
-async def gerar_edital_endpoint(req: EditalRequest, background_tasks: BackgroundTasks):
+def gerar_edital_endpoint(req: EditalRequest, background_tasks: BackgroundTasks):
     caminho_modelo = os.path.join(BASE_DIR, MODELOS_DISPONIVEIS.get(req.tipo_edital, ""))
 
     if req.tipo_edital not in MODELOS_DISPONIVEIS or not os.path.exists(caminho_modelo):
@@ -338,8 +339,15 @@ async def gerar_edital_endpoint(req: EditalRequest, background_tasks: Background
     for key, ph in [("DFD_B64", "{{DFD}}"), ("ETP_B64", "{{ETP}}"), ("TR_B64", "{{TR}}")]:
         if key in req.dados_preenchimento and req.dados_preenchimento[key]:
             file_path = os.path.join(temp_dir, f"{key}.docx")
+            try:
+                conteudo = base64.b64decode(req.dados_preenchimento[key], validate=True)
+            except (ValueError, TypeError, base64.binascii.Error) as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Conteúdo Base64 inválido para {key}.",
+                ) from exc
             with open(file_path, "wb") as f:
-                f.write(base64.b64decode(req.dados_preenchimento[key]))
+                f.write(conteudo)
             dados_processados[ph] = file_path
     
     mod_abr = MOD_ABR_MAP.get(modalidade_raw, "PE")
@@ -348,8 +356,12 @@ async def gerar_edital_endpoint(req: EditalRequest, background_tasks: Background
     num_mod_raw = str(dados_processados.get("{{N.MODALIDADE}}", "00"))
     num_proc_raw = str(dados_processados.get("{{N.PROCESSO}}", "00"))
     
-    num_mod_arq = num_mod_raw.replace("/", "-").replace("\\", "-")
-    num_proc_arq = num_proc_raw.replace("/", "-").replace("\\", "-")
+    def nome_seguro(valor: str) -> str:
+        nome = re.sub(r"[^A-Za-z0-9._-]+", "-", valor).replace("..", "-")
+        return nome.strip(" .-_") or "00"
+
+    num_mod_arq = nome_seguro(num_mod_raw)
+    num_proc_arq = nome_seguro(num_proc_raw)
 
     caminho_modelo_procedimento_docx = PROCEDIMENTO_MODELO
     dados_procedimento = dados_processados.copy()

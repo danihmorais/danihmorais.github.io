@@ -167,6 +167,8 @@ def isbn_response(codigo):
 @main.app.middleware("http")
 async def security_middleware(request: Request, call_next):
     path = request.url.path
+    if request.method.upper() == "OPTIONS":
+        return await call_next(request)
     now = datetime.now(timezone.utc).timestamp()
 
     if path == "/api/auth/login" and request.method == "POST":
@@ -184,10 +186,13 @@ async def security_middleware(request: Request, call_next):
 
     if path.startswith("/api/") and path not in {"/api/auth/status", "/api/auth/login", "/api/auth/bootstrap"}:
         authorization = request.headers.get("authorization", "")
-        if authorization.startswith("Bearer "):
-            token = authorization[7:].strip()
-            session = main.SESSIONS.get(token)
-            if session:
+        if not authorization.startswith("Bearer "):
+            return JSONResponse({"detail": "Autenticação necessária."}, status_code=401)
+        token = authorization[7:].strip()
+        session = main.SESSIONS.get(token)
+        if not session:
+            return JSONResponse({"detail": "Sessão expirada."}, status_code=401)
+        if session:
                 created, last_seen = SESSION_TIMES.get(token, (now, now))
                 if now - created > SESSION_ABSOLUTE_SECONDS or now - last_seen > SESSION_IDLE_SECONDS:
                     SESSION_TIMES.pop(token, None)

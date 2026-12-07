@@ -1,5 +1,6 @@
 import re
 from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 CHAVES_RAW = {
     "RAW_EXECUCAO",
@@ -121,8 +122,10 @@ def _valor_por_extenso(valor: float) -> str:
                 if u > 0: res.append(unidades[u])
             return " e ".join(res)
 
-        inteiro = int(valor)
-        centavos = int(round((valor - inteiro) * 100))
+        total_centavos = int(
+            Decimal(str(valor)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) * 100
+        )
+        inteiro, centavos = divmod(total_centavos, 100)
         
         if inteiro == 0 and centavos == 0: 
             return "zero reais"
@@ -286,9 +289,6 @@ def montar_variaveis_fixas(dados_usuario: dict) -> dict:
     if modalidade_raw == "PREGAO_PRESENCIAL":
         resultado["{{PRESENCIAL}}"] = "Ressalta-se que, de acordo com o art. 17, §2º, é admitida a utilização da forma presencial, desde que motivada, devendo a sessão pública ser registrada em ata e gravada em áudio e vídeo, condicionada a discricionariedade de Vossa Excelência"
         resultado["{{JUSTIFICATIVA}}"] = dados_usuario.get("{{JUSTIFICATIVA}}", "")
-    elif modalidade_raw in {"PREGAO_ELETRONICO", "LEILAO_ELETRONICO"}:
-        resultado["{{PRESENCIAL}}"] = "Ressalta-se que, de acordo com o art. 17, §2º, é admitida a utilização da forma presencial, desde que motivada, devendo a sessão pública ser registrada em ata e gravada em áudio e vídeo, condicionada a discricionariedade de Vossa Excelência"
-        resultado["{{JUSTIFICATIVA}}"] = ""
     else:
         resultado["{{PRESENCIAL}}"] = ""
         resultado["{{JUSTIFICATIVA}}"] = ""

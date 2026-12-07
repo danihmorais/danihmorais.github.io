@@ -95,6 +95,14 @@ jobs:
         working-directory: GERADOREXTRATO
         run: python -m unittest discover -s tests -v
 
+      - name: Biblioteca Municipal backend tests
+        working-directory: BIBLIOTECA-MUNICIPAL/backend
+        run: PYTHONPATH="$PWD" pytest -q
+
+      - name: MontaEdital regression tests
+        working-directory: MONTAEDITAL
+        run: python -m unittest discover -s tests -v
+
       - name: Boot aggregator and smoke test routes
         run: python scripts/smoke_aggregator.py
 
@@ -225,7 +233,7 @@ jobs:
           PY
 
           echo 'Validando namespace do agregador...'
-          for endpoint in /licita/openapi.json /monta/openapi.json /email/openapi.json /geradorextrato/openapi.json; do
+          for endpoint in /licita/openapi.json /monta/openapi.json /email/openapi.json /geradorextrato/openapi.json /biblioteca-api/openapi.json; do
             curl --fail --silent --show-error --retry 3 --retry-delay 2 --max-time 30 \
               --output /dev/null \
               "$BASE_URL$endpoint"

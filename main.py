@@ -137,6 +137,8 @@ load_module_from_path(
     "BIBLIOTECA-MUNICIPAL/backend",
     compatibility_main=biblioteca_main_module,
 )
+sys.modules["enhancements"] = sys.modules["biblioteca_enhancements"]
+sys.modules["exemplares"] = sys.modules["biblioteca_exemplares"]
 load_module_from_path(
     "biblioteca_routes",
     "BIBLIOTECA-MUNICIPAL/backend/routes.py",
@@ -150,6 +152,7 @@ load_module_from_path(
     compatibility_main=biblioteca_main_module,
 )
 app_biblioteca.init_db()
+sys.modules["biblioteca_exemplares"].setup()
 app.mount("/biblioteca-api", app_biblioteca)
 
 
@@ -247,22 +250,54 @@ def _safe_hidden_file(root: Path, relative_path: str) -> Path:
     if (
         not parts
         or any(part in {".", ".."} for part in parts)
-        or not _is_hidden_relative(clean)
+        or not _is_public_study_media(clean)
     ):
         raise HTTPException(status_code=404, detail="Arquivo oculto não encontrado.")
 
     requested = (root / clean).resolve()
     try:
-        requested.relative_to(root)
+        resolved_relative = requested.relative_to(root).as_posix()
     except ValueError as exc:
         raise HTTPException(
             status_code=404, detail="Arquivo oculto não encontrado."
         ) from exc
 
-    if not requested.is_file():
+    if not _is_public_study_media(resolved_relative) or not requested.is_file():
         raise HTTPException(status_code=404, detail="Arquivo oculto não encontrado.")
 
     return requested
+
+_HIDDEN_BLOCKED_PARTS = {
+    ".git", ".ssh", ".aws", ".azure", ".config", ".cache", ".gnupg",
+    ".kube", ".docker", ".vscode", ".idea", "__pycache__",
+}
+_HIDDEN_BLOCKED_PREFIXES = (".env", "id_rsa", "id_ed25519", "id_ecdsa")
+_STUDY_MEDIA_EXTENSIONS = {
+    ".pdf", ".mp4", ".m4v", ".mov", ".mkv", ".avi", ".webm",
+    ".ogv", ".ogg", ".mpeg", ".mpg", ".wmv", ".flv",
+}
+
+
+def _hidden_path_is_blocked(relative_path: str) -> bool:
+    parts = [part.casefold() for part in str(relative_path).replace("\\", "/").split("/") if part]
+    return any(
+        part in _HIDDEN_BLOCKED_PARTS
+        or any(part.startswith(prefix) for prefix in _HIDDEN_BLOCKED_PREFIXES)
+        or part.endswith((".pem", ".key", ".p12", ".pfx", ".sqlite", ".db"))
+        for part in parts
+    )
+
+
+def _is_public_study_media(relative_path: str) -> bool:
+    parts = [part for part in str(relative_path).replace("\\", "/").split("/") if part]
+    return (
+        bool(parts)
+        and _is_hidden_relative(relative_path)
+        and not parts[-1].startswith(".")
+        and not _hidden_path_is_blocked(relative_path)
+        and Path(parts[-1]).suffix.lower() in _STUDY_MEDIA_EXTENSIONS
+    )
+
 
 def _media_type(path: Path) -> str:
     guessed, _ = mimetypes.guess_type(path.name)
@@ -326,7 +361,7 @@ async def health():
 
 
 @app.get("/files")
-async def list_model_files():
+def list_model_files():
     root = _documents_root()
     entries = []
 
@@ -381,7 +416,7 @@ async def list_model_files():
 
 
 @app.get("/files2")
-async def list_hidden_model_files():
+def list_hidden_model_files():
     """Lista somente arquivos e diretórios cujo caminho contém componente oculto."""
     root = _documents_root()
     root_resolved = root.resolve()
@@ -392,6 +427,7 @@ async def list_hidden_model_files():
     for current_dir, dirnames, filenames in os.walk(
         root, topdown=True, followlinks=False
     ):
+        dirnames[:] = [name for name in dirnames if name.casefold() not in _HIDDEN_BLOCKED_PARTS]
         dirnames.sort(key=str.casefold)
         current_path = Path(current_dir)
 
@@ -400,7 +436,7 @@ async def list_hidden_model_files():
             directory = current_path / dirname
             try:
                 relative = directory.relative_to(root).as_posix()
-                if not _is_hidden_relative(relative):
+                if not _is_hidden_relative(relative) or _hidden_path_is_blocked(relative):
                     continue
                 resolved = directory.resolve()
                 resolved.relative_to(root_resolved)
@@ -421,11 +457,11 @@ async def list_hidden_model_files():
             path = current_path / filename
             try:
                 relative = path.relative_to(root).as_posix()
-                if not _is_hidden_relative(relative):
+                if not _is_public_study_media(relative):
                     continue
                 resolved = path.resolve()
-                resolved.relative_to(root_resolved)
-                if not resolved.is_file():
+                resolved_relative = resolved.relative_to(root_resolved).as_posix()
+                if not _is_public_study_media(resolved_relative) or not resolved.is_file():
                     continue
                 size = path.stat().st_size
             except (OSError, ValueError, RuntimeError):
@@ -447,7 +483,14 @@ async def list_hidden_model_files():
     return {"files": entries, "hidden_only": True, "count": len(entries)}
 
 
-_VIDEO_TRANSCODE_LOCK = threading.Lock()
+_VIDEO_TRANSCODE_LOCKS: dict[str, threading.Lock] = {}
+_VIDEO_TRANSCODE_LOCKS_GUARD = threading.Lock()
+_VIDEO_TRANSCODE_SEMAPHORE = threading.BoundedSemaphore(2)
+
+
+def _video_transcode_lock(cache_key: str) -> threading.Lock:
+    with _VIDEO_TRANSCODE_LOCKS_GUARD:
+        return _VIDEO_TRANSCODE_LOCKS.setdefault(cache_key, threading.Lock())
 _VIDEO_COMPAT_EXTENSIONS = {".mp4", ".m4v", ".mov", ".mkv", ".avi", ".webm", ".ogv", ".ogg", ".mpeg", ".mpg", ".wmv", ".flv"}
 
 
@@ -513,7 +556,7 @@ def _transcode_browser_compatible(source: Path) -> Path:
             pass
         return output
 
-    with _VIDEO_TRANSCODE_LOCK:
+    with _VIDEO_TRANSCODE_SEMAPHORE, _video_transcode_lock(cache_key):
         if output.is_file() and output.stat().st_size > 0:
             try:
                 os.utime(output, None)
@@ -610,7 +653,12 @@ def _transcode_browser_compatible(source: Path) -> Path:
 async def head_hidden_model_file(file_path: str, compat: bool = False):
     root = _documents_root()
     source = _safe_hidden_file(root, file_path)
-    requested = await asyncio.to_thread(_transcode_browser_compatible, source) if compat else source
+    if compat:
+        return Response(
+            status_code=202,
+            headers={"Retry-After": "30", "X-Transcode-Status": "not-started"},
+        )
+    requested = source
     size = requested.stat().st_size
     return Response(
         status_code=200,

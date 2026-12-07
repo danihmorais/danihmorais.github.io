@@ -16,6 +16,7 @@ import uuid
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -481,6 +482,8 @@ def create_pessoa(data: PessoaIn, user=Depends(current_user)):
 
 @app.get("/api/usuarios")
 def list_usuarios(user=Depends(current_user)):
+    if user["perfil"] != "Administrador":
+        raise HTTPException(403, "Somente administradores podem listar usuários.")
     conn=db(); rows=conn.execute("SELECT * FROM usuarios WHERE ativo=1 ORDER BY nome COLLATE NOCASE").fetchall(); conn.close(); return [public_user(r) for r in rows]
 
 
@@ -538,5 +541,24 @@ def list_logs(q: str = "", limit: int = Query(100, ge=1, le=500), user=Depends(c
 
 @app.get("/api/backup")
 def backup(user=Depends(current_user)):
-    if user["perfil"] != "Administrador": raise HTTPException(403, "Somente administradores podem gerar backup.")
-    return FileResponse(DB_PATH, filename='biblioteca.db', media_type='application/octet-stream')
+    if user["perfil"] != "Administrador":
+        raise HTTPException(403, "Somente administradores podem gerar backup.")
+
+    temporary = DATA_DIR / f"backup-{uuid.uuid4().hex}.db"
+    source = sqlite3.connect(DB_PATH, timeout=30)
+    target = sqlite3.connect(temporary, timeout=30)
+    try:
+        source.backup(target)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+    finally:
+        target.close()
+        source.close()
+
+    return FileResponse(
+        temporary,
+        filename="biblioteca.db",
+        media_type="application/octet-stream",
+        background=BackgroundTask(lambda: temporary.unlink(missing_ok=True)),
+    )

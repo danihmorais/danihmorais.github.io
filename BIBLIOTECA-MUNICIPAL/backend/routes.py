@@ -3,9 +3,16 @@ import main
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
-for target_path in ["/api/emprestimos/{emprestimo_id}/devolver", "/api/livros"]:
+for target_path, endpoint_name in [
+    ("/api/emprestimos/{emprestimo_id}/devolver", "devolver"),
+    ("/api/livros", "create_livro"),
+]:
     for route in list(main.app.router.routes):
-        if getattr(route, "path", None) == target_path and "POST" in (getattr(route, "methods", None) or set()):
+        if (
+            getattr(route, "path", None) == target_path
+            and getattr(getattr(route, "endpoint", None), "__name__", None) == endpoint_name
+            and "POST" in (getattr(route, "methods", None) or set())
+        ):
             main.app.router.routes.remove(route)
 
 import enhancements

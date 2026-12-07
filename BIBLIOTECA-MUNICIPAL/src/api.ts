@@ -105,6 +105,7 @@ async function lookupIsbnFallback(value: string) {
 }
 
 async function resolveIsbnResponse(value: string, body: unknown, status: number) {
+  if (status < 200 || status >= 300) return null
   const current = isObject(body) ? body : null
   const hasData = Boolean(current && (current.titulo || current.autor || current.editora))
   if (status >= 200 && status < 300 && hasData) return body

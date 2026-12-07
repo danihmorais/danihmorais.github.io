@@ -906,10 +906,10 @@ def _aplicar_formatacao_markdown_avancado(paragrafo):
                         new_run.font.bold = True
                     else:
                         new_run.text = part
-            try:
-                run._element.getparent().remove(run._element)
-            except Exception:
-                pass
+                try:
+                    run._element.getparent().remove(run._element)
+                except Exception:
+                    pass
 
 def _inserir_multilinhas_safe(paragrafo, marcador, valor_str):
     texto_p = _texto_dos_runs(paragrafo)

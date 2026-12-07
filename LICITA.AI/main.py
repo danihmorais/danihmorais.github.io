@@ -513,7 +513,7 @@ _METRICAS_HTTP: dict[tuple[str, str, int], dict[str, float]] = {}
 def _rota_metrica(path: str) -> str:
     partes = []
     for parte in str(path or "").split("/"):
-        if re.fullmatch(r"[0-9a-f]{24,64}", parte, re.IGNORECASE):
+        if re.fullmatch(r"(?:[0-9a-f]{24,64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", parte, re.IGNORECASE):
             partes.append("{id}")
         elif parte.isdigit():
             partes.append("{id}")
@@ -535,7 +535,8 @@ async def correlacionar_requisicao_e_medir(request: Request, call_next):
         return resposta
     finally:
         duracao = max(0.0, time.perf_counter() - inicio)
-        chave = (request.method.upper(), _rota_metrica(request.url.path), int(status_code))
+        rota = "/{not_found}" if int(status_code) == 404 else _rota_metrica(request.url.path)
+        chave = (request.method.upper(), rota, int(status_code))
         with _METRICAS_HTTP_LOCK:
             registro = _METRICAS_HTTP.setdefault(chave, {"count": 0.0, "duration": 0.0})
             registro["count"] += 1
