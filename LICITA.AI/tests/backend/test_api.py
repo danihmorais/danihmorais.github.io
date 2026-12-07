@@ -700,6 +700,80 @@ class LicitaBackendTests(unittest.TestCase):
             self.assertEqual(refeito["instrucoes"], "Não perder esta instrução")
         self._com_admin(executar)
 
+    def test_painel_admin_refaz_concluido_com_edicao_preservando_original_e_imagens(self):
+        def executar(client, token):
+            segredo = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo="
+            dados_usuario = {
+                "{{OBJETO}}": "Objeto original",
+                "{{MODALIDADE}}": "PREGAO_ELETRONICO",
+                "{{CRITERIOS}}": "ITEM",
+                "{{DOTACAO}}": "__IMG__(data:image/png;base64," + segredo + "\nFonte original",
+                "{{CAMINHO_IMAGEM_DOTACAO}}": "data:image/png;base64," + segredo,
+                "ITENS_NOMES": json.dumps([{"numero": 1, "nome": "Item original"}]),
+            }
+            dados_ia = {
+                "__LICITA_PIPELINE__": {
+                    "version": 10,
+                    "model": "unsloth-auto",
+                    "temperature": 0.3,
+                    "etapas": [{"id": "GERACAO_DFD", "tipo": "geracao_dfd", "prompt": "prompt original"}],
+                    "documentos_anteriores": [{"tipo": "DFD", "nome": "referencia.docx", "texto": "Texto de referência preservado."}],
+                }
+            }
+            job = fila.enqueue_job(
+                email="concluido@gmail.com",
+                dados_usuario=dados_usuario,
+                dados_ia=dados_ia,
+                instrucoes="Instrução original",
+            )
+            registro = json.loads(fila._job_path(job["job_id"]).read_text(encoding="utf-8"))
+            registro["status"] = "sent"
+            registro["current_stage"] = "ENVIO_EMAIL"
+            registro["completed_at"] = fila._utc_now()
+            fila._write_json(fila._job_path(job["job_id"], ".done"), registro)
+            fila._job_path(job["job_id"]).unlink(missing_ok=True)
+
+            headers = {"Authorization": "Bearer " + token}
+            detalhe = client.get("/api/admin/jobs/" + job["job_id"], headers=headers)
+            self.assertEqual(detalhe.status_code, 200, detalhe.text)
+            detalhe_json = detalhe.json()
+            dados_edicao = detalhe_json["dados_usuario_edicao"]
+            self.assertNotIn(segredo, json.dumps(dados_edicao))
+            self.assertIn("__ADMIN_PRESERVAR_IMAGEM_1__", dados_edicao["{{DOTACAO}}"])
+
+            dados_edicao["{{OBJETO}}"] = "Objeto corrigido pelo administrador"
+            dados_edicao["{{DOTACAO}}"] = dados_edicao["{{DOTACAO}}"].replace(
+                "Fonte original", "Fonte revisada"
+            )
+            resposta = client.post(
+                "/api/admin/jobs/" + job["job_id"] + "/retry",
+                headers=headers,
+                json={
+                    "email": "novo-destinatario@gmail.com",
+                    "instrucoes": "Instrução revisada",
+                    "dados_usuario": dados_edicao,
+                },
+            )
+            self.assertEqual(resposta.status_code, 200, resposta.text)
+            novo = resposta.json()
+            self.assertEqual(novo["retry_of"], job["job_id"])
+            self.assertEqual(novo["status"], "queued")
+            self.assertEqual(novo["email"], "novo-destinatario@gmail.com")
+
+            original = fila.get_job(job["job_id"])
+            self.assertEqual(original["status"], "sent")
+            self.assertEqual(original["dados_usuario"]["{{OBJETO}}"], "Objeto original")
+            refeito = fila.get_job(novo["job_id"])
+            self.assertEqual(refeito["dados_usuario"]["{{OBJETO}}"], "Objeto corrigido pelo administrador")
+            self.assertEqual(refeito["instrucoes"], "Instrução revisada")
+            self.assertIn(segredo, refeito["dados_usuario"]["{{DOTACAO}}"])
+            self.assertIn("Fonte revisada", refeito["dados_usuario"]["{{DOTACAO}}"])
+            self.assertEqual(
+                refeito["dados_ia"]["__LICITA_PIPELINE__"]["documentos_anteriores"][0]["texto"],
+                "Texto de referência preservado.",
+            )
+        self._com_admin(executar)
+
     def test_painel_admin_exclui_json_concluido_e_fracassado(self):
         def executar(client, token):
             headers = {"Authorization": "Bearer " + token}
