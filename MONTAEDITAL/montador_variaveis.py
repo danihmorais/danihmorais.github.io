@@ -286,9 +286,6 @@ def montar_variaveis_fixas(dados_usuario: dict) -> dict:
     if modalidade_raw == "PREGAO_PRESENCIAL":
         resultado["{{PRESENCIAL}}"] = "Ressalta-se que, de acordo com o art. 17, §2º, é admitida a utilização da forma presencial, desde que motivada, devendo a sessão pública ser registrada em ata e gravada em áudio e vídeo, condicionada a discricionariedade de Vossa Excelência"
         resultado["{{JUSTIFICATIVA}}"] = dados_usuario.get("{{JUSTIFICATIVA}}", "")
-    elif modalidade_raw in {"PREGAO_ELETRONICO", "LEILAO_ELETRONICO"}:
-        resultado["{{PRESENCIAL}}"] = "Ressalta-se que, de acordo com o art. 17, §2º, é admitida a utilização da forma presencial, desde que motivada, devendo a sessão pública ser registrada em ata e gravada em áudio e vídeo, condicionada a discricionariedade de Vossa Excelência"
-        resultado["{{JUSTIFICATIVA}}"] = ""
     else:
         resultado["{{PRESENCIAL}}"] = ""
         resultado["{{JUSTIFICATIVA}}"] = ""
