@@ -76,6 +76,14 @@ class AdminLoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class AdminRetryRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    email: str = Field(min_length=3, max_length=254)
+    instrucoes: str = Field(default="", max_length=12000)
+    dados_usuario: dict[str, str] = Field(default_factory=dict)
+
+
 API_UNSLOTH_URL = os.getenv("LICITA_UNSLOTH_URL", os.getenv("UNSLOTH_URL", "http://127.0.0.1:8888/v1")).rstrip("/")
 MAX_UPLOAD_BYTES = max(1_000_000, int(os.getenv("LICITA_DOCUMENT_MAX_BYTES", str(15 * 1024 * 1024))))
 MAX_REQUEST_BODY_BYTES = max(MAX_UPLOAD_BYTES, int(os.getenv("LICITA_REQUEST_MAX_BYTES", str(40 * 1024 * 1024))))
@@ -1023,6 +1031,77 @@ def _sanitizar_dados_admin(valor, chave: str = ""):
     return valor
 
 
+_ADMIN_IMAGE_MARKER_RE = re.compile(
+    r"__IMG__\(data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}|"
+    r"data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}",
+    re.IGNORECASE,
+)
+
+
+def _chave_interna_edicao_admin(chave: str) -> bool:
+    limpa = str(chave).replace("{", "").replace("}", "").upper()
+    return limpa in {
+        "ITENS_NOMES",
+        "GESTORES_DADOS",
+        "FISCAIS_DADOS",
+        "PAGAMENTO_ETAPAS_RAW",
+        "CAMINHO_IMAGEM_DOTACAO",
+        "CONTATOS_SECRETARIAS",
+    } or limpa.startswith("RAW_") or limpa.startswith("__")
+
+
+def _dados_usuario_edicao_admin(dados: dict) -> dict:
+    editaveis = {}
+    for chave, valor in dados.items():
+        if _chave_interna_edicao_admin(chave):
+            continue
+        if isinstance(valor, str):
+            indice = 0
+
+            def ocultar_imagem(correspondencia):
+                nonlocal indice
+                indice += 1
+                return f"__ADMIN_PRESERVAR_IMAGEM_{indice}__"
+
+            editaveis[str(chave)] = _ADMIN_IMAGE_MARKER_RE.sub(ocultar_imagem, valor)
+        else:
+            editaveis[str(chave)] = str(valor)
+    return editaveis
+
+
+def _restaurar_imagens_edicao_admin(original, editado):
+    if not isinstance(original, str) or not isinstance(editado, str):
+        return editado
+    for indice, correspondencia in enumerate(_ADMIN_IMAGE_MARKER_RE.finditer(original), 1):
+        editado = editado.replace(
+            f"__ADMIN_PRESERVAR_IMAGEM_{indice}__",
+            correspondencia.group(0),
+        )
+    return editado
+
+
+def _sincronizar_itens_nomes_admin(dados_usuario: dict) -> None:
+    valor = dados_usuario.get("{{ITENS}}")
+    try:
+        itens = json.loads(re.sub(r"^__TABLE__", "", str(valor or "")))
+    except (TypeError, ValueError):
+        return
+    if not isinstance(itens, list):
+        return
+    dados_usuario["ITENS_NOMES"] = json.dumps(
+        [
+            {
+                "numero": item.get("numero", indice + 1),
+                "nome": str(item.get("descricao", item.get("nome", ""))).strip(),
+            }
+            for indice, item in enumerate(itens)
+            if isinstance(item, dict)
+            and str(item.get("descricao", item.get("nome", ""))).strip()
+        ],
+        ensure_ascii=False,
+    )
+
+
 def _resumo_job_admin(job: dict, incluir_detalhes: bool = False) -> dict:
     job_id = str(job.get("job_id", ""))
     status = str(job.get("status", "desconhecido"))
@@ -1192,7 +1271,12 @@ async def detalhar_pedido_admin(job_id: str, request: Request):
     job = get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Solicitação não encontrada ou já removida pela retenção.")
-    return _resumo_job_admin(job, incluir_detalhes=True)
+    resumo = _resumo_job_admin(job, incluir_detalhes=True)
+    dados_usuario = job.get("dados_usuario")
+    resumo["dados_usuario_edicao"] = _dados_usuario_edicao_admin(
+        dados_usuario if isinstance(dados_usuario, dict) else {}
+    )
+    return resumo
 
 
 @app.delete("/api/admin/jobs/{job_id}")
@@ -1305,45 +1389,92 @@ async def baixar_zip_fila(job_id: str, request: Request):
 
 
 @app.post("/api/admin/jobs/{job_id}/retry")
-async def refazer_pedido_admin(job_id: str, request: Request):
+async def refazer_pedido_admin(
+    job_id: str,
+    request: Request,
+    req: AdminRetryRequest | None = None,
+):
     _exigir_admin(request)
     job = get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Solicitação não encontrada ou já removida pela retenção.")
-    if str(job.get("status", "")).lower() not in {"failed", "cancelled"}:
-        raise HTTPException(status_code=409, detail="Só é possível refazer solicitações marcadas como falha ou canceladas.")
+    status = str(job.get("status", "")).strip().lower()
+    if status not in {"failed", "cancelled", "sent", "completed"}:
+        raise HTTPException(status_code=409, detail="Só é possível refazer solicitações finalizadas, com falha, canceladas ou concluídas.")
 
     email = str(job.get("email") or "").strip()
     dados_usuario = job.get("dados_usuario")
     dados_ia = job.get("dados_ia")
     if not isinstance(dados_usuario, dict):
         dados_usuario = {}
+    else:
+        dados_usuario = dict(dados_usuario)
     if not isinstance(dados_ia, dict):
         dados_ia = {}
 
-    pipeline = dados_ia.get("__LICITA_PIPELINE__")
     retry_mode = None
     dados_processados = job.get("dados_usuario_processados")
-    if not (isinstance(pipeline, dict) and isinstance(pipeline.get("etapas"), list) and pipeline.get("etapas")):
-        # Compatibilidade com falhas antigas no envio SMTP: os documentos já haviam sido gerados.
-        if (
-            str(job.get("current_stage", "")).upper() == "ENVIO_EMAIL"
-            and isinstance(dados_processados, dict)
-            and dados_ia
-        ):
-            retry_mode = "email_only"
-        else:
-            raise HTTPException(
-                status_code=409,
-                detail="Este registro antigo não contém os dados necessários para refazer a geração. Envie uma nova solicitação pelo formulário.",
+
+    if req is not None:
+        email = req.email.strip()
+        if not EMAIL_RE.fullmatch(email):
+            raise HTTPException(status_code=400, detail="Informe um e-mail válido para receber os documentos.")
+        if not _email_permitido(email):
+            raise HTTPException(status_code=403, detail="O domínio deste e-mail não está autorizado a receber documentos.")
+
+        dados_originais = dados_usuario
+        dados_editados = dict(dados_usuario)
+        for chave, valor in req.dados_usuario.items():
+            dados_editados[chave] = _restaurar_imagens_edicao_admin(
+                dados_originais.get(chave),
+                valor,
             )
+        _sincronizar_itens_nomes_admin(dados_editados)
+
+        formulario = FasePreparatoriaRequest(
+            email=email,
+            instrucoes=req.instrucoes,
+            dados_usuario=dados_editados,
+        )
+        _validar_marcadores_entrada(formulario)
+        pipeline_original = dados_ia.get("__LICITA_PIPELINE__")
+        documentos_anteriores = (
+            pipeline_original.get("documentos_anteriores")
+            if isinstance(pipeline_original, dict)
+            else None
+        )
+        try:
+            dados_usuario, dados_ia = _montar_pipeline_requisicao(
+                formulario,
+                documentos_anteriores if isinstance(documentos_anteriores, list) else None,
+            )
+        except HTTPException:
+            raise
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        retry_mode = None
+        dados_processados = None
+    else:
+        pipeline = dados_ia.get("__LICITA_PIPELINE__")
+        if not (isinstance(pipeline, dict) and isinstance(pipeline.get("etapas"), list) and pipeline.get("etapas")):
+            if (
+                str(job.get("current_stage", "")).upper() == "ENVIO_EMAIL"
+                and isinstance(dados_processados, dict)
+                and dados_ia
+            ):
+                retry_mode = "email_only"
+            else:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Este registro antigo não contém os dados necessários para refazer a geração. Envie uma nova solicitação pelo formulário.",
+                )
 
     try:
         novo = enqueue_job(
             email=email,
             dados_usuario=dados_usuario,
             dados_ia=dados_ia,
-            instrucoes=str(job.get("instrucoes") or ""),
+            instrucoes=req.instrucoes if req is not None else str(job.get("instrucoes") or ""),
             retry_of=job_id,
             retry_mode=retry_mode,
             dados_usuario_processados=dados_processados if retry_mode == "email_only" else None,
@@ -1352,7 +1483,6 @@ async def refazer_pedido_admin(job_id: str, request: Request):
         return novo
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
 
 
 
