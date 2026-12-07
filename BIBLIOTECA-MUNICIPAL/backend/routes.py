@@ -10,7 +10,7 @@ for target_path, endpoint_name in [
     for route in list(main.app.router.routes):
         if (
             getattr(route, "path", None) == target_path
-            and getattr(route, "endpoint", None).__name__ == endpoint_name
+            and getattr(getattr(route, "endpoint", None), "__name__", None) == endpoint_name
             and "POST" in (getattr(route, "methods", None) or set())
         ):
             main.app.router.routes.remove(route)
