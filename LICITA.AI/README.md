@@ -127,7 +127,7 @@ Para o backend, instale as dependências de `requirements.txt` e execute:
 python -m unittest discover -s tests/backend -p 'test_*.py' -v
 ```
 
-Cada aplicação possui verificações próprias para suas duas camadas. A LICITA.AI tem validações independentes de frontend (testes unitários, build e smoke test) e backend (testes da API e auditoria de dependências). O mesmo workflow mantém pares independentes de verificações para MontaEdital, Enviador de Atas e Contratos, Gerador de Extrato e Biblioteca Municipal. O agregador da raiz é verificado separadamente por um smoke test de integração. Cada badge do README principal corresponde a uma aplicação e só passa quando o frontend e o backend daquela aplicação passam.
+Cada aplicação possui workflow próprio, com jobs independentes para frontend e backend. Na LICITA.AI, o frontend executa testes unitários, build e smoke test; o backend executa os testes da API e a auditoria de dependências. MontaEdital, Enviador de Atas e Contratos, Gerador de Extrato e Biblioteca Municipal também têm workflows e badges próprios, cada um executando o build do seu frontend e os testes do seu backend. O workflow de validação de pull requests executa os mesmos testes dos cinco sistemas em conjunto, com jobs separados por aplicação. O agregador da raiz possui smoke test de integração no CI e no preflight de deploy.
 
 ## Deploy e rollback
 
