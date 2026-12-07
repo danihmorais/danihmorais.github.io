@@ -2453,3 +2453,73 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .admin-pagination { padding-inline: 12px; }
   .admin-pagination .button { padding-inline: 10px; font-size: 12px; }
 }
+
+
+.admin-detail-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.admin-edit-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-glass-strong);
+}
+.admin-edit-form-heading h4 { margin: 0 0 4px; font-size: 16px; }
+.admin-edit-form-heading p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.admin-edit-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.admin-edit-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-edit-field input,
+.admin-edit-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  font: inherit;
+  font-weight: 400;
+}
+.admin-edit-field textarea {
+  min-height: 82px;
+  resize: vertical;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.admin-edit-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.admin-edit-note code { font-size: 11px; overflow-wrap: anywhere; }
+.admin-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 700px) {
+  .admin-edit-fields { grid-template-columns: minmax(0, 1fr); }
+  .admin-detail-heading-actions { justify-content: flex-start; }
+}
