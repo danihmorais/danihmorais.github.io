@@ -136,7 +136,7 @@ function MensagemEstado({ texto }: { texto: string }) {
   return <div className="admin-empty-state">{texto}</div>;
 }
 
-export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChange, onLoadTestData }: AdminPedidosModalProps) {
+export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChange, onLoadTestData, onLoadRequest }: AdminPedidosModalProps) {
   const { showToast } = useToast();
   const sessaoValida = Boolean(sessaoInicial?.token && sessaoInicial.expiraEm > Date.now());
   const [senha, setSenha] = useState("");
