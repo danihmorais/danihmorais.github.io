@@ -1,5 +1,6 @@
 import re
 from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 CHAVES_RAW = {
     "RAW_EXECUCAO",
@@ -121,8 +122,10 @@ def _valor_por_extenso(valor: float) -> str:
                 if u > 0: res.append(unidades[u])
             return " e ".join(res)
 
-        inteiro = int(valor)
-        centavos = int(round((valor - inteiro) * 100))
+        total_centavos = int(
+            Decimal(str(valor)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) * 100
+        )
+        inteiro, centavos = divmod(total_centavos, 100)
         
         if inteiro == 0 and centavos == 0: 
             return "zero reais"
