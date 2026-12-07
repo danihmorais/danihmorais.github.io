@@ -390,6 +390,7 @@ async def gerar_edital_endpoint(req: EditalRequest, background_tasks: Background
     dados_minuta["{{HORA INICIO DO REC}}"] = "XXhXXmin"
     dados_minuta["{{HORA FIM DO REC}}"] = "XXhXXmin"
     dados_minuta["{{HORA INICIO CRED}}"] = "XXhXXmin"
+    dados_minuta["__MINUTA_DOCUMENTOS_NAO_INSERIDOS__"] = True
     nome_arq_minuta = f"{modalidade_nome} XX Proc {num_proc_arq} - MINUTA DE {mod_abr}.docx"
     caminho_minuta = os.path.join(temp_dir, nome_arq_minuta)
     preencher_documento(caminho_modelo, caminho_minuta, dados_minuta)
