@@ -749,7 +749,7 @@ class LicitaBackendTests(unittest.TestCase):
                 "/api/admin/jobs/" + job["job_id"] + "/retry",
                 headers=headers,
                 json={
-                    "email": "novo-destinatario@gmail.com",
+                    "email": "novo-destinatario@example.com",
                     "instrucoes": "Instrução revisada",
                     "dados_usuario": dados_edicao,
                 },
@@ -758,7 +758,7 @@ class LicitaBackendTests(unittest.TestCase):
             novo = resposta.json()
             self.assertEqual(novo["retry_of"], job["job_id"])
             self.assertEqual(novo["status"], "queued")
-            self.assertEqual(novo["email"], "novo-destinatario@gmail.com")
+            self.assertEqual(novo["email"], "novo-destinatario@example.com")
 
             original = fila.get_job(job["job_id"])
             self.assertEqual(original["status"], "sent")
