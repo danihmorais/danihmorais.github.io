@@ -10,7 +10,6 @@ from datetime import datetime
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from MONTAEDITAL.processador_docx import preencher_documento
 from MONTAEDITAL.montador_variaveis import montar_variaveis_fixas
