@@ -53,7 +53,7 @@ test("mapearFormularioAdmin restaura campos, listas, responsáveis, contatos, lo
   assert.equal(dados.amostra, true);
   assert.equal(dados.vistoria, false);
   assert.equal(dados.execucao, "Entrega parcelada conforme solicitação.");
-  assert.deepEqual(dados.secretarias, [secretaria]);
+  assertJsonEqual(dados.secretarias, [secretaria]);
   assertJsonEqual(dados.contatosSecretarias[secretaria], [
     { email: "compras@example.com", tel: "(17) 3693-1101" },
     { email: "fiscal@example.com", tel: "(17) 2222-3333" },
