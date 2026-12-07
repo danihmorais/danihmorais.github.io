@@ -48,7 +48,6 @@ class SmtpSettings(BaseModel):
     username: str = ""
     password: str = ""
     security: Literal["starttls", "ssl", "none"] = "starttls"
-    save_locally: bool = False
 
 
 class _EmailHtmlSanitizer(HTMLParser):
@@ -186,6 +185,35 @@ def _smtp_client(settings: SmtpSettings):
     return client
 
 
+def _deliver_messages(settings: SmtpSettings, messages):
+    sent, failures = [], []
+    client = None
+    try:
+        for filename, recipient, message in messages:
+            try:
+                if client is None:
+                    client = _smtp_client(settings)
+                    if settings.password:
+                        client.login(settings.username, settings.password)
+                client.send_message(message)
+                sent.append({"filename": filename, "recipient": recipient})
+            except Exception as exc:
+                failures.append({"filename": filename, "error": str(exc)})
+                if client is not None:
+                    try:
+                        client.quit()
+                    except Exception:
+                        pass
+                    client = None
+        return sent, failures
+    finally:
+        if client is not None:
+            try:
+                client.quit()
+            except Exception:
+                pass
+
+
 @app.post("/api/send")
 async def send_documents(
     files: list[UploadFile] = File(...),
@@ -205,7 +233,7 @@ async def send_documents(
         raise HTTPException(status_code=400, detail="A lista de destinatários não corresponde aos arquivos.")
     clean_html, plain_body = sanitize_email_html(body_html)
 
-    sent, failures = [], []
+    prepared, failures = [], []
     for upload, recipient in zip(files, recipient_list):
         if not isinstance(recipient, str) or not EMAIL_RE.fullmatch(recipient.strip()):
             failures.append({"filename": upload.filename, "error": "Destinatário inválido ou não localizado."})
@@ -227,13 +255,12 @@ async def send_documents(
             message.add_alternative(clean_html, subtype="html")
             with open(temp_path, "rb") as pdf:
                 message.add_attachment(pdf.read(), maintype="application", subtype="pdf", filename=upload.filename or "documento.pdf")
-            with _smtp_client(settings) as client:
-                if settings.password:
-                    client.login(settings.username, settings.password)
-                client.send_message(message)
-            sent.append({"filename": upload.filename, "recipient": recipient.strip()})
+            prepared.append((upload.filename or "documento.pdf", recipient.strip(), message))
         except Exception as exc:
             failures.append({"filename": upload.filename, "error": str(exc)})
         finally:
             Path(temp_path).unlink(missing_ok=True)
+
+    sent, delivery_failures = await run_in_threadpool(_deliver_messages, settings, prepared)
+    failures.extend(delivery_failures)
     return {"sent": sent, "failures": failures}
