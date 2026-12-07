@@ -41,9 +41,24 @@ function recuperarSecretarias(valor: unknown): string[] {
 }
 
 function recuperarContatos(valor: unknown, secretarias: string[]): Record<string, Array<{ email: string; tel: string }>> {
-  const bruto = texto(valor);
   const contatos: Record<string, Array<{ email: string; tel: string }>> = {};
 
+  if (valor && typeof valor === "object" && !Array.isArray(valor)) {
+    const origem = valor as Record<string, unknown>;
+    for (const secretaria of secretarias) {
+      const lista = origem[secretaria];
+      if (!Array.isArray(lista)) continue;
+      contatos[secretaria] = lista
+        .map((contato: any) => ({
+          email: texto(contato?.email).trim(),
+          tel: texto(contato?.tel).trim(),
+        }))
+        .filter((contato) => contato.email || contato.tel);
+    }
+    return contatos;
+  }
+
+  const bruto = texto(valor);
   for (const secretaria of secretarias) {
     const inicio = bruto.indexOf(secretaria + " (");
     if (inicio < 0) continue;
@@ -174,7 +189,8 @@ export function mapearFormularioAdmin(dadosUsuario: Record<string, unknown> = {}
   }));
   const lotes = recuperarLotes(dadosUsuario, itens);
   const secretarias = recuperarSecretarias(dadosUsuario["{{SECRETARIAS}}"]);
-  const contatosSecretarias = recuperarContatos(dadosUsuario.CONTATOS_SECRETARIAS, secretarias);
+  const valorContatos = dadosUsuario["{{CONTATOS_SECRETARIAS}}"] ?? dadosUsuario.CONTATOS_SECRETARIAS ?? dadosUsuario.contatosSecretarias;
+  const contatosSecretarias = recuperarContatos(valorContatos, secretarias);
   const gestores = lerArrayJson(dadosUsuario.GESTORES_DADOS);
   const fiscais = lerArrayJson(dadosUsuario.FISCAIS_DADOS);
   const rawPac = texto(dadosUsuario.RAW_PAC || dadosUsuario["{{PAC}}"]);
