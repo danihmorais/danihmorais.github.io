@@ -1032,7 +1032,7 @@ def _sanitizar_dados_admin(valor, chave: str = ""):
 
 
 _ADMIN_IMAGE_MARKER_RE = re.compile(
-    r"__IMG__\(data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}|"
+    r"__IMG__data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}|"
     r"data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}",
     re.IGNORECASE,
 )
