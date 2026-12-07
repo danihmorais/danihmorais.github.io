@@ -131,17 +131,57 @@ def change_password(data:PasswordChangeIn,user=Depends(main.current_user)):
 
 @main.app.post("/api/emprestimos/{emprestimo_id}/devolver")
 def enhanced_devolver(emprestimo_id:int,data:DevolucaoIn|None=None,user=Depends(main.current_user)):
-    conn=main.db(); e=conn.execute("SELECT e.*,l.codigo livro_codigo,p.nome pessoa_nome FROM emprestimos e JOIN livros l ON l.id=e.livro_id JOIN pessoas p ON p.id=e.pessoa_id WHERE e.id=?",(emprestimo_id,)).fetchone()
-    if not e: conn.close(); raise HTTPException(404,"Empréstimo não encontrado.")
-    if e["devolvida_em"]: conn.close(); raise HTTPException(409,"Este empréstimo já foi devolvido.")
-    qty=data.quantidade if data and data.quantidade else e["quantidade"]
-    if qty>e["quantidade"]: conn.close(); raise HTTPException(409,"A quantidade devolvida não pode ser maior que a quantidade emprestada.")
-    t=main.now_iso()
-    if qty==e["quantidade"]:
-        conn.execute("UPDATE emprestimos SET devolvida_em=? WHERE id=?",(t,emprestimo_id)); result_id=emprestimo_id; description=f"Empréstimo {e['codigo']} devolvido: {e['livro_codigo']} por {e['pessoa_nome']}"
-    else:
-        conn.execute("UPDATE emprestimos SET quantidade=quantidade-? WHERE id=?",(qty,emprestimo_id)); code=f"{e['codigo']}-DEV{qty}-{datetime.now().strftime('%H%M%S')}"; cur=conn.execute("INSERT INTO emprestimos(codigo,livro_id,pessoa_id,quantidade,retirada_em,prevista_devolucao,devolvida_em,observacoes) VALUES(?,?,?,?,?,?,?,?)",(code,e["livro_id"],e["pessoa_id"],qty,e["retirada_em"],e["prevista_devolucao"],t,e["observacoes"])); result_id=cur.lastrowid; description=f"Devolução parcial de {qty} exemplar(es) do empréstimo {e['codigo']}"
-    main.log(conn,"DEVOLVER","emprestimo",emprestimo_id,description,{"quantidade":qty,"parcial":qty<e["quantidade"]}); conn.commit(); result=conn.execute("SELECT * FROM emprestimos WHERE id=?",(result_id,)).fetchone(); conn.close(); return main.row_dict(result)
+    conn=main.db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        e=conn.execute("SELECT e.*,l.codigo livro_codigo,p.nome pessoa_nome FROM emprestimos e JOIN livros l ON l.id=e.livro_id JOIN pessoas p ON p.id=e.pessoa_id WHERE e.id=?",(emprestimo_id,)).fetchone()
+        if not e:
+            raise HTTPException(404,"Empréstimo não encontrado.")
+        if e["devolvida_em"]:
+            raise HTTPException(409,"Este empréstimo já foi devolvido.")
+
+        qty=data.quantidade if data and data.quantidade else e["quantidade"]
+        if qty>e["quantidade"]:
+            raise HTTPException(409,"A quantidade devolvida não pode ser maior que a quantidade emprestada.")
+
+        links=conn.execute(
+            "SELECT exemplar_id FROM emprestimo_exemplares WHERE emprestimo_id=? AND devolvida_em IS NULL ORDER BY exemplar_id",
+            (emprestimo_id,),
+        ).fetchall()
+        if links:
+            if len(links)<qty:
+                raise HTTPException(409,"A quantidade de exemplares vinculados não corresponde ao empréstimo.")
+            returned_ids=[row["exemplar_id"] for row in links[:qty]]
+            placeholders=",".join("?" for _ in returned_ids)
+            conn.execute(
+                f"UPDATE emprestimo_exemplares SET devolvida_em=? WHERE emprestimo_id=? AND exemplar_id IN ({placeholders}) AND devolvida_em IS NULL",
+                [main.now_iso(),emprestimo_id,*returned_ids],
+            )
+
+        t=main.now_iso()
+        if qty==e["quantidade"]:
+            conn.execute("UPDATE emprestimos SET devolvida_em=? WHERE id=?",(t,emprestimo_id))
+            result_id=emprestimo_id
+            description=f"Empréstimo {e['codigo']} devolvido: {e['livro_codigo']} por {e['pessoa_nome']}"
+        else:
+            conn.execute("UPDATE emprestimos SET quantidade=quantidade-? WHERE id=?",(qty,emprestimo_id))
+            code=f"{e['codigo']}-DEV{qty}-{datetime.now().strftime('%H%M%S')}"
+            cur=conn.execute(
+                "INSERT INTO emprestimos(codigo,livro_id,pessoa_id,quantidade,retirada_em,prevista_devolucao,devolvida_em,observacoes) VALUES(?,?,?,?,?,?,?,?)",
+                (code,e["livro_id"],e["pessoa_id"],qty,e["retirada_em"],e["prevista_devolucao"],t,e["observacoes"]),
+            )
+            result_id=cur.lastrowid
+            description=f"Devolução parcial de {qty} exemplar(es) do empréstimo {e['codigo']}"
+
+        main.log(conn,"DEVOLVER","emprestimo",emprestimo_id,description,{"quantidade":qty,"parcial":qty<e["quantidade"]})
+        conn.commit()
+        result=conn.execute("SELECT * FROM emprestimos WHERE id=?",(result_id,)).fetchone()
+        return main.row_dict(result)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 @main.app.post("/api/emprestimos/{emprestimo_id}/renovar")
