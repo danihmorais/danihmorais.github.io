@@ -312,35 +312,6 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
   };
 
   const refazer = async (pedido: AdminJob) => {
-    setDetalheCarregando(jobId);
-    setErro(null);
-    try {
-      const detalhe = pedidoSelecionado?.job_id === jobId
-        ? pedidoSelecionado
-        : await detalharAdminPedido(token, jobId);
-      setPedidoSelecionado(detalhe);
-      setEdicaoEmail(detalhe.email || "");
-      setEdicaoInstrucoes(detalhe.instrucoes || "");
-      setEdicaoDados(Object.fromEntries(
-        Object.entries(detalhe.dados_usuario_edicao || {}).map(([chave, valor]) => [chave, String(valor ?? "")]),
-      ));
-      setEditandoPedidoId(jobId);
-      setConfirmacao(null);
-    } catch (falha: unknown) {
-      setErro(falha instanceof Error ? falha.message : "Não foi possível carregar os dados para edição.");
-      if (ehErroSessao(falha)) {
-        setToken("");
-        setExpiraEm(null);
-        onSessaoChange?.(null);
-        setItens([]);
-        setErro("Sessão expirada. Entre novamente.");
-      }
-    } finally {
-      setDetalheCarregando(null);
-    }
-  };
-
-  const refazer = async (pedido: AdminJob) => {
     setRefazendo(pedido.job_id);
     setErro(null);
     setAviso(null);
