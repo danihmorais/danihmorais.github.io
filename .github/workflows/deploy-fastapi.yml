@@ -25,7 +25,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - name: Wait for LICITA.AI checks on the same commit
+      - name: Wait for Backend CI on the same commit
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,15 +37,15 @@ jobs:
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
             echo "Não foi possível identificar a revisão anterior; os testes específicos serão exigidos pelo preflight quando disponíveis."
           else
-            if ! git diff --name-only "$BEFORE" "$SHA" | grep -Eq '^(LICITA\.AI/|main\.py$|\.github/workflows/(licita-ai-checks|deploy-fastapi|static)\.yml$)'; then
+            if ! git diff --name-only "$BEFORE" "$SHA" | grep -Eq '^(LICITA\.AI/|main\.py$|MONTAEDITAL/|EMAIL-ATAS-CONTRATOS/|GERADOREXTRATO/|BIBLIOTECA-MUNICIPAL/backend/|requirements\.txt$|scripts/smoke_aggregator\.py$|\.github/workflows/(backend-ci|deploy-fastapi|static)\.yml$)'; then
               echo "O commit não altera LICITA.AI; a verificação específica não é necessária."
               exit 0
             fi
           fi
 
-          echo "Aguardando o workflow LICITA.AI checks para $SHA."
+          echo "Aguardando o workflow Backend CI para $SHA."
           for tentativa in $(seq 1 72); do
-            respostas="$(gh api "repos/$REPOSITORY/actions/workflows/licita-ai-checks.yml/runs?branch=main&per_page=50")"
+            respostas="$(gh api "repos/$REPOSITORY/actions/workflows/backend-ci.yml/runs?branch=main&per_page=50")"
             execucao="$(jq -c --arg sha "$SHA" '.workflow_runs | map(select(.head_sha == $sha and .event == "push")) | sort_by(.created_at) | last // {}' <<< "$respostas")"
             run_id="$(jq -r '.id // empty' <<< "$execucao")"
             status="$(jq -r '.status // empty' <<< "$execucao")"
@@ -55,10 +55,10 @@ jobs:
               echo "Execução ainda não localizada (tentativa $tentativa/72)."
             elif [ "$status" = "completed" ]; then
               if [ "$conclusao" = "success" ]; then
-                echo "LICITA.AI checks aprovado no workflow $run_id."
+                echo "Backend CI aprovado no workflow $run_id."
                 exit 0
               fi
-              echo "LICITA.AI checks terminou com resultado: $conclusao (workflow $run_id)."
+              echo "Backend CI terminou com resultado: $conclusao (workflow $run_id)."
               exit 1
             else
               echo "Workflow $run_id em andamento: $status (tentativa $tentativa/72)."
@@ -66,7 +66,7 @@ jobs:
             sleep 10
           done
 
-          echo "Tempo limite aguardando LICITA.AI checks para o commit $SHA."
+          echo "Tempo limite aguardando Backend CI para o commit $SHA."
           exit 1
 
       - uses: actions/setup-python@v7
