@@ -81,12 +81,45 @@ jobs:
       - name: Python syntax check for modified subsystems
         run: |
           python -m compileall -q main.py MONTAEDITAL BIBLIOTECA-MUNICIPAL/backend EMAIL-ATAS-CONTRATOS GERADOREXTRATO LICITA.AI
+      - name: Aggregator smoke test
+        run: python scripts/smoke_aggregator.py
       - name: Biblioteca Municipal tests
         working-directory: BIBLIOTECA-MUNICIPAL/backend
         run: PYTHONPATH="$PWD" pytest -q
       - name: MontaEdital regression tests
         working-directory: MONTAEDITAL
         run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: MontaEdital frontend build
+        working-directory: MONTAEDITAL
+        env:
+          VITE_API_URL: https://example.invalid
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Enviador frontend build
+        working-directory: EMAIL-ATAS-CONTRATOS
+        env:
+          VITE_API_URL: https://example.invalid
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Gerador de Extrato frontend build
+        working-directory: GERADOREXTRATO
+        env:
+          VITE_API_URL: https://example.invalid
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Biblioteca Municipal frontend build
+        working-directory: BIBLIOTECA-MUNICIPAL
+        env:
+          VITE_BIBLIOTECA_API_URL: https://example.invalid
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
 
   backend:
     name: Backend tests
