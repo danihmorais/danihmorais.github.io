@@ -1,34 +1,37 @@
-name: Frontend CI
+name: Application CI
 
 on:
   push:
     branches: ["main"]
   pull_request:
     paths:
+      - "main.py"
+      - "requirements.txt"
       - "LICITA.AI/**"
       - "MONTAEDITAL/**"
       - "EMAIL-ATAS-CONTRATOS/**"
       - "GERADOREXTRATO/**"
       - "BIBLIOTECA-MUNICIPAL/**"
       - "FIORIILICSVTOWORD/**"
-      - "index.html"
       - "documentos-modelo.html"
       - "estudos.html"
+      - "index.html"
       - "assets/**"
+      - "scripts/smoke_aggregator.py"
+      - ".github/workflows/**"
       - "README.md"
-      - ".github/workflows/licita-ai-checks.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: frontend-ci-${{ github.ref }}
+  group: application-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  licita-ai-frontend:
-    name: LICITA.AI unit tests and bundle
+  licita_ai_frontend:
+    name: LICITA.AI — frontend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -37,7 +40,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: LICITA.AI/package-lock.json
-      - name: Install frontend dependencies
+      - name: Install dependencies
         working-directory: LICITA.AI
         run: npm ci
       - name: Frontend unit tests
@@ -48,46 +51,241 @@ jobs:
         env:
           VITE_API_URL: https://example.invalid
         run: npm run build
-      - name: Build smoke test
+      - name: Compiled frontend smoke test
         working-directory: LICITA.AI
         run: node tests/dist-smoke.mjs
-      - name: Audit production frontend dependencies
+      - name: Production dependency audit
         working-directory: LICITA.AI
         run: npm audit --omit=dev
 
-  other-frontend-builds:
-    name: Other application frontend builds
+  licita_ai_backend:
+    name: LICITA.AI — backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install OCR engine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-por
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: LICITA.AI
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          python -m pip install -r requirements.txt
+      - name: Backend dependency audit
+        working-directory: LICITA.AI
+        run: pip-audit -r requirements.txt
+      - name: Backend unit and API tests
+        working-directory: LICITA.AI
+        run: python -m unittest discover -s tests/backend -p 'test_*.py' -v
+
+  licita_ai_ci:
+    needs: [licita_ai_frontend, licita_ai_backend]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require frontend and backend to pass
+        env:
+          FRONTEND_RESULT: ${{ needs.licita_ai_frontend.result }}
+          BACKEND_RESULT: ${{ needs.licita_ai_backend.result }}
+        run: |
+          test "$FRONTEND_RESULT" = "success"
+          test "$BACKEND_RESULT" = "success"
+
+  montaedital_frontend:
+    name: MontaEdital — frontend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: MontaEdital build
+      - name: Install dependencies and build
         working-directory: MONTAEDITAL
         env:
           VITE_API_URL: https://example.invalid
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: Enviador frontend build
+
+  montaedital_backend:
+    name: MontaEdital — backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: MONTAEDITAL
+        run: python -m pip install -r requirements.txt
+      - name: Backend regression tests
+        working-directory: MONTAEDITAL
+        run: python -m unittest discover -s tests -v
+
+  montaedital_ci:
+    needs: [montaedital_frontend, montaedital_backend]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require frontend and backend to pass
+        env:
+          FRONTEND_RESULT: ${{ needs.montaedital_frontend.result }}
+          BACKEND_RESULT: ${{ needs.montaedital_backend.result }}
+        run: |
+          test "$FRONTEND_RESULT" = "success"
+          test "$BACKEND_RESULT" = "success"
+
+  email_atas_frontend:
+    name: Enviador de Atas e Contratos — frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install dependencies and build
         working-directory: EMAIL-ATAS-CONTRATOS
         env:
           VITE_API_URL: https://example.invalid
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: Gerador de Extrato frontend build
+
+  email_atas_backend:
+    name: Enviador de Atas e Contratos — backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: EMAIL-ATAS-CONTRATOS
+        run: python -m pip install -r requirements.txt
+      - name: Backend unit tests
+        working-directory: EMAIL-ATAS-CONTRATOS
+        run: python -m unittest discover -s tests -v
+
+  email_atas_ci:
+    needs: [email_atas_frontend, email_atas_backend]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require frontend and backend to pass
+        env:
+          FRONTEND_RESULT: ${{ needs.email_atas_frontend.result }}
+          BACKEND_RESULT: ${{ needs.email_atas_backend.result }}
+        run: |
+          test "$FRONTEND_RESULT" = "success"
+          test "$BACKEND_RESULT" = "success"
+
+  gerador_extrato_frontend:
+    name: Gerador de Extrato — frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install dependencies and build
         working-directory: GERADOREXTRATO
         env:
           VITE_API_URL: https://example.invalid
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: Biblioteca Municipal frontend build
+
+  gerador_extrato_backend:
+    name: Gerador de Extrato — backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: GERADOREXTRATO
+        run: python -m pip install -r requirements.txt
+      - name: Backend unit and regression tests
+        working-directory: GERADOREXTRATO
+        run: python -m unittest discover -s tests -v
+
+  gerador_extrato_ci:
+    needs: [gerador_extrato_frontend, gerador_extrato_backend]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require frontend and backend to pass
+        env:
+          FRONTEND_RESULT: ${{ needs.gerador_extrato_frontend.result }}
+          BACKEND_RESULT: ${{ needs.gerador_extrato_backend.result }}
+        run: |
+          test "$FRONTEND_RESULT" = "success"
+          test "$BACKEND_RESULT" = "success"
+
+  biblioteca_frontend:
+    name: Biblioteca Municipal — frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install dependencies and build
         working-directory: BIBLIOTECA-MUNICIPAL
         env:
           VITE_BIBLIOTECA_API_URL: https://example.invalid
         run: |
           npm install --no-audit --no-fund
           npm run build
+
+  biblioteca_backend:
+    name: Biblioteca Municipal — backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: BIBLIOTECA-MUNICIPAL/backend
+        run: python -m pip install -r requirements.txt
+      - name: Backend unit and API tests
+        working-directory: BIBLIOTECA-MUNICIPAL/backend
+        run: PYTHONPATH="$PWD" pytest -q
+
+  biblioteca_ci:
+    needs: [biblioteca_frontend, biblioteca_backend]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require frontend and backend to pass
+        env:
+          FRONTEND_RESULT: ${{ needs.biblioteca_frontend.result }}
+          BACKEND_RESULT: ${{ needs.biblioteca_backend.result }}
+        run: |
+          test "$FRONTEND_RESULT" = "success"
+          test "$BACKEND_RESULT" = "success"
+
+  platform_integration:
+    name: Root aggregator and platform integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the server's shared Python environment
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+      - name: Validate Python syntax across applications
+        run: |
+          python -m compileall -q main.py MONTAEDITAL LICITA.AI EMAIL-ATAS-CONTRATOS GERADOREXTRATO BIBLIOTECA-MUNICIPAL/backend
+      - name: Aggregator route smoke test
+        run: python scripts/smoke_aggregator.py
