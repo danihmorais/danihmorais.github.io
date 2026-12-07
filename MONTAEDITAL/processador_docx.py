@@ -559,6 +559,8 @@ def _remover_secao_contrato(doc):
 
 def preencher_documento(caminho_modelo: str, caminho_saida: str, dados: dict) -> str:
     doc = Document(caminho_modelo)
+    dados = dict(dados)
+    minuta_docs_nao_inseridos = bool(dados.pop("__MINUTA_DOCUMENTOS_NAO_INSERIDOS__", False))
     e_arp = dados.get("E_ARP", False)
     sem_contrato = dados.get("SEM_CONTRATO", False)
     remover_amostra = dados.get("__REMOVER_AMOSTRA__", False)
@@ -602,8 +604,20 @@ def preencher_documento(caminho_modelo: str, caminho_saida: str, dados: dict) ->
             
     PLACEHOLDERS_DOC = {"{{DFD}}", "{{ETP}}", "{{TR}}"}
     chaves_doc_processadas = set()
+    mensagem_doc_nao_inserido = (
+        "Em virtude do princípio da economicidade e eficiência, o documento não foi inserido, "
+        "devendo ser considerado, para todos os efeitos, a última versão do documento presente nos autos."
+    )
     
     for chave_ph in PLACEHOLDERS_DOC:
+        if minuta_docs_nao_inseridos:
+            for p in list(doc.paragraphs):
+                if chave_ph in p.text:
+                    _substituir_texto_mantendo_formatacao(p, chave_ph, mensagem_doc_nao_inserido)
+                    break
+            dados[chave_ph] = ""
+            continue
+
         caminho_arq = str(dados.get(chave_ph, "")).strip()
         if not caminho_arq:
             continue
