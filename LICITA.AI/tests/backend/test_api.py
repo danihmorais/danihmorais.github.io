@@ -490,7 +490,7 @@ class LicitaBackendTests(unittest.TestCase):
                 dados_usuario={
                     "{{OBJETO}}": "Objeto com dotação em imagem",
                     "{{DOTACAO}}": "__IMG__" + segredo + "\nFonte 123.456.789/0001-00",
-                    "{{CAMINHO_IMAGEM_DOTACAO}}": "data:image/png;base64," + segredo,
+                    "{{CAMINHO_IMAGEM_DOTACAO}}": "__IMG__data:image/png;base64," + segredo,
                 },
                 dados_ia={"__LICITA_PIPELINE__": {"model": "unsloth-auto", "etapas": []}},
             )
