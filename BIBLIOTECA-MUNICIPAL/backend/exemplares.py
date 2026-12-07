@@ -183,16 +183,54 @@ def create_loan(data:LoanExemplaresIn,user=Depends(main.current_user)):
 
 @main.app.get("/api/emprestimos-detalhados")
 def detailed_loans(status:str="ativos",q:str="",user=Depends(main.current_user)):
-    setup(); conn=main.db(); clauses=[]; params=[]
-    if status=="ativos": clauses.append("e.devolvida_em IS NULL")
-    elif status=="devolvidos": clauses.append("e.devolvida_em IS NOT NULL")
-    if q.strip(): term=f"%{q.strip()}%"; clauses.append("(e.codigo LIKE ? OR l.codigo LIKE ? OR l.titulo LIKE ? OR p.codigo LIKE ? OR p.nome LIKE ?)"); params += [term]*5
-    where=("WHERE "+" AND ".join(clauses)) if clauses else ""
-    loans=conn.execute(f"SELECT e.id,e.codigo,e.livro_id,e.pessoa_id,e.quantidade,e.retirada_em,e.prevista_devolucao,e.devolvida_em,e.observacoes,l.codigo livro_codigo,l.titulo,l.foto,p.codigo pessoa_codigo,p.nome pessoa_nome FROM emprestimos e JOIN livros l ON l.id=e.livro_id JOIN pessoas p ON p.id=e.pessoa_id {where} ORDER BY e.retirada_em DESC",params).fetchall(); result=[]
-    for loan in loans:
-        d=dict(loan); d["exemplares"]=[dict(x) for x in conn.execute("SELECT x.id,x.codigo,ee.devolvida_em FROM emprestimo_exemplares ee JOIN exemplares x ON x.id=ee.exemplar_id WHERE ee.emprestimo_id=? ORDER BY x.codigo",(loan["id"],)).fetchall()]; result.append(d)
-    conn.close(); return result
+    setup()
+    conn=main.db()
+    try:
+        clauses=[]
+        params=[]
+        if status=="ativos":
+            clauses.append("e.devolvida_em IS NULL")
+        elif status=="devolvidos":
+            clauses.append("e.devolvida_em IS NOT NULL")
+        if q.strip():
+            term=f"%{q.strip()}%"
+            clauses.append("(e.codigo LIKE ? OR l.codigo LIKE ? OR l.titulo LIKE ? OR p.codigo LIKE ? OR p.nome LIKE ?)")
+            params += [term]*5
+        where=("WHERE "+" AND ".join(clauses)) if clauses else ""
+        loans=conn.execute(
+            f"SELECT e.id,e.codigo,e.livro_id,e.pessoa_id,e.quantidade,e.retirada_em,"
+            f"e.prevista_devolucao,e.devolvida_em,e.observacoes,l.codigo livro_codigo,"
+            f"l.titulo,l.foto,p.codigo pessoa_codigo,p.nome pessoa_nome "
+            f"FROM emprestimos e JOIN livros l ON l.id=e.livro_id "
+            f"JOIN pessoas p ON p.id=e.pessoa_id {where} ORDER BY e.retirada_em DESC",
+            params,
+        ).fetchall()
 
+        exemplar_map={}
+        loan_ids=[loan["id"] for loan in loans]
+        if loan_ids:
+            placeholders=",".join("?" for _ in loan_ids)
+            rows=conn.execute(
+                f"SELECT ee.emprestimo_id,x.id,x.codigo,ee.devolvida_em "
+                f"FROM emprestimo_exemplares ee JOIN exemplares x ON x.id=ee.exemplar_id "
+                f"WHERE ee.emprestimo_id IN ({placeholders}) ORDER BY x.codigo",
+                loan_ids,
+            ).fetchall()
+            for row in rows:
+                exemplar_map.setdefault(row["emprestimo_id"],[]).append({
+                    "id":row["id"],
+                    "codigo":row["codigo"],
+                    "devolvida_em":row["devolvida_em"],
+                })
+
+        result=[]
+        for loan in loans:
+            item=dict(loan)
+            item["exemplares"]=exemplar_map.get(loan["id"],[])
+            result.append(item)
+        return result
+    finally:
+        conn.close()
 
 @main.app.post("/api/emprestimos/{emprestimo_id}/devolver-exemplares")
 def return_exemplares(emprestimo_id:int,data:ReturnExemplaresIn,user=Depends(main.current_user)):
