@@ -1,4 +1,4 @@
-name: Deploy FastAPI to Ubuntu
+name: Backend CI
 
 on:
   push:
@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   preflight:
-    name: Validate backend before deploy
+    name: Backend tests and regression checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
