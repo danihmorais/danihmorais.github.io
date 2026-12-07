@@ -304,10 +304,10 @@ def montar_variaveis_fixas(dados_usuario: dict) -> dict:
         texto_prorroga_sn = "Sim"
         if instrumento_raw == "ATA":
             texto_prorrogacao = "podendo ser prorrogado por igual período, nos termos do art. 84 da Lei Federal nº 14.133/2021"
-            texto_prorrogacao2 = texto_prorrogacao
+            texto_prorrogacao2 = "podendo ser prorrogado por igual período, nos termos dos arts. 106 e 107 da Lei Federal nº 14.133/2021, e art. 68 do Decreto Municipal nº 2056/24"
         else:
             texto_prorrogacao = "podendo ser prorrogado por igual período, nos termos dos arts. 106 e 107 da Lei Federal nº 14.133/2021, e art. 68 do Decreto Municipal nº 2056/24"
-            texto_prorrogacao2 = "podendo ser prorrogado por igual período, nos termos do art. 84 da Lei Federal nº 14.133/2021"
+            texto_prorrogacao2 = "podendo ser prorrogado por igual período, nos termos dos arts. 106 e 107 da Lei Federal nº 14.133/2021, e art. 68 do Decreto Municipal nº 2056/24"
 
     resultado["{{PRORROGA_CLAUS}}"] = ""
     resultado["{{PRORROGA}}"] = texto_prorrogacao
