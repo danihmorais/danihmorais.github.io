@@ -708,7 +708,7 @@ class LicitaBackendTests(unittest.TestCase):
                 "{{MODALIDADE}}": "PREGAO_ELETRONICO",
                 "{{CRITERIOS}}": "ITEM",
                 "{{DOTACAO}}": "__IMG__data:image/png;base64," + segredo + "\nFonte original",
-                "{{CAMINHO_IMAGEM_DOTACAO}}": "data:image/png;base64," + segredo,
+                "{{CAMINHO_IMAGEM_DOTACAO}}": "__IMG__data:image/png;base64," + segredo,
                 "ITENS_NOMES": json.dumps([{"numero": 1, "nome": "Item original"}]),
             }
             dados_ia = {
