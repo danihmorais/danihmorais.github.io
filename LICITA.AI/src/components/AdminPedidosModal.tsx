@@ -10,6 +10,7 @@ import {
   refazerAdminPedido,
   type AdminJob,
   type AdminJobDetails,
+  type AdminRetryPayload,
 } from "../api";
 
 interface AdminPedidosModalProps {
@@ -158,6 +159,10 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
   const [detalheCarregando, setDetalheCarregando] = useState<string | null>(null);
   const [pedidoSelecionado, setPedidoSelecionado] = useState<AdminJobDetails | null>(null);
   const [refazendo, setRefazendo] = useState<string | null>(null);
+  const [editandoPedidoId, setEditandoPedidoId] = useState<string | null>(null);
+  const [edicaoEmail, setEdicaoEmail] = useState("");
+  const [edicaoInstrucoes, setEdicaoInstrucoes] = useState("");
+  const [edicaoDados, setEdicaoDados] = useState<Record<string, string>>({});
   const [excluindo, setExcluindo] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -264,8 +269,10 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
   const abrirDetalhes = async (jobId: string) => {
     if (pedidoSelecionado?.job_id === jobId) {
       setPedidoSelecionado(null);
+      setEditandoPedidoId(null);
       return;
     }
+    setEditandoPedidoId(null);
     setDetalheCarregando(jobId);
     setErro(null);
     try {
@@ -287,15 +294,46 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
     }
   };
 
-  const refazer = async (pedido: AdminJob) => {
+  const prepararEdicao = async (jobId: string) => {
+    setDetalheCarregando(jobId);
+    setErro(null);
+    try {
+      const detalhe = pedidoSelecionado?.job_id === jobId
+        ? pedidoSelecionado
+        : await detalharAdminPedido(token, jobId);
+      setPedidoSelecionado(detalhe);
+      setEdicaoEmail(detalhe.email || "");
+      setEdicaoInstrucoes(detalhe.instrucoes || "");
+      setEdicaoDados(Object.fromEntries(
+        Object.entries(detalhe.dados_usuario_edicao || {}).map(([chave, valor]) => [chave, String(valor ?? "")]),
+      ));
+      setEditandoPedidoId(jobId);
+      setConfirmacao(null);
+    } catch (falha: unknown) {
+      setErro(falha instanceof Error ? falha.message : "Não foi possível carregar os dados para edição.");
+      if (ehErroSessao(falha)) {
+        setToken("");
+        setExpiraEm(null);
+        onSessaoChange?.(null);
+        setItens([]);
+        setErro("Sessão expirada. Entre novamente.");
+      }
+    } finally {
+      setDetalheCarregando(null);
+    }
+  };
+
+  const refazer = async (pedido: AdminJob, ajustes?: AdminRetryPayload) => {
     setRefazendo(pedido.job_id);
     setErro(null);
     setAviso(null);
     try {
-      const novo = await refazerAdminPedido(token, pedido.job_id);
+      const novo = await refazerAdminPedido(token, pedido.job_id, ajustes);
       const filtrosJaPadrao = statusFiltro === "todos" && !busca;
       setConfirmacao(null);
       setPedidoSelecionado(null);
+      setEditandoPedidoId(null);
+      setEdicaoDados({});
       setStatusFiltro("todos");
       setBusca("");
       setBuscaDigitada("");
@@ -314,6 +352,20 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
     } finally {
       setRefazendo(null);
     }
+  };
+
+  const salvarEdicaoERefazer = async (evento: React.FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    if (!pedidoSelecionado) return;
+    if (!edicaoEmail.trim()) {
+      setErro("Informe o e-mail de destino.");
+      return;
+    }
+    await refazer(pedidoSelecionado, {
+      email: edicaoEmail.trim(),
+      instrucoes: edicaoInstrucoes,
+      dados_usuario: edicaoDados,
+    });
   };
 
   const cancelar = async (pedido: AdminJob) => {
@@ -415,7 +467,14 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
                   <span className="prompt-eyebrow">DETALHES DO PEDIDO</span>
                   <h3 id="admin-detail-title">{pedidoSelecionado.objeto || "Pedido " + pedidoSelecionado.job_id.slice(0, 8)}</h3>
                 </div>
-                <button type="button" className="button button-quiet" onClick={() => setPedidoSelecionado(null)}>Fechar detalhes</button>
+                <div className="admin-detail-heading-actions">
+                  {editandoPedidoId !== pedidoSelecionado.job_id && ["sent", "completed", "failed", "cancelled"].includes(pedidoSelecionado.status) && (
+                    <button type="button" className="button button-secondary" onClick={() => void prepararEdicao(pedidoSelecionado.job_id)} disabled={detalheCarregando === pedidoSelecionado.job_id}>
+                      Editar antes de refazer
+                    </button>
+                  )}
+                  <button type="button" className="button button-quiet" onClick={() => { setPedidoSelecionado(null); setEditandoPedidoId(null); }}>Fechar detalhes</button>
+                </div>
               </div>
               <dl className="admin-detail-grid">
                 <div><dt>Destinatário</dt><dd>{pedidoSelecionado.email || "—"}</dd></div>
@@ -432,6 +491,57 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
                 <div><dt>Documento enviado</dt><dd>{pedidoSelecionado.result?.filename || "—"}</dd></div>
               </dl>
 
+              {editandoPedidoId === pedidoSelecionado.job_id && (
+                <form className="admin-edit-form" onSubmit={salvarEdicaoERefazer}>
+                  <div className="admin-edit-form-heading">
+                    <div>
+                      <h4>Editar dados antes de refazer</h4>
+                      <p>As alterações serão usadas somente na nova execução. O pedido original e seu histórico não serão modificados.</p>
+                    </div>
+                  </div>
+                  <label className="admin-edit-field">
+                    <span>E-mail para receber os documentos</span>
+                    <input
+                      type="email"
+                      value={edicaoEmail}
+                      onChange={(evento) => setEdicaoEmail(evento.target.value)}
+                      maxLength={254}
+                      required
+                    />
+                  </label>
+                  <label className="admin-edit-field">
+                    <span>Instruções adicionais</span>
+                    <textarea
+                      rows={3}
+                      value={edicaoInstrucoes}
+                      onChange={(evento) => setEdicaoInstrucoes(evento.target.value)}
+                      maxLength={12000}
+                    />
+                  </label>
+                  <div className="admin-edit-fields">
+                    {Object.entries(edicaoDados).map(([chave, valor]) => (
+                      <label className="admin-edit-field" key={chave}>
+                        <span>{formatarNomeCampo(chave)}</span>
+                        <textarea
+                          rows={Math.max(2, Math.min(7, (valor.match(/\n/g) || []).length + 2))}
+                          value={valor}
+                          onChange={(evento) => setEdicaoDados((anteriores) => ({ ...anteriores, [chave]: evento.target.value }))}
+                        />
+                      </label>
+                    ))}
+                    {Object.keys(edicaoDados).length === 0 && (
+                      <p className="admin-detail-text">Este pedido não possui campos de formulário disponíveis para edição.</p>
+                    )}
+                  </div>
+                  <p className="admin-edit-note">Os marcadores <code>__ADMIN_PRESERVAR_IMAGEM_N__</code> representam imagens anexadas. Mantenha esses marcadores para preservar os anexos originais.</p>
+                  <div className="admin-edit-actions">
+                    <button type="button" className="button button-quiet" onClick={() => setEditandoPedidoId(null)}>Cancelar edição</button>
+                    <button type="submit" className="button button-primary" disabled={refazendo === pedidoSelecionado.job_id}>
+                      {refazendo === pedidoSelecionado.job_id ? "Enfileirando…" : "Salvar alterações e refazer"}
+                    </button>
+                  </div>
+                </form>
+              )}
               {pedidoSelecionado.last_error && (
                 <div className="admin-detail-section">
                   <h4>Último erro</h4>
@@ -644,7 +754,7 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
                       >
                         {detalheCarregando === pedido.job_id ? "Abrindo…" : pedidoSelecionado?.job_id === pedido.job_id ? "Ocultar detalhes" : "Detalhes"}
                       </button>
-                      {["failed", "cancelled"].includes(pedido.status) && (
+                      {["failed", "cancelled", "sent", "completed"].includes(pedido.status) && (
                         <button
                           type="button"
                           className="button button-primary"
@@ -652,6 +762,16 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
                           disabled={refazendo === pedido.job_id}
                         >
                           Refazer
+                        </button>
+                      )}
+                      {["failed", "cancelled", "sent", "completed"].includes(pedido.status) && (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => void prepararEdicao(pedido.job_id)}
+                          disabled={detalheCarregando === pedido.job_id || refazendo === pedido.job_id}
+                        >
+                          Editar antes de refazer
                         </button>
                       )}
                       {!["queued", "processing", "cancelling", "retrying"].includes(pedido.status) && (
@@ -683,7 +803,7 @@ export default function AdminPedidosModal({ onClose, sessaoInicial, onSessaoChan
                             : "O pedido será removido da fila e nenhum e-mail será enviado."
                           : confirmacao.tipo === "excluir"
                             ? <>O JSON do pedido e os arquivos associados serão excluídos permanentemente. A operação não pode ser desfeita e o pedido não poderá mais ser refeito.</>
-                            : <>Será criada uma nova execução para <strong>{pedido.email}</strong>. O histórico original será mantido. Se um e-mail já tiver sido entregue antes de uma falha de comunicação, poderá ocorrer reenvio duplicado.</>}</p>
+                            : <>Será criada uma nova execução para <strong>{pedido.email}</strong>. O pedido original e seu histórico serão preservados, mas os documentos poderão ser enviados novamente.</>}</p>
                         <div>
                           <button type="button" className="button button-quiet" onClick={() => setConfirmacao(null)}>Voltar</button>
                           <button type="button" className={confirmacao.tipo === "refazer" ? "button button-primary" : "button button-danger-outline"} onClick={() => confirmacao.tipo === "cancelar" ? void cancelar(pedido) : confirmacao.tipo === "excluir" ? void excluir(pedido) : void refazer(pedido)} disabled={refazendo === pedido.job_id || confirmando === pedido.job_id || excluindo === pedido.job_id}>
