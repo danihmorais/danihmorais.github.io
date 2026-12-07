@@ -1,9 +1,8 @@
 name: Deploy static content to Pages
 
 on:
-  pull_request:
+  push:
     branches: ["main"]
-    types: [closed]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +17,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.merged == true)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -27,7 +26,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -79,7 +78,7 @@ jobs:
       - name: Assemble final site
         env:
           API_URL: ${{ secrets.API_URL }}
-          PAGES_VERSION: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          PAGES_VERSION: ${{ github.sha }}
         run: |
           set -euo pipefail
           mkdir -p site
