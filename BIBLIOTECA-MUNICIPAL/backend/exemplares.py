@@ -9,16 +9,16 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-_SETUP_DONE = False
+_SETUP_DATABASES = set()
 _SETUP_LOCK = threading.Lock()
 
 
 def setup():
-    global _SETUP_DONE
-    if _SETUP_DONE:
+    database_key = str(main.DB_PATH.resolve())
+    if database_key in _SETUP_DATABASES:
         return
     with _SETUP_LOCK:
-        if _SETUP_DONE:
+        if database_key in _SETUP_DATABASES:
             return
         conn = main.db()
         try:
@@ -85,7 +85,7 @@ def setup():
             conn.commit()
         finally:
             conn.close()
-        _SETUP_DONE = True
+        _SETUP_DATABASES.add(database_key)
 
 def next_exemplar_code(conn, livro_codigo):
     prefix=f"{livro_codigo}-"; rows=conn.execute("SELECT codigo FROM exemplares WHERE codigo LIKE ?", (prefix+"%",)).fetchall(); used=set()
