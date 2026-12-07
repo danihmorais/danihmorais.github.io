@@ -167,6 +167,8 @@ def isbn_response(codigo):
 @main.app.middleware("http")
 async def security_middleware(request: Request, call_next):
     path = request.url.path
+    if request.method.upper() == "OPTIONS":
+        return await call_next(request)
     now = datetime.now(timezone.utc).timestamp()
 
     if path == "/api/auth/login" and request.method == "POST":
