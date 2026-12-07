@@ -218,8 +218,15 @@ export interface AdminJob {
 export interface AdminJobDetails extends AdminJob {
   instrucoes: string;
   dados_usuario: Record<string, unknown>;
+  dados_usuario_edicao: Record<string, string>;
   dados_usuario_processados: Record<string, unknown>;
   etapas_planejadas: string[];
+}
+
+export interface AdminRetryPayload {
+  email: string;
+  instrucoes: string;
+  dados_usuario: Record<string, string>;
 }
 
 async function respostaAdmin<T>(response: Response): Promise<T> {
@@ -282,10 +289,14 @@ export async function excluirAdminPedido(
 export async function refazerAdminPedido(
   token: string,
   jobId: string,
+  ajustes?: AdminRetryPayload,
 ): Promise<{ job_id: string; status: string; email: string; message: string; retry_of?: string }> {
+  const headers: Record<string, string> = { Authorization: "Bearer " + token };
+  if (ajustes) headers["Content-Type"] = "application/json";
   const response = await fetch(BASE_URL + "/licita/api/admin/jobs/" + encodeURIComponent(jobId) + "/retry", {
     method: "POST",
-    headers: { Authorization: "Bearer " + token },
+    headers,
+    body: ajustes ? JSON.stringify(ajustes) : undefined,
   });
   return respostaAdmin(response);
 }
