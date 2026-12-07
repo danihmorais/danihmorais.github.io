@@ -341,7 +341,7 @@ def gerar_edital_endpoint(req: EditalRequest, background_tasks: BackgroundTasks)
             file_path = os.path.join(temp_dir, f"{key}.docx")
             try:
                 conteudo = base64.b64decode(req.dados_preenchimento[key], validate=True)
-            except (ValueError, base64.binascii.Error) as exc:
+            except (ValueError, TypeError, base64.binascii.Error) as exc:
                 raise HTTPException(
                     status_code=400,
                     detail=f"Conteúdo Base64 inválido para {key}.",
