@@ -1,0 +1,93 @@
+name: Frontend CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    paths:
+      - "LICITA.AI/**"
+      - "MONTAEDITAL/**"
+      - "EMAIL-ATAS-CONTRATOS/**"
+      - "GERADOREXTRATO/**"
+      - "BIBLIOTECA-MUNICIPAL/**"
+      - "FIORIILICSVTOWORD/**"
+      - "index.html"
+      - "documentos-modelo.html"
+      - "estudos.html"
+      - "assets/**"
+      - "README.md"
+      - ".github/workflows/frontend-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  licita-ai-frontend:
+    name: LICITA.AI unit tests and bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: LICITA.AI/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: LICITA.AI
+        run: npm ci
+      - name: Frontend unit tests
+        working-directory: LICITA.AI
+        run: npm test
+      - name: TypeScript and Vite build
+        working-directory: LICITA.AI
+        env:
+          VITE_API_URL: https://example.invalid
+        run: npm run build
+      - name: Build smoke test
+        working-directory: LICITA.AI
+        run: node tests/dist-smoke.mjs
+      - name: Audit production frontend dependencies
+        working-directory: LICITA.AI
+        run: npm audit --omit=dev
+
+  other-frontend-builds:
+    name: Other application frontend builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: MontaEdital build
+        working-directory: MONTAEDITAL
+        env:
+          VITE_API_URL: https://example.invalid
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Enviador frontend build
+        working-directory: EMAIL-ATAS-CONTRATOS
+        env:
+          VITE_API_URL: https://example.invalid
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Gerador de Extrato frontend build
+        working-directory: GERADOREXTRATO
+        env:
+          VITE_API_URL: https://example.invalid
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Biblioteca Municipal frontend build
+        working-directory: BIBLIOTECA-MUNICIPAL
+        env:
+          VITE_BIBLIOTECA_API_URL: https://example.invalid
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
