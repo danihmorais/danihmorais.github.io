@@ -26,7 +26,7 @@ test("mapearFormularioAdmin restaura campos, listas, responsáveis, contatos, lo
     "{{VIST}}": "nao",
     RAW_EXECUCAO: "Entrega parcelada conforme solicitação.",
     "{{SECRETARIAS}}": secretaria,
-    CONTATOS_SECRETARIAS: secretaria + " (compras@example.com - (17) 3693-1101, fiscal@example.com - (17) 2222-3333)",
+    "{{CONTATOS_SECRETARIAS}}": secretaria + " (compras@example.com - (17) 3693-1101, fiscal@example.com - (17) 2222-3333)",
     GESTORES_DADOS: JSON.stringify([{ nome: "Maria da Silva", cargo: "Diretora" }]),
     FISCAIS_DADOS: JSON.stringify([{ nome: "João Souza", cargo: "Fiscal" }]),
     "{{INSTRUMENTO}}": "ATA",
@@ -106,4 +106,25 @@ test("mapearFormularioAdmin mantém integralmente listas longas de itens e aceit
   assert.equal(dados.pagamentoTipo, "MENSALMENTE");
   assert.equal(dados.vigenciaNum, 30);
   assert.equal(dados.vigenciaUnidade, "Dias");
+});
+
+
+test("mapearFormularioAdmin preserva contatos estruturados e aceita o campo legado", () => {
+  const secretaria = "Secretaria de Saúde";
+  const esperados = [
+    { email: "saude@example.com", tel: "(17) 3693-1101" },
+    { email: "responsavel@example.com", tel: "(17) 2222-3333" },
+  ];
+
+  const estruturados = mapearFormularioAdmin({
+    "{{SECRETARIAS}}": secretaria,
+    contatosSecretarias: { [secretaria]: esperados },
+  });
+  assertJsonEqual(estruturados.contatosSecretarias[secretaria], esperados);
+
+  const legado = mapearFormularioAdmin({
+    "{{SECRETARIAS}}": secretaria,
+    CONTATOS_SECRETARIAS: secretaria + " (saude@example.com - (17) 3693-1101, responsavel@example.com - (17) 2222-3333)",
+  });
+  assertJsonEqual(legado.contatosSecretarias[secretaria], esperados);
 });
