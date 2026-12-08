@@ -178,16 +178,16 @@ test("normalizarDotacaoFormulario restaura dotação objeto e blocos ao importar
     dotacao: { blocks: blocos },
     dotacaoBlocos: [],
   });
-  assert.equal(aninhada.dotacao, "Ficha 10\\nFonte 01");
+  assert.equal(aninhada.dotacao, "Ficha 10\nFonte 01");
   assertJsonEqual(aninhada.dotacaoBlocos, blocos);
 
   const legado = normalizarDotacaoFormulario({
-    dotacao: "Ficha 30\\nFonte 02",
+    dotacao: "Ficha 30\nFonte 02",
     dotacaoBlocos: [],
   });
-  assert.equal(legado.dotacao, "Ficha 30\\nFonte 02");
+  assert.equal(legado.dotacao, "Ficha 30\nFonte 02");
   assertJsonEqual(legado.dotacaoBlocos, [
-    { tipo: "texto", texto: "Ficha 30\\nFonte 02" },
+    { tipo: "texto", texto: "Ficha 30\nFonte 02" },
   ]);
 
   const desconhecida = normalizarDotacaoFormulario({ dotacao: { qualquer: "objeto" } });
