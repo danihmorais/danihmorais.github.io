@@ -139,7 +139,10 @@ function lerBlocosDotacao(valor: unknown): BlocoDotacao[] | null {
 
 function recuperarDotacao(dados: Record<string, unknown>) {
   const valorOriginal = dados["{{DOTACAO}}"];
-  const valorAlternativo = dados.dotacaoBlocos ?? dados.dotacao;
+  const blocosAlternativos = lerBlocosDotacao(dados.dotacaoBlocos);
+  const valorAlternativo = blocosAlternativos?.length
+    ? dados.dotacaoBlocos
+    : (dados.dotacao ?? dados.dotacaoBlocos);
   const valorDotacao = valorOriginal === null || valorOriginal === undefined || valorOriginal === ""
     ? valorAlternativo
     : valorOriginal;
@@ -189,6 +192,10 @@ function recuperarDotacao(dados: Record<string, unknown>) {
     dotacaoBlocos: blocos,
     caminhoImagemDotacao: blocos.some((bloco) => bloco.tipo === "imagem") ? "" : imagemLegada,
   };
+}
+
+export function normalizarDotacaoFormulario(dados: Record<string, unknown>) {
+  return recuperarDotacao(dados);
 }
 
 function recuperarLotes(dados: Record<string, unknown>, itens: any[]) {
