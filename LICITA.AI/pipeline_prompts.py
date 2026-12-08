@@ -174,7 +174,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "QUANTIDADE DE PARÁGRAFOS: QUALIFICACAO_TECNICA: 3 a 4; GARANTIAS_TR: 2 a 3; PARCELAMENTO: 1 a 3; EXECUCAO: 4 a 6; LOCAL: 1 a 2" +
         ("; AMOSTRA_TR: 4 a 5" if exige_amostra else "") +
         " parágrafos conforme aplicabilidade.",
-        "QUANTIDADE DE OBRIGAÇÕES: OBRIGACOES_CONTRATADA: 10 a 30, uma por linha; OBRIGACOES_CONTRANTE: 5 a 10, uma por linha.",
+        "QUANTIDADE DE OBRIGAÇÕES: OBRIGACOES_CONTRATADA: 10 a 30, uma por linha, sem enumerar; OBRIGACOES_CONTRANTE: 5 a 10, uma por linha, sem enumerar.",
         "Profundidade mínima do TR: OBRIGACOES_CONTRATADA e OBRIGACOES_CONTRANTE devem separar deveres concretos e fiscalizáveis, adequados ao objeto; EXECUCAO deve descrever sequência operacional, ordens de fornecimento/serviço, prazos informados, recebimento, aceite e correção de falhas; QUALIFICACAO_TECNICA deve exigir somente prova indispensável e proporcional; AMOSTRA_TR, quando exigida, deve indicar critérios objetivos e procedimento de avaliação. Não invente quantitativos de obrigações, prazos, endereços ou condições."
     ])
 
