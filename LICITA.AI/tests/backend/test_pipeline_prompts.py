@@ -130,6 +130,30 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("alternativas e soluções viáveis", por_id["GERACAO_ETP"])
         self.assertIn("Profundidade mínima do TR", por_id["GERACAO_TR"])
         self.assertIn("deveres concretos e fiscalizáveis", por_id["GERACAO_TR"])
+        self.assertIn("JUSTIFICATIVA: 4 a 10", por_id["GERACAO_DFD"])
+        self.assertIn("ESTIMATIVA_QUANTIDADES: 1 a 2", por_id["GERACAO_DFD"])
+        self.assertIn("RESULTADOS_ESPERADOS: 3 a 4", por_id["GERACAO_DFD"])
+        self.assertIn("MERCADO: 5 a 10", por_id["GERACAO_ETP"])
+        self.assertIn("SOLUCAO: 5 a 8", por_id["GERACAO_ETP"])
+        self.assertIn("GARANTIAS_ETP: 3 a 5", por_id["GERACAO_ETP"])
+        self.assertIn("QUALIFICACAO_TECNICA: 3 a 4", por_id["GERACAO_TR"])
+        self.assertIn("EXECUCAO: 4 a 6", por_id["GERACAO_TR"])
+        self.assertIn("OBRIGACOES_CONTRATADA: 10 a 30", por_id["GERACAO_TR"])
+        self.assertNotIn("VISTORIA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
+        self.assertNotIn("AMOSTRA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
+        self.assertNotIn("AMOSTRA_TR: 4 a 5", por_id["GERACAO_TR"])
+
+    def test_limites_de_amostra_e_vistoria_respeitam_as_opcoes(self):
+        dados = self.dados_base()
+        dados["{{AMOST}}"] = "sim"
+        dados["{{VIST}}"] = "sim"
+        etapas = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
+        por_id = {etapa["id"]: etapa["prompt"] for etapa in etapas}
+
+        self.assertIn("VISTORIA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
+        self.assertIn("AMOSTRA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
+        self.assertIn("AMOSTRA_TR: 4 a 5", por_id["GERACAO_TR"])
+
 
     def test_campos_e_instrucoes_nao_sao_concatenados_ao_prompt(self):
         dados = self.dados_base()
