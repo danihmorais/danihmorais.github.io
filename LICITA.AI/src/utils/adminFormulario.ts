@@ -85,9 +85,65 @@ function recuperarContatos(valor: unknown, secretarias: string[]): Record<string
   return contatos;
 }
 
+type BlocoDotacao = { tipo: "texto" | "imagem"; texto?: string; imagemBase64?: string };
+
+function lerBlocosDotacao(valor: unknown): BlocoDotacao[] | null {
+  let origem: unknown[] | null = null;
+
+  if (Array.isArray(valor)) {
+    origem = valor;
+  } else if (valor && typeof valor === "object") {
+    const registro = valor as Record<string, unknown>;
+    const blocosAninhados = registro.blocos ?? registro.blocks ?? registro.dotacaoBlocos ?? registro.dotacao_blocos;
+    if (Array.isArray(blocosAninhados)) {
+      origem = blocosAninhados;
+    } else if (
+      ["tipo", "type", "texto", "text", "conteudo", "content", "imagemBase64", "imagem_base64", "base64", "src"]
+        .some((chave) => chave in registro)
+    ) {
+      origem = [registro];
+    }
+  }
+
+  if (!origem) return null;
+
+  const blocos: BlocoDotacao[] = [];
+  for (const item of origem) {
+    if (typeof item === "string") {
+      if (item) blocos.push({ tipo: "texto", texto: item });
+      continue;
+    }
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+
+    const registro = item as Record<string, unknown>;
+    const tipo = texto(registro.tipo ?? registro.type).trim().toLowerCase();
+    const imagem = registro.imagemBase64 ?? registro.imagem_base64 ?? registro.base64 ?? registro.src;
+    if ((tipo === "imagem" || tipo === "image") && typeof imagem === "string" && imagem) {
+      blocos.push({ tipo: "imagem", imagemBase64: imagem });
+      continue;
+    }
+
+    const conteudo = registro.texto ?? registro.text ?? registro.conteudo ?? registro.content ?? registro.valor ?? registro.value;
+    if (typeof conteudo === "string" && conteudo) {
+      blocos.push({ tipo: "texto", texto: conteudo });
+      continue;
+    }
+
+    if (typeof imagem === "string" && imagem) {
+      blocos.push({ tipo: "imagem", imagemBase64: imagem });
+    }
+  }
+
+  return blocos;
+}
+
 function recuperarDotacao(dados: Record<string, unknown>) {
-  const valorDotacao = texto(dados["{{DOTACAO}}"]);
-  const blocos: Array<{ tipo: "texto" | "imagem"; texto?: string; imagemBase64?: string }> = [];
+  const valorOriginal = dados["{{DOTACAO}}"];
+  const valorAlternativo = dados.dotacaoBlocos ?? dados.dotacao;
+  const valorDotacao = valorOriginal === null || valorOriginal === undefined || valorOriginal === ""
+    ? valorAlternativo
+    : valorOriginal;
+  const blocos: BlocoDotacao[] = [];
   let linhasTexto: string[] = [];
 
   const salvarTexto = () => {
@@ -95,16 +151,24 @@ function recuperarDotacao(dados: Record<string, unknown>) {
     linhasTexto = [];
   };
 
-  for (const linha of valorDotacao.split("\n")) {
-    if (linha.startsWith("__IMG__")) {
-      salvarTexto();
-      const imagemBase64 = linha.slice("__IMG__".length).trim();
-      if (imagemBase64) blocos.push({ tipo: "imagem", imagemBase64 });
-    } else {
-      linhasTexto.push(linha);
+  const blocosEstruturados = lerBlocosDotacao(valorDotacao);
+  if (blocosEstruturados) {
+    blocos.push(...blocosEstruturados);
+  } else if (typeof valorDotacao === "string") {
+    for (const linha of valorDotacao.split("\n")) {
+      if (linha.startsWith("__IMG__")) {
+        salvarTexto();
+        const imagemBase64 = linha.slice("__IMG__".length).trim();
+        if (imagemBase64) blocos.push({ tipo: "imagem", imagemBase64 });
+      } else {
+        linhasTexto.push(linha);
+      }
     }
+    salvarTexto();
+  } else if (typeof valorDotacao === "number" || typeof valorDotacao === "boolean") {
+    linhasTexto.push(String(valorDotacao));
+    salvarTexto();
   }
-  salvarTexto();
 
   const imagemLegadaMarcada = texto(dados["{{CAMINHO_IMAGEM_DOTACAO}}"]);
   const imagemLegada = imagemLegadaMarcada.startsWith("__IMG__")
@@ -121,7 +185,7 @@ function recuperarDotacao(dados: Record<string, unknown>) {
     .join("\n");
 
   return {
-    dotacao: dotacao || (blocos.length ? "" : valorDotacao),
+    dotacao: dotacao || (blocos.length ? "" : typeof valorDotacao === "string" ? valorDotacao : ""),
     dotacaoBlocos: blocos,
     caminhoImagemDotacao: blocos.some((bloco) => bloco.tipo === "imagem") ? "" : imagemLegada,
   };

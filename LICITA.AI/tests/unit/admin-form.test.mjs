@@ -80,6 +80,34 @@ test("mapearFormularioAdmin restaura campos, listas, responsáveis, contatos, lo
   ]);
 });
 
+test("mapearFormularioAdmin restaura dotação em objeto ou lista de blocos sem gerar [object Object]", () => {
+  const imagem = "data:image/png;base64,QUFBQQ==";
+  const blocos = [
+    { tipo: "texto", texto: "Ficha 10" },
+    { tipo: "imagem", imagemBase64: imagem },
+    { tipo: "texto", texto: "Fonte 01" },
+  ];
+
+  const lista = mapearFormularioAdmin({ "{{DOTACAO}}": blocos });
+  assert.equal(lista.dotacao, "Ficha 10\nFonte 01");
+  assertJsonEqual(lista.dotacaoBlocos, blocos);
+  assert.notEqual(lista.dotacao, "[object Object]");
+
+  const objeto = mapearFormularioAdmin({
+    "{{DOTACAO}}": { tipo: "texto", texto: "Ficha 20 - Tesouro" },
+  });
+  assert.equal(objeto.dotacao, "Ficha 20 - Tesouro");
+  assertJsonEqual(objeto.dotacaoBlocos, [
+    { tipo: "texto", texto: "Ficha 20 - Tesouro" },
+  ]);
+
+  const blocosLegados = mapearFormularioAdmin({
+    dotacaoBlocos: blocos,
+  });
+  assert.equal(blocosLegados.dotacao, "Ficha 10\nFonte 01");
+  assertJsonEqual(blocosLegados.dotacaoBlocos, blocos);
+});
+
 test("mapearFormularioAdmin mantém integralmente listas longas de itens e aceita dados legados", () => {
   const itens = Array.from({ length: 250 }, (_, indice) => ({
     numero: indice + 1,
