@@ -3,6 +3,9 @@ import unittest
 
 from pipeline_prompts import montar_pipeline, _prompt_auditoria, _prompt_consulta, _prompt_pagamento
 from fila_pipeline import _dados_para_prompt
+from fila_pipeline_unificado import _FASE_PREPARATORIA_SYSTEM_PROMPT, _opcoes_chamada_ia_etapa
+from main import IAItemRequest, _preparar_ia_item
+from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, MELHORIA_DESCRICAO_SYSTEM_PROMPT, REGRAS_GERAIS_SYSTEM_PROMPT
 
 
 class TestPipelinePromptsNoServidor(unittest.TestCase):
@@ -54,13 +57,19 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("__LICITA_PIPE_TR__", revisoes["REVISAO_TR"]["prompt"])
         self.assertIn("__LICITA_PIPE_ETP_RESUMO__", revisoes["REVISAO_TR"]["prompt"])
         self.assertNotIn("__LICITA_PIPE_DFD__", revisoes["REVISAO_TR"]["prompt"])
-        self.assertIn("Não gere relatório de conformidade", revisoes["REVISAO_TR"]["prompt"])
+        self.assertNotIn("Não gere relatório de conformidade", revisoes["REVISAO_TR"]["prompt"])
+        self.assertIn("exclusivamente com objeto JSON válido", _FASE_PREPARATORIA_SYSTEM_PROMPT)
+        self.assertIn("Preserve os dados factuais fornecidos", _FASE_PREPARATORIA_SYSTEM_PROMPT)
+        self.assertNotIn("PRESERVAÇÃO:", revisoes["REVISAO_DFD"]["prompt"])
 
     def test_consulta_de_habilitacao_retorna_texto_estruturado_sem_conflito_de_json(self):
         prompt = _prompt_consulta()
         self.assertIn("Retorne texto estruturado, não JSON", prompt)
         self.assertIn("FONTES OFICIAIS CONSULTADAS", prompt)
         self.assertNotIn("Retorne exclusivamente o objeto JSON", prompt)
+        self.assertLess(len(prompt), 3000)
+        for trecho in ("CRF", "FGTS", "CNDT", "falência", "recuperação judicial", "Dívida Ativa da União"):
+            self.assertIn(trecho, prompt)
 
     def test_prompts_de_auditoria_e_pagamento_usam_quebras_de_linha_reais(self):
         auditoria = _prompt_auditoria()
@@ -69,6 +78,32 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("\n\nDADOS:", pagamento)
         self.assertNotIn("\\n\\nDADOS DA CONTRATAÇÃO:", auditoria)
         self.assertNotIn("\\n\\nDADOS:", pagamento)
+
+    def test_prompts_de_auditoria_e_melhoria_sao_compartilhados(self):
+        sistema_auditoria, dados_auditoria, _, temperatura_auditoria = _preparar_ia_item(
+            IAItemRequest(
+                tarefa="auditoria_marcas",
+                itens=[{"numero": 1, "descricao": "Caderno Tilibra universitário"}],
+                instrucoes="Preservar as demais características.",
+            )
+        )
+        self.assertEqual(sistema_auditoria, AUDITORIA_MARCAS_SYSTEM_PROMPT)
+        self.assertEqual(_opcoes_chamada_ia_etapa("auditoria_marcas")["system_prompt"], AUDITORIA_MARCAS_SYSTEM_PROMPT)
+        self.assertEqual(temperatura_auditoria, 0.0)
+        self.assertIn("Caderno Tilibra", dados_auditoria)
+
+        sistema_descricao, _, _, temperatura_descricao = _preparar_ia_item(
+            IAItemRequest(
+                tarefa="melhorar_descricao",
+                descricao="Caneta esferográfica azul",
+                unidade="UN",
+                objeto="Aquisição de material de expediente",
+            )
+        )
+        self.assertEqual(sistema_descricao, MELHORIA_DESCRICAO_SYSTEM_PROMPT)
+        self.assertGreater(temperatura_descricao, 0.0)
+        self.assertIn("quantidade", MELHORIA_DESCRICAO_SYSTEM_PROMPT)
+        self.assertIn("Não invente fatos", REGRAS_GERAIS_SYSTEM_PROMPT)
 
     def test_ata_de_registro_de_precos_e_aplicada_a_bens_e_servicos(self):
         dados = self.dados_base()

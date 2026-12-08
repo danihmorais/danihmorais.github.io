@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
 from fila_pipeline import ErroPermanente, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
 from montador_variaveis import amostra_exigida, arredondar_valor_estimado_decimal, calcular_valor_estimado_decimal
+from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, REGRAS_GERAIS_SYSTEM_PROMPT
 
 
 class JobCancelado(Exception):
@@ -341,12 +342,13 @@ _FASE_PREPARATORIA_CAMPOS = {
     ),
 }
 
-_FASE_PREPARATORIA_SYSTEM_PROMPT = """
-Você é um especialista sênior em planejamento de contratações públicas brasileiras.
-A etapa anterior já realizou a consulta jurídica e a pesquisa web com as ferramentas disponíveis; o resultado dessa consulta e os documentos de referência foram inseridos no prompt atual. Nesta chamada, não use ferramentas nem tente fazer nova pesquisa. Use a consulta anterior, os documentos de referência e os dados concretos apresentados para fundamentar a redação.
-Priorize a Lei nº 14.133/2021, a LC nº 123/2006 e fontes oficiais já identificadas no contexto. Não invente normas, acórdãos, dados de mercado, documentos de habilitação, preços ou fatos. Diferencie obrigação legal de recomendação e preserve a proporcionalidade e a competitividade.
-A resposta deve ser exclusivamente um objeto JSON válido que corresponda integralmente ao esquema solicitado. Não use Markdown, cercas de código, comentários nem texto antes ou depois do JSON. Todos os campos devem conter strings não vazias em português formal, técnico, jurídico e administrativo. Respeite integralmente as instruções específicas de cada campo no prompt do usuário.
-""".strip()
+_FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
+    "Você é um especialista sênior em planejamento de contratações públicas brasileiras. A etapa anterior já realizou a consulta jurídica e a pesquisa web; use os resultados e documentos de referência inseridos no prompt, sem nova pesquisa.",
+    REGRAS_GERAIS_SYSTEM_PROMPT,
+    "Priorize a Lei nº 14.133/2021, a LC nº 123/2006 e fontes oficiais identificadas. Diferencie obrigação legal de recomendação e preserve a proporcionalidade e a competitividade. Não crie exigências de habilitação sem base jurídica e relação concreta com o objeto.",
+    "Na revisão documental, preserve a redação adequada e os campos sem problema; corrija somente o campo afetado por erro objetivo, omissão relevante, contradição ou incompatibilidade. Se não houver base segura, mantenha o dado original e não invente solução. No TR, mantenha os documentos adicionais do ETP com os mesmos nomes e na mesma ordem.",
+    "Responda exclusivamente com objeto JSON válido conforme o esquema solicitado, sem Markdown, cercas de código, comentários ou texto externo. Todos os campos devem conter strings não vazias em português formal, técnico, jurídico e administrativo; respeite as instruções específicas de cada campo."
+]).strip()
 
 
 def _json_schema_fase_preparatoria(exigir_amostra_tr: bool = True) -> dict:
@@ -407,11 +409,11 @@ def _json_schema_documento(nome: str, exigir_amostra_tr: bool = True) -> dict:
     }
 
 
-_JSON_ESTRUTURADO_SYSTEM_PROMPT = """
-Você é um assistente jurídico-administrativo especializado em contratações públicas brasileiras.
-Esta é uma tarefa de redação ou extração sobre o texto fornecido no prompt do usuário. Não use ferramentas nem faça pesquisa; não invente fatos, valores, normas ou documentos.
-A resposta deve ser exclusivamente um objeto JSON válido que corresponda integralmente ao esquema solicitado, sem Markdown, cercas de código ou texto antes ou depois do JSON.
-""".strip()
+_JSON_ESTRUTURADO_SYSTEM_PROMPT = "\n\n".join([
+    "Você é um assistente jurídico-administrativo especializado em contratações públicas brasileiras.",
+    REGRAS_GERAIS_SYSTEM_PROMPT,
+    "Esta é uma tarefa de redação ou extração sobre o texto fornecido. Não use ferramentas nem faça pesquisa. Responda exclusivamente com objeto JSON válido conforme o esquema solicitado, sem Markdown, cercas de código ou texto externo."
+]).strip()
 
 
 def _response_format_estrito(nome: str, schema: dict) -> dict:
@@ -501,7 +503,7 @@ def _opcoes_chamada_ia_etapa(etapa_tipo: str, etapa_id: str = "", *, exigir_amos
         return {
             "response_format": _json_schema_auditoria_marcas(),
             "enable_tools": False,
-            "system_prompt": _JSON_ESTRUTURADO_SYSTEM_PROMPT,
+            "system_prompt": AUDITORIA_MARCAS_SYSTEM_PROMPT,
             "enable_thinking": False,
         }
     if tipo == "geracao_json" and identificador == "PAGAMENTO_ETAPAS":
@@ -514,15 +516,11 @@ def _opcoes_chamada_ia_etapa(etapa_tipo: str, etapa_id: str = "", *, exigir_amos
     if tipo == "consulta_habilitacao":
         return {
             "enable_tools": True,
-            "system_prompt": (
-                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. "
-                "Pesquise na web usando as ferramentas disponíveis, priorizando fontes oficiais e vigentes. "
-                "Apresente os achados em texto claro e estruturado, com requisitos de habilitação pertinentes, "
-                "fundamentos legais, justificativas, ressalvas de competitividade e URLs das fontes. "
-                "Não invente exigências nem trate recomendações como obrigações. "
-                "Este conteúdo será usado somente como contexto por uma etapa posterior de geração documental; "
-                "não produza JSON nem tente obedecer a um esquema de saída."
-            ),
+            "system_prompt": "\n\n".join([
+                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Pesquise na web com as ferramentas disponíveis, priorizando fontes oficiais e vigentes; confira vigência e âmbito de aplicação.",
+                REGRAS_GERAIS_SYSTEM_PROMPT,
+                "Apresente requisitos de habilitação pertinentes, fundamentos legais, justificativas, ressalvas de competitividade e URLs das fontes. Sinalize a incerteza quando não puder confirmar um requisito. Este resultado será usado somente como contexto para a geração documental posterior; retorne texto claro e estruturado, não JSON."
+            ]),
             "enable_thinking": True,
             "retornar_texto": True,
         }
