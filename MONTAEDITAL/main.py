@@ -386,11 +386,15 @@ def gerar_edital_endpoint(req: EditalRequest, background_tasks: BackgroundTasks)
     
     dados_edital = dados_processados.copy()
     dados_edital["{{MINUTA DE}}"] = ""
+    if req.dados_preenchimento.get("projeto_engenharia_sem_tr") is True:
+        dados_edital["__SUBSTITUIR_TERMO_REFERENCIA__"] = True
     nome_arq_edital = f"{modalidade_nome} {num_mod_arq} Proc {num_proc_arq} - {mod_abr}.docx"
     caminho_edital = os.path.join(temp_dir, nome_arq_edital)
     preencher_documento(caminho_modelo, caminho_edital, dados_edital)
     
     dados_minuta = dados_processados.copy()
+    if req.dados_preenchimento.get("projeto_engenharia_sem_tr") is True:
+        dados_minuta["__SUBSTITUIR_TERMO_REFERENCIA__"] = True
     dados_minuta["{{N.MODALIDADE}}"] = "XX"
     dados_minuta["{{MINUTA DE}}"] = "MINUTA DE "
     dados_minuta["{{DATA DA SESSAO}}"] = "XX/XX/XXXX"
