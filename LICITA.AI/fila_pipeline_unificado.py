@@ -342,6 +342,21 @@ _FASE_PREPARATORIA_CAMPOS = {
     ),
 }
 
+
+def _campos_documento(
+    nome: str,
+    exigir_amostra_tr: bool = True,
+    incluir_pagamento_etapas: bool = False,
+) -> tuple[str, ...]:
+    campos = list(_FASE_PREPARATORIA_CAMPOS[nome])
+    if nome == "TR":
+        if incluir_pagamento_etapas:
+            campos.insert(campos.index("AMOSTRA_TR"), "PAGAMENTO")
+        if not exigir_amostra_tr:
+            campos.remove("AMOSTRA_TR")
+    return tuple(campos)
+
+
 _FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
     "Você é um especialista sênior em planejamento de contratações públicas brasileiras. A etapa anterior já realizou a consulta jurídica e a pesquisa web; use os resultados e documentos de referência inseridos no prompt, sem nova pesquisa.",
     REGRAS_GERAIS_SYSTEM_PROMPT,
@@ -351,15 +366,17 @@ _FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
 ]).strip()
 
 
-def _json_schema_fase_preparatoria(exigir_amostra_tr: bool = True) -> dict:
+def _json_schema_fase_preparatoria(
+    exigir_amostra_tr: bool = True,
+    incluir_pagamento_etapas: bool = False,
+) -> dict:
     """Contrato JSON Schema estrito para a resposta integrada DFD/ETP/TR.
 
     Sem exigência de amostra, AMOSTRA_TR sai do contrato: o texto é fixo e não passa pela IA.
     """
     blocos = {}
-    for nome, campos in _FASE_PREPARATORIA_CAMPOS.items():
-        if nome == "TR" and not exigir_amostra_tr:
-            campos = tuple(campo for campo in campos if campo != "AMOSTRA_TR")
+    for nome in _FASE_PREPARATORIA_CAMPOS:
+        campos = _campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas)
         blocos[nome] = {
             "type": "object",
             "properties": {campo: {"type": "string"} for campo in campos},
@@ -382,12 +399,14 @@ def _json_schema_fase_preparatoria(exigir_amostra_tr: bool = True) -> dict:
     }
 
 
-def _json_schema_documento(nome: str, exigir_amostra_tr: bool = True) -> dict:
+def _json_schema_documento(
+    nome: str,
+    exigir_amostra_tr: bool = True,
+    incluir_pagamento_etapas: bool = False,
+) -> dict:
     if nome not in _FASE_PREPARATORIA_CAMPOS:
         raise ErroPermanente("Documento sem esquema JSON configurado.")
-    campos = _FASE_PREPARATORIA_CAMPOS[nome]
-    if nome == "TR" and not exigir_amostra_tr:
-        campos = tuple(campo for campo in campos if campo != "AMOSTRA_TR")
+    campos = _campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas)
     bloco = {
         "type": "object",
         "properties": {campo: {"type": "string", "minLength": 1} for campo in campos},
@@ -496,7 +515,13 @@ def _json_schema_auditoria_marcas() -> dict:
     )
 
 
-def _opcoes_chamada_ia_etapa(etapa_tipo: str, etapa_id: str = "", *, exigir_amostra_tr: bool = True) -> dict:
+def _opcoes_chamada_ia_etapa(
+    etapa_tipo: str,
+    etapa_id: str = "",
+    *,
+    exigir_amostra_tr: bool = True,
+    incluir_pagamento_etapas: bool = False,
+) -> dict:
     tipo = str(etapa_tipo or "").strip().casefold()
     identificador = str(etapa_id or "").strip().upper()
     if tipo == "auditoria_marcas":
@@ -537,14 +562,21 @@ def _opcoes_chamada_ia_etapa(etapa_tipo: str, etapa_id: str = "", *, exigir_amos
             "geracao_tr": "TR",
         }[tipo]
         return {
-            "response_format": _json_schema_documento(documento, exigir_amostra_tr),
+            "response_format": _json_schema_documento(
+                documento,
+                exigir_amostra_tr,
+                incluir_pagamento_etapas,
+            ),
             "enable_tools": False,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
             "enable_thinking": True,
         }
     if tipo == "geracao_unificada":
         return {
-            "response_format": _json_schema_fase_preparatoria(exigir_amostra_tr),
+            "response_format": _json_schema_fase_preparatoria(
+                exigir_amostra_tr,
+                incluir_pagamento_etapas,
+            ),
             "enable_tools": False,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
             "enable_thinking": True,
@@ -577,7 +609,11 @@ def _chamar_ia(
     )
 
 
-def _validar_json_unificado(resultado: dict, exigir_amostra_tr: bool = True) -> dict:
+def _validar_json_unificado(
+    resultado: dict,
+    exigir_amostra_tr: bool = True,
+    incluir_pagamento_etapas: bool = False,
+) -> dict:
     """Exige os três blocos DFD/ETP/TR completos em um único objeto JSON.
 
     Sem exigência de amostra, AMOSTRA_TR não é esperado (texto fixo); se a IA o devolver mesmo assim,
@@ -597,13 +633,11 @@ def _validar_json_unificado(resultado: dict, exigir_amostra_tr: bool = True) -> 
         raise RuntimeError("A resposta JSON unificada deve conter exatamente DFD, ETP e TR (" + "; ".join(detalhe) + ").")
 
     campos_esperados = {
-        nome: set(campos)
-        for nome, campos in _FASE_PREPARATORIA_CAMPOS.items()
+        nome: set(_campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas))
+        for nome in _FASE_PREPARATORIA_CAMPOS
     }
-    if not exigir_amostra_tr:
-        campos_esperados["TR"].discard("AMOSTRA_TR")
-        if isinstance(resultado["TR"], dict) and "AMOSTRA_TR" in resultado["TR"]:
-            resultado["TR"] = {chave: valor for chave, valor in resultado["TR"].items() if chave != "AMOSTRA_TR"}
+    if not exigir_amostra_tr and isinstance(resultado["TR"], dict) and "AMOSTRA_TR" in resultado["TR"]:
+        resultado["TR"] = {chave: valor for chave, valor in resultado["TR"].items() if chave != "AMOSTRA_TR"}
     for nome in ("DFD", "ETP", "TR"):
         bloco = resultado[nome]
         if not isinstance(bloco, dict) or not bloco:
@@ -721,18 +755,31 @@ def _validar_etapas(etapas: list) -> None:
             raise ErroPermanente("Identificador de etapa de IA inválido.")
 
 
-def _validar_json_documento(resultado: dict, nome: str, exigir_amostra_tr: bool = True) -> dict:
+def _incluir_pagamento_no_tr(dados_usuario: dict, etapas: list) -> bool:
+    pagamento_por_etapas = str(dados_usuario.get("PAGAMENTO_TIPO") or "").strip().upper() == "POR_ETAPAS"
+    possui_etapa_legada = any(
+        isinstance(etapa, dict)
+        and str(etapa.get("id") or "").strip().upper() == "PAGAMENTO_ETAPAS"
+        for etapa in etapas
+    )
+    return pagamento_por_etapas and not possui_etapa_legada
+
+
+def _validar_json_documento(
+    resultado: dict,
+    nome: str,
+    exigir_amostra_tr: bool = True,
+    incluir_pagamento_etapas: bool = False,
+) -> dict:
     if nome not in _FASE_PREPARATORIA_CAMPOS:
         raise ErroPermanente("Documento sem validador JSON configurado.")
     resultado = _validar_json_geracao(resultado)
     if set(resultado) != {nome}:
         raise RuntimeError(f"A resposta da etapa deve conter exclusivamente o bloco {nome}.")
     bloco = resultado[nome]
-    campos = _FASE_PREPARATORIA_CAMPOS[nome]
-    if nome == "TR" and not exigir_amostra_tr:
-        campos = tuple(campo for campo in campos if campo != "AMOSTRA_TR")
-        if isinstance(bloco, dict):
-            bloco = {chave: valor for chave, valor in bloco.items() if chave != "AMOSTRA_TR"}
+    campos = _campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas)
+    if nome == "TR" and not exigir_amostra_tr and isinstance(bloco, dict):
+        bloco = {chave: valor for chave, valor in bloco.items() if chave != "AMOSTRA_TR"}
     if not isinstance(bloco, dict) or set(bloco) != set(campos):
         recebidos = set(bloco) if isinstance(bloco, dict) else set()
         ausentes = sorted(set(campos) - recebidos)
@@ -965,6 +1012,9 @@ def _montar_dados_ia_final(resultados: dict) -> dict:
             "GERACAO_DFD": "DFD",
             "GERACAO_ETP": "ETP",
             "GERACAO_TR": "TR",
+            "REVISAO_DFD": "DFD",
+            "REVISAO_ETP": "ETP",
+            "REVISAO_TR": "TR",
         }.get(etapa_id)
         if documento_etapa:
             blocos = {documento_etapa: resultado[documento_etapa]} if isinstance(resultado.get(documento_etapa), dict) else {}
@@ -974,7 +1024,7 @@ def _montar_dados_ia_final(resultados: dict) -> dict:
             if not isinstance(bloco, dict):
                 continue
             for chave, valor in bloco.items():
-                if chave == "PAGAMENTO" and etapa_id != "PAGAMENTO_ETAPAS":
+                if chave == "PAGAMENTO" and etapa_id != "PAGAMENTO_ETAPAS" and documento_etapa != "TR":
                     continue
                 dados_ia_final[chave] = valor
 
@@ -983,7 +1033,7 @@ def _montar_dados_ia_final(resultados: dict) -> dict:
         if isinstance(bloco, dict):
             dados_ia_final.update(bloco)
     pagamento = resultados.get("PAGAMENTO_ETAPAS")
-    if isinstance(pagamento, dict):
+    if isinstance(pagamento, dict) and "PAGAMENTO" not in dados_ia_final:
         dados_ia_final.update(pagamento)
     return dados_ia_final
 
@@ -1011,6 +1061,7 @@ def _process_pipeline(job: dict) -> None:
     documentos_anteriores = pipeline.get("documentos_anteriores")
     if not isinstance(documentos_anteriores, list):
         documentos_anteriores = []
+    incluir_pagamento_etapas = _incluir_pagamento_no_tr(dados_usuario, etapas)
 
     for etapa in etapas:
         _checar_cancelamento(job)
@@ -1037,7 +1088,12 @@ def _process_pipeline(job: dict) -> None:
             )
         _checar_cancelamento(job)
         exigir_amostra_tr = amostra_exigida(dados_usuario)
-        opcoes_chamada = _opcoes_chamada_ia_etapa(etapa_tipo, etapa_id, exigir_amostra_tr=exigir_amostra_tr)
+        opcoes_chamada = _opcoes_chamada_ia_etapa(
+            etapa_tipo,
+            etapa_id,
+            exigir_amostra_tr=exigir_amostra_tr,
+            incluir_pagamento_etapas=incluir_pagamento_etapas,
+        )
         temperatura_etapa = _temperatura_valida(etapa.get("temperature"), temperatura)
         inicio_stage = time.perf_counter()
         if etapa_tipo == "auditoria_marcas":
@@ -1067,14 +1123,23 @@ def _process_pipeline(job: dict) -> None:
             dados_usuario, resultado_final = _aplicar_auditoria_marcas(dados_usuario, resultado)
             resultados[etapa_id] = resultado_final
         elif etapa_tipo == "geracao_unificada":
-            resultado_final = _validar_json_unificado(resultado, exigir_amostra_tr)
+            resultado_final = _validar_json_unificado(
+                resultado,
+                exigir_amostra_tr,
+                incluir_pagamento_etapas,
+            )
             resultados[etapa_id] = resultado_final
             if etapa_id == "REVISAO_FINAL":
                 for nome_documento in ("DFD", "ETP", "TR"):
                     resultados[nome_documento] = resultado_final[nome_documento]
         elif etapa_tipo in {"geracao_dfd", "geracao_etp", "geracao_tr"}:
             documento = {"geracao_dfd": "DFD", "geracao_etp": "ETP", "geracao_tr": "TR"}[etapa_tipo]
-            resultado_final = _validar_json_documento(resultado, documento, exigir_amostra_tr)
+            resultado_final = _validar_json_documento(
+                resultado,
+                documento,
+                exigir_amostra_tr,
+                incluir_pagamento_etapas,
+            )
             resultados[etapa_id] = resultado_final
             resultados[documento] = resultado_final[documento]
         elif etapa_tipo == "consulta_habilitacao":

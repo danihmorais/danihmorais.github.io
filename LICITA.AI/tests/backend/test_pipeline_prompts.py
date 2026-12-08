@@ -202,15 +202,23 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
                 self.assertEqual([etapa["id"] for etapa in pipeline["etapas"]], etapas_esperadas)
                 self.assertNotIn("eh_contratacao_direta", pipeline)
 
-    def test_pagamento_por_etapas_cria_etapa_tipada_sem_texto_do_usuario_no_prompt(self):
+    def test_pagamento_por_etapas_e_gerado_e_revisado_junto_com_o_tr(self):
         dados = self.dados_base()
         dados["PAGAMENTO_TIPO"] = "POR_ETAPAS"
         dados["PAGAMENTO_ETAPAS_RAW"] = "40% após a etapa 1 e 60% após a etapa 2."
         etapas = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
-        pagamento = next(etapa for etapa in etapas if etapa["id"] == "PAGAMENTO_ETAPAS")
-        self.assertEqual(pagamento["tipo"], "geracao_json")
-        self.assertIn("__LICITA_PIPE_DADOS_USUARIO__", pagamento["prompt"])
-        self.assertNotIn("40% após a etapa 1", pagamento["prompt"])
+        por_id = {etapa["id"]: etapa for etapa in etapas}
+
+        self.assertNotIn("PAGAMENTO_ETAPAS", por_id)
+        prompt_tr = por_id["GERACAO_TR"]["prompt"]
+        self.assertIn("TR.PAGAMENTO", prompt_tr)
+        self.assertIn("PAGAMENTO_ETAPAS_RAW", prompt_tr)
+        self.assertIn("__LICITA_PIPE_DADOS_USUARIO__", prompt_tr)
+        self.assertNotIn("40% após a etapa 1", prompt_tr)
+
+        prompt_revisao_tr = por_id["REVISAO_TR"]["prompt"]
+        self.assertIn("campo PAGAMENTO", prompt_revisao_tr)
+        self.assertIn("PAGAMENTO_ETAPAS_RAW", prompt_revisao_tr)
 
     def test_modalidade_criterio_e_pagamento_fora_da_lista_sao_rejeitados(self):
         casos = (
