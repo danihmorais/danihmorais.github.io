@@ -41,6 +41,27 @@ class TestValidacaoDoPipelineVindoDoCliente(unittest.TestCase):
             {"id": "REVISAO_TR", "tipo": "geracao_tr"},
         ])
 
+    def test_pagamento_integrado_preserva_jobs_antigos_com_etapa_separada(self):
+        dados_pagamento = {"PAGAMENTO_TIPO": "POR_ETAPAS"}
+        self.assertTrue(
+            pipeline._incluir_pagamento_no_tr(
+                dados_pagamento,
+                [{"id": "GERACAO_TR"}, {"id": "REVISAO_TR"}],
+            )
+        )
+        self.assertFalse(
+            pipeline._incluir_pagamento_no_tr(
+                dados_pagamento,
+                [{"id": "PAGAMENTO_ETAPAS"}, {"id": "GERACAO_TR"}],
+            )
+        )
+        self.assertFalse(
+            pipeline._incluir_pagamento_no_tr(
+                {"PAGAMENTO_TIPO": "CONFORME_ENTREGAS"},
+                [{"id": "GERACAO_TR"}],
+            )
+        )
+
     def test_etapa_legada_de_contratacao_direta_e_rejeitada(self):
         with self.assertRaisesRegex(ErroPermanente, "não permitido"):
             pipeline._validar_etapas([
