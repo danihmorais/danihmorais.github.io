@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadTsModule } from "./source-loader.mjs";
 
-const { mapearFormularioAdmin } = loadTsModule("src/utils/adminFormulario.ts");
+const { mapearFormularioAdmin, normalizarDotacaoFormulario } = loadTsModule("src/utils/adminFormulario.ts");
 
 function assertJsonEqual(actual, expected) {
   assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected);
@@ -155,4 +155,43 @@ test("mapearFormularioAdmin preserva contatos estruturados e aceita o campo lega
     CONTATOS_SECRETARIAS: secretaria + " (saude@example.com - (17) 3693-1101, responsavel@example.com - (17) 2222-3333)",
   });
   assertJsonEqual(legado.contatosSecretarias[secretaria], esperados);
+});
+
+test("normalizarDotacaoFormulario restaura dotação objeto e blocos ao importar JSON", () => {
+  const imagem = "data:image/png;base64,QUFBQQ==";
+  const blocos = [
+    { tipo: "texto", texto: "Ficha 10" },
+    { tipo: "imagem", imagemBase64: imagem },
+    { tipo: "texto", texto: "Fonte 01" },
+  ];
+
+  const objeto = normalizarDotacaoFormulario({
+    dotacao: { tipo: "texto", texto: "Ficha 20 - Tesouro" },
+    dotacaoBlocos: [],
+  });
+  assert.equal(objeto.dotacao, "Ficha 20 - Tesouro");
+  assertJsonEqual(objeto.dotacaoBlocos, [
+    { tipo: "texto", texto: "Ficha 20 - Tesouro" },
+  ]);
+
+  const aninhada = normalizarDotacaoFormulario({
+    dotacao: { blocks: blocos },
+    dotacaoBlocos: [],
+  });
+  assert.equal(aninhada.dotacao, "Ficha 10\\nFonte 01");
+  assertJsonEqual(aninhada.dotacaoBlocos, blocos);
+
+  const legado = normalizarDotacaoFormulario({
+    dotacao: "Ficha 30\\nFonte 02",
+    dotacaoBlocos: [],
+  });
+  assert.equal(legado.dotacao, "Ficha 30\\nFonte 02");
+  assertJsonEqual(legado.dotacaoBlocos, [
+    { tipo: "texto", texto: "Ficha 30\\nFonte 02" },
+  ]);
+
+  const desconhecida = normalizarDotacaoFormulario({ dotacao: { qualquer: "objeto" } });
+  assert.equal(desconhecida.dotacao, "");
+  assertJsonEqual(desconhecida.dotacaoBlocos, []);
+  assert.notEqual(desconhecida.dotacao, "[object Object]");
 });
