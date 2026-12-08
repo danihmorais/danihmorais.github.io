@@ -748,11 +748,13 @@ export default function Wizard() {
     return (
       <main className="status-page">
         <div className="status-brand">LICITA.AI</div>
-        {(carregando || (geracaoSucesso && pedidoAindaAtivo)) && !erroMsg && (
-          <span className="status-spinner" aria-hidden="true" />
-        )}
         <section className={"status-content" + (erroMsg || statusFinalFalha ? " status-content-error" : "")} aria-live="polite">
-          <h1>{tituloStatus}</h1>
+          <div className="status-heading">
+            <h1>{tituloStatus}</h1>
+            {(carregando || (geracaoSucesso && pedidoAindaAtivo)) && !erroMsg && (
+              <span className="status-spinner" aria-hidden="true" />
+            )}
+          </div>
           <p>{erroMsg ? "Os dados do formulário, o e-mail, as instruções e os anexos foram preservados. Corrija o problema ou tente novamente." : statusTexto}</p>
           {geracaoSucesso && pedidoAindaAtivo && !cancelamentoSolicitado && jobAgendado && (
             <div className="status-queue-note" role="status">
