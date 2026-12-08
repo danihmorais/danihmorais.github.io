@@ -619,12 +619,7 @@ def preencher_documento(caminho_modelo: str, caminho_saida: str, dados: dict) ->
     
     for chave_ph in PLACEHOLDERS_DOC:
         if chave_ph == "{{TR}}" and substituir_termo_referencia:
-            for p in list(doc.paragraphs):
-                if chave_ph in p.text:
-                    _substituir_texto_mantendo_formatacao(
-                        p, chave_ph, TEXTO_ACERVO_PROJETOS_ENGENHARIA
-                    )
-            dados[chave_ph] = ""
+            dados[chave_ph] = TEXTO_ACERVO_PROJETOS_ENGENHARIA
             continue
 
         if minuta_docs_nao_inseridos:
