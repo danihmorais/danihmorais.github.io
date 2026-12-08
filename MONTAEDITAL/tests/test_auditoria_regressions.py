@@ -1,10 +1,16 @@
+import os
+import tempfile
 import unittest
 from datetime import datetime
 
 from docx import Document
 
 from montador_variaveis import _valor_por_extenso, montar_variaveis_fixas
-from processador_docx import _aplicar_formatacao_markdown_avancado
+from processador_docx import (
+    _aplicar_formatacao_markdown_avancado,
+    _substituir_termo_referencia,
+    preencher_documento,
+)
 
 
 class AuditoriaRegressionsTest(unittest.TestCase):
@@ -32,6 +38,47 @@ class AuditoriaRegressionsTest(unittest.TestCase):
 
         self.assertEqual(paragraph.text, "Valor: R$ 5.000,00")
         self.assertTrue(any(run.bold for run in paragraph.runs))
+
+    def test_termo_de_referencia_is_replaced_across_runs_case_insensitively(self):
+        paragraph = Document().add_paragraph()
+        paragraph.add_run("Data do Termo de ")
+        paragraph.add_run("Referência e termo de referência.")
+
+        _substituir_termo_referencia(paragraph)
+
+        self.assertEqual(
+            paragraph.text,
+            "Data do Acervo de Projetos de Engenharia e Acervo de Projetos de Engenharia."
+        )
+
+    def test_tr_placeholder_uses_project_notice_instead_of_minuta_default(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            modelo = os.path.join(temp_dir, "modelo.docx")
+            saida = os.path.join(temp_dir, "saida.docx")
+            documento = Document()
+            documento.add_paragraph("Termo de Referência")
+            documento.add_paragraph("{{TR}}")
+            documento.save(modelo)
+
+            preencher_documento(
+                modelo,
+                saida,
+                {
+                    "__SUBSTITUIR_TERMO_REFERENCIA__": True,
+                    "__MINUTA_DOCUMENTOS_NAO_INSERIDOS__": True,
+                    "{{TR}}": "arquivo-tr.docx",
+                },
+            )
+
+            texto = "\n".join(paragrafo.text for paragrafo in Document(saida).paragraphs)
+            self.assertIn(
+                "Visando a adequada visualização, os arquivos de projetos e demais documentos "
+                "de engenharia estão disponibilizados separadamente junto ao Edital no sítio "
+                "eletrônico da Prefeitura e no PNCP.",
+                texto,
+            )
+            self.assertNotIn("Termo de Referência", texto)
+            self.assertNotIn("Em virtude do princípio da economicidade", texto)
 
     def test_year_placeholder_uses_current_year(self):
         result = montar_variaveis_fixas({"{{ANO}}": "1900"})
