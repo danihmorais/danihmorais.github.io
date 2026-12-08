@@ -26,6 +26,7 @@ export default function Wizard() {
     quantidadeItens: "",
     quantidadeLotes: "",
     arquivoMagnetico: false,
+    projetoEngenhariaSemTr: false,
     dataEdital: new Date().toISOString().split("T")[0],
     dataSessao: "",
     horaSessao: "09:00",
@@ -292,7 +293,7 @@ function numeroProcessoValido(valor: string): boolean {
             dados.exclusivo &&
             dados.arquivoDfd &&
             dados.arquivoEtp &&
-            dados.arquivoTr
+            (dados.projetoEngenhariaSemTr || dados.arquivoTr)
           );
         }
 
@@ -304,7 +305,7 @@ function numeroProcessoValido(valor: string): boolean {
           dados.prorrogacaoCheck &&
           dados.arquivoDfd &&
           dados.arquivoEtp &&
-          dados.arquivoTr
+          (dados.projetoEngenhariaSemTr || dados.arquivoTr)
         );
 
       default:
@@ -361,6 +362,7 @@ function numeroProcessoValido(valor: string): boolean {
 
       payload.publicar_diario_estadual = publicarDiarioEstadual;
       payload.publicar_diario_federal = publicarDiarioFederal;
+      payload.projeto_engenharia_sem_tr = Boolean(dados.projetoEngenhariaSemTr);
 
       const { blob, filename } = await gerarEdital({
         tipo_edital: tipoEditalStr,

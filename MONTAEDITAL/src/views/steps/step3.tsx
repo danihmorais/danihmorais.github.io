@@ -31,6 +31,9 @@ export default function Step3({ dados, atualizarDados }: any) {
   const documentosAdicionaisArray = Array.isArray(dados.documentosAdicionais)
     ? dados.documentosAdicionais
     : [];
+  const chavesDocumentosBase = dados.projetoEngenhariaSemTr
+    ? (["arquivoDfd", "arquivoEtp"] as const)
+    : (["arquivoDfd", "arquivoEtp", "arquivoTr"] as const);
 
   const letraDeclaracao = (index: number) => {
     let numero = index + 12; // começa em "l" (12ª letra)
@@ -200,7 +203,7 @@ export default function Step3({ dados, atualizarDados }: any) {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          {(["arquivoDfd", "arquivoEtp", "arquivoTr"] as const).map((chave) => {
+          {chavesDocumentosBase.map((chave) => {
             const nomes: Record<string, string> = {
               arquivoDfd: "Documento de Formalização da Demanda (DFD)",
               arquivoEtp: "Estudo Técnico Preliminar (ETP)",

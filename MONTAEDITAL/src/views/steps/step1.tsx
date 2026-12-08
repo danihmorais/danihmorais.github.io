@@ -227,6 +227,37 @@ export default function Step1({ dados, atualizarDados }: any) {
             </select>
           </div>
         </div>
+        <div className="wiz-field" style={{ marginTop: "16px" }}>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "9px",
+              color: "var(--wiz-text-2)",
+              fontSize: "13px",
+              fontWeight: 600,
+              lineHeight: 1.5,
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={!!dados.projetoEngenhariaSemTr}
+              onChange={(e) => atualizarDados({
+                projetoEngenhariaSemTr: e.target.checked,
+                ...(e.target.checked ? { arquivoTr: null } : {}),
+              })}
+              style={{
+                width: "16px",
+                height: "16px",
+                margin: "2px 0 0",
+                flexShrink: 0,
+                accentColor: "var(--wiz-accent)",
+              }}
+            />
+            Serviços de Engenharia ou Obras usando Projeto, sem Termo de Referência
+          </label>
+        </div>
         {dados.modalidade === "PREGAO_PRESENCIAL" && (
           <div className="wiz-toggle-row" style={{ marginTop: "16px" }} onClick={() => atualizarDados({ arquivoMagnetico: !dados.arquivoMagnetico })}>
             <div className="wiz-toggle-info">
