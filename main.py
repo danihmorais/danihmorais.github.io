@@ -177,15 +177,15 @@ def _documents_root() -> Path:
         [
             Path(DEFAULT_DOCUMENTS_DIR),
             site_root / "documentos-licitacao",
-            site_root / "documentos-modelo",
-            site_root / "documentos_modelo",
-            site_root / "DOCUMENTOS-MODELO",
+            site_root / "documentos",
+            site_root / "documentos",
+            site_root / "DOCUMENTOS",
             site_root / "modelos",
             site_root / "modelos_documentos",
             Path.home() / "Documentos Licitação",
-            Path.home() / "Documentos Modelo",
-            Path.home() / "Documentos_Modelo",
-            Path.home() / "documentos-modelo",
+            Path.home() / "Documentos",
+            Path.home() / "Documentos",
+            Path.home() / "documentos",
             Path.home() / "modelos",
         ]
     )

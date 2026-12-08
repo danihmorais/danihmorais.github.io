@@ -14,7 +14,7 @@ Hub de ferramentas web para automação de processos de **licitação pública m
 | 🗂️ **[MontaEdital](./MONTAEDITAL)** | Elaboração da fase preparatória e montagem de editais a partir de modelos `.docx`. |
 | 🤖 **[Licita.AI](./LICITA.AI)** | Geração assistida por IA de DFD, ETP e TR a partir dos dados do processo. |
 | 📄 **[Conversor Fiorilli](./FIORIILICSVTOWORD)** | Conversão de relatórios `.txt`/`.csv` do Fiorilli para Word. |
-| 📚 **[Documentos da Licitação](./documentos-modelo.html)** | Consulta, visualização, impressão e download dos documentos e vídeos disponibilizados pelo backend. |
+| 📚 **[Documentos da Licitação](./documentos.html)** | Consulta, visualização, impressão e download dos documentos e vídeos disponibilizados pelo backend. |
 | ✉️ **[Email ARPs/Contratos](./EMAIL-ATAS-CONTRATOS)** | Envio em lote de atas e contratos em PDF por e-mail. |
 | 📑 **[Gerador de Extrato](./GERADOREXTRATO)** | Leitura de PDFs de atas/contratos e geração de extratos padronizados em DOCX. |
 | 🏫 **[Biblioteca Municipal Carlos Eduardo Telles](./BIBLIOTECA-MUNICIPAL)** | Gestão de acervo, pessoas tomadoras, empréstimos, devoluções, fotos e logs. |
@@ -70,7 +70,7 @@ O agregador possui CORS explícito para `https://danihmorais.github.io`, além d
 ```text
 danihmorais.github.io/
 ├── index.html
-├── documentos-modelo.html
+├── documentos.html
 ├── main.py
 ├── MONTAEDITAL/
 ├── LICITA.AI/
