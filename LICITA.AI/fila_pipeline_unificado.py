@@ -362,7 +362,7 @@ _FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
     REGRAS_GERAIS_SYSTEM_PROMPT,
     "Priorize a Lei nº 14.133/2021, a LC nº 123/2006 e fontes oficiais identificadas. Diferencie obrigação legal de recomendação e preserve a proporcionalidade e a competitividade. Não crie exigências de habilitação sem base jurídica e relação concreta com o objeto.",
     "Na revisão documental, preserve a redação adequada e os campos sem problema; corrija somente o campo afetado por erro objetivo, omissão relevante, contradição ou incompatibilidade. Se não houver base segura, mantenha o dado original e não invente solução. No TR, mantenha os documentos adicionais do ETP com os mesmos nomes e na mesma ordem.",
-    "Nas etapas de geração, todos os campos do documento devem conter strings não vazias. Nas revisões, retorne somente as alterações necessárias no formato de correções por campo; uma lista vazia significa que o documento está adequado. Responda exclusivamente com JSON válido conforme o esquema solicitado, sem Markdown ou texto externo."
+    "Responda exclusivamente com objeto JSON válido conforme o esquema solicitado, sem Markdown, cercas de código, comentários ou texto externo. Nas etapas de geração, todos os campos textuais devem conter strings não vazias. Nas revisões, retorne somente as alterações necessárias no formato de correções por campo; uma lista vazia significa que o documento está adequado."
 ]).strip()
 
 
