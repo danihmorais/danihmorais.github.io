@@ -17,6 +17,13 @@ from docx.opc.part import Part
 from docx.opc.packuri import PackURI
 from lxml import etree
 
+TEXTO_ACERVO_PROJETOS_ENGENHARIA = (
+    "Visando a adequada visualização, os arquivos de projetos e demais documentos "
+    "de engenharia estão disponibilizados separadamente junto ao Edital no sítio "
+    "eletrônico da Prefeitura e no PNCP."
+)
+
+
 def remover_paginas_em_branco(caminho_docx: str):
     doc = Document(caminho_docx)
     body = doc.element.body
@@ -561,6 +568,7 @@ def preencher_documento(caminho_modelo: str, caminho_saida: str, dados: dict) ->
     doc = Document(caminho_modelo)
     dados = dict(dados)
     minuta_docs_nao_inseridos = bool(dados.pop("__MINUTA_DOCUMENTOS_NAO_INSERIDOS__", False))
+    substituir_termo_referencia = bool(dados.get("__SUBSTITUIR_TERMO_REFERENCIA__", False))
     e_arp = dados.get("E_ARP", False)
     sem_contrato = dados.get("SEM_CONTRATO", False)
     remover_amostra = dados.get("__REMOVER_AMOSTRA__", False)
@@ -610,6 +618,15 @@ def preencher_documento(caminho_modelo: str, caminho_saida: str, dados: dict) ->
     )
     
     for chave_ph in PLACEHOLDERS_DOC:
+        if chave_ph == "{{TR}}" and substituir_termo_referencia:
+            for p in list(doc.paragraphs):
+                if chave_ph in p.text:
+                    _substituir_texto_mantendo_formatacao(
+                        p, chave_ph, TEXTO_ACERVO_PROJETOS_ENGENHARIA
+                    )
+            dados[chave_ph] = ""
+            continue
+
         if minuta_docs_nao_inseridos:
             for p in list(doc.paragraphs):
                 if chave_ph in p.text:
@@ -839,6 +856,23 @@ def _runs_do_paragrafo(paragrafo):
 def _texto_dos_runs(paragrafo):
     return "".join(r.text for r in _runs_do_paragrafo(paragrafo))
 
+
+def _substituir_termo_referencia(paragrafo):
+    substituiu = False
+    while True:
+        texto = _texto_dos_runs(paragrafo)
+        correspondencia = re.search(r"termo\s+de\s+referência", texto, flags=re.IGNORECASE)
+        if correspondencia is None:
+            break
+        marcador = correspondencia.group(0)
+        if not _substituir_texto_mantendo_formatacao(
+            paragrafo, marcador, "Acervo de Projetos de Engenharia"
+        ):
+            break
+        substituiu = True
+    return substituiu
+
+
 def _substituir_texto_mantendo_formatacao(paragrafo, marcador, valor_str):
     texto_p = _texto_dos_runs(paragrafo)
     if marcador not in texto_p:
@@ -974,7 +1008,10 @@ def _processar_paragrafo(paragrafo, dados, e_arp):
                     
     paragrafos_para_processar = [paragrafo]
     for chave, valor in dados.items():
-        if chave in ["E_ARP", "SEM_CONTRATO", "__REMOVER_AMOSTRA__", "__REMOVER_VISTORIA__", "APENAS_CONTRATO", "__APENAS_CONTRATO__"]:
+        if chave in [
+            "E_ARP", "SEM_CONTRATO", "__REMOVER_AMOSTRA__", "__REMOVER_VISTORIA__",
+            "APENAS_CONTRATO", "__APENAS_CONTRATO__", "__SUBSTITUIR_TERMO_REFERENCIA__"
+        ]:
             continue
         marcador = chave if chave.startswith("{{") and chave.endswith("}}") else f"{{{{{chave}}}}}"
         if isinstance(valor, list):
@@ -997,6 +1034,8 @@ def _processar_paragrafo(paragrafo, dados, e_arp):
         
     for p_atual in paragrafos_para_processar:
         _aplicar_formatacao_markdown_avancado(p_atual)
+        if dados.get("__SUBSTITUIR_TERMO_REFERENCIA__"):
+            _substituir_termo_referencia(p_atual)
         if apagou_algo and not p_atual.text.strip():
             try:
                 p_element = p_atual._element
