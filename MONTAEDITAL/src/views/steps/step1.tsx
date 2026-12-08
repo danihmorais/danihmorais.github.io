@@ -144,7 +144,7 @@ export default function Step1({ dados, atualizarDados }: any) {
           </div>
           <div className="wiz-field">
             <label className="wiz-label">
-              Número do Edital <span className="req-star">*</span>
+              Número da Modalidade <span className="req-star">*</span>
             </label>
             <MascaraNumero
               valor={dados.numeroModalidade || ""}
