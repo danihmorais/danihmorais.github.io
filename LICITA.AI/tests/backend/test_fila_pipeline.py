@@ -7,6 +7,8 @@ from fila_pipeline_unificado import (
     _json_schema_fase_preparatoria,
     _json_schema_itens_tr,
     _opcoes_chamada_ia_etapa,
+    _montar_dados_ia_final,
+    _validar_json_documento,
     _validar_json_unificado,
 )
 
@@ -500,6 +502,52 @@ class TestStaleQueueCancellation(unittest.TestCase):
         resultado = _validar_json_unificado(com_extra, exigir_amostra_tr=False)
         self.assertNotIn("AMOSTRA_TR", resultado["TR"])
 
+    def test_schema_do_tr_inclui_pagamento_somente_quando_marcado(self):
+        normal = _opcoes_chamada_ia_etapa("geracao_tr", "GERACAO_TR")
+        por_etapas = _opcoes_chamada_ia_etapa(
+            "geracao_tr",
+            "GERACAO_TR",
+            incluir_pagamento_etapas=True,
+        )
+        normal_tr = normal["response_format"]["json_schema"]["schema"]["properties"]["TR"]
+        por_etapas_tr = por_etapas["response_format"]["json_schema"]["schema"]["properties"]["TR"]
+
+        self.assertNotIn("PAGAMENTO", normal_tr["properties"])
+        self.assertIn("PAGAMENTO", por_etapas_tr["properties"])
+        self.assertIn("PAGAMENTO", por_etapas_tr["required"])
+        self.assertTrue(por_etapas_tr["properties"]["PAGAMENTO"]["minLength"] == 1)
+
+    def test_validador_tr_exige_pagamento_apenas_quando_modalidade_for_por_etapas(self):
+        campos = list(__import__("fila_pipeline_unificado")._FASE_PREPARATORIA_CAMPOS["TR"])
+        dados = {"TR": {campo: "Conteúdo válido." for campo in campos}}
+        self.assertEqual(_validar_json_documento(dados, "TR"), dados)
+
+        dados_com_pagamento = {"TR": {**dados["TR"], "PAGAMENTO": "40% na etapa 1 e 60% na etapa 2."}}
+        self.assertEqual(
+            _validar_json_documento(dados_com_pagamento, "TR", incluir_pagamento_etapas=True),
+            dados_com_pagamento,
+        )
+        with self.assertRaisesRegex(RuntimeError, "campos extras: PAGAMENTO"):
+            _validar_json_documento(dados_com_pagamento, "TR")
+
+    def test_montagem_final_usa_pagamento_do_tr_e_preserva_fallback_legado(self):
+        novo = _montar_dados_ia_final({
+            "TR": {"EXECUCAO": "Execução conforme o TR.", "PAGAMENTO": "Cláusula revisada no TR."}
+        })
+        self.assertEqual(novo["PAGAMENTO"], "Cláusula revisada no TR.")
+
+        legado = _montar_dados_ia_final({
+            "TR": {"EXECUCAO": "Execução conforme o TR."},
+            "PAGAMENTO_ETAPAS": {"PAGAMENTO": "Cláusula da etapa legada."},
+        })
+        self.assertEqual(legado["PAGAMENTO"], "Cláusula da etapa legada.")
+
+        conflito = _montar_dados_ia_final({
+            "TR": {"PAGAMENTO": "Cláusula integrada ao TR."},
+            "PAGAMENTO_ETAPAS": {"PAGAMENTO": "Cláusula legada."},
+        })
+        self.assertEqual(conflito["PAGAMENTO"], "Cláusula integrada ao TR.")
+
     def test_consulta_habilitacao_pesquisa_sem_schema_e_geracoes_mantem_schema_estrito(self):
         consulta = _opcoes_chamada_ia_etapa("consulta_habilitacao")
         self.assertTrue(consulta["enable_tools"])
@@ -545,35 +593,14 @@ if __name__ == "__main__":
 
 
 class TestPagamentoPipeline(unittest.TestCase):
-    def test_pagamento_por_etapas_nao_pode_ser_sobrescrito_por_fase_preparatoria(self):
-        resultados = {
-            "PAGAMENTO_ETAPAS": {"PAGAMENTO": "Pagamento revisado por etapas."},
-            "FASE_PREPARATORIA": {
-                "DFD": {},
-                "ETP": {},
-                "TR": {},
-                "PAGAMENTO": "Pagamento inventado pela IA principal.",
+    def test_pagamento_por_etapas_e_extraido_do_bloco_tr(self):
+        dados_ia_final = _montar_dados_ia_final({
+            "TR": {
+                "EXECUCAO": "Condições de execução.",
+                "PAGAMENTO": "Pagamento revisado junto com o TR.",
             },
-        }
-        dados_ia_final = {}
-        for etapa_id, resultado in resultados.items():
-            if etapa_id == "AUDITORIA_MARCAS" or not isinstance(resultado, dict):
-                continue
-            blocos = (
-                resultado
-                if etapa_id == "FASE_PREPARATORIA"
-                and all(isinstance(resultado.get(bloco), dict) for bloco in ("DFD", "ETP", "TR"))
-                else {"_": resultado}
-            )
-            for bloco in blocos.values():
-                if not isinstance(bloco, dict):
-                    continue
-                for chave, valor in bloco.items():
-                    if chave == "PAGAMENTO" and etapa_id != "PAGAMENTO_ETAPAS":
-                        continue
-                    dados_ia_final[chave] = valor
-
-        self.assertEqual(dados_ia_final["PAGAMENTO"], "Pagamento revisado por etapas.")
+        })
+        self.assertEqual(dados_ia_final["PAGAMENTO"], "Pagamento revisado junto com o TR.")
 
 
 class TestPipelineUnificado(unittest.TestCase):
