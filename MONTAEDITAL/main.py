@@ -471,6 +471,7 @@ def gerar_edital_endpoint(req: EditalRequest, background_tasks: BackgroundTasks)
 
         dados_aviso = {
             "{{MODALIDADE}}": modalidade_nome.upper(),
+            "{{ANO}}": dados_processados["{{ANO}}"],
             "{{N.MODALIDADE}}": num_mod_raw,
             "{{N.PROCESSO}}": num_proc_raw,
             "{{OBJETO}}": dados_processados.get("{{OBJETO}}", ""),

@@ -220,6 +220,8 @@ def montar_variaveis_fixas(dados_usuario: dict) -> dict:
             valor = f"{partes[2]}/{partes[1]}/{partes[0]}"
             
         resultado[chave] = valor
+
+    resultado["{{ANO}}"] = str(datetime.now().year)
     
     amostra_check = _converter_para_sim(dados_usuario.get("{{AMOSTRA_CHECK}}", "NAO"))
     resultado["__REMOVER_AMOSTRA__"] = not amostra_check
