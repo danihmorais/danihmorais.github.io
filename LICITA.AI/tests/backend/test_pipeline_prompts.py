@@ -61,6 +61,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("exclusivamente com objeto JSON válido", _FASE_PREPARATORIA_SYSTEM_PROMPT)
         self.assertIn("Preserve os dados factuais fornecidos", _FASE_PREPARATORIA_SYSTEM_PROMPT)
         self.assertNotIn("PRESERVAÇÃO:", revisoes["REVISAO_DFD"]["prompt"])
+        self.assertIn('"correcoes"', revisoes["REVISAO_DFD"]["prompt"])
+        self.assertIn("Não reproduza os campos corretos", revisoes["REVISAO_ETP"]["prompt"])
+        self.assertIn("texto final integral daquele campo", revisoes["REVISAO_TR"]["prompt"])
 
     def test_consulta_de_habilitacao_retorna_texto_estruturado_sem_conflito_de_json(self):
         prompt = _prompt_consulta()

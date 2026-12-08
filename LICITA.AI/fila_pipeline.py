@@ -234,20 +234,35 @@ _PIPE_MARCADOR_RE = re.compile(r"__LICITA_PIPE_[A-Z_]+__")
 
 
 def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str, dict], *, resumir_itens: bool = True) -> str:
-    dados_prompt = _dados_para_prompt(dados_usuario, resumir_itens=resumir_itens)
-    substituicoes = {
-        _PIPE_DATA: json.dumps(dados_prompt, ensure_ascii=False, indent=2),
-        _PIPE_DFD: json.dumps(resultados.get("DFD", {}), ensure_ascii=False, indent=2),
-        _PIPE_ETP: json.dumps(resultados.get("ETP", {}), ensure_ascii=False, indent=2),
-        _PIPE_TR: json.dumps(resultados.get("TR", {}), ensure_ascii=False, indent=2),
-        _PIPE_STAGES: json.dumps(resultados, ensure_ascii=False, indent=2),
-        _PIPE_CONSULTA_HABILITACAO: json.dumps(resultados.get("CONSULTA_HABILITACAO", {}), ensure_ascii=False, indent=2),
-        _PIPE_DFD_RESUMO: json.dumps(_resumir_documento_para_prompt(
+    # Cada etapa recebe somente os contextos que realmente utiliza. Além de evitar
+    # serializações desnecessárias, isso impede cópias temporárias dos demais documentos
+    # durante a revisão individual de DFD, ETP ou TR.
+    marcadores_presentes = set(_PIPE_MARCADOR_RE.findall(texto))
+    substituicoes = {}
+
+    if _PIPE_DATA in marcadores_presentes:
+        dados_prompt = _dados_para_prompt(dados_usuario, resumir_itens=resumir_itens)
+        substituicoes[_PIPE_DATA] = json.dumps(dados_prompt, ensure_ascii=False, indent=2)
+    if _PIPE_DFD in marcadores_presentes:
+        substituicoes[_PIPE_DFD] = json.dumps(resultados.get("DFD", {}), ensure_ascii=False, indent=2)
+    if _PIPE_ETP in marcadores_presentes:
+        substituicoes[_PIPE_ETP] = json.dumps(resultados.get("ETP", {}), ensure_ascii=False, indent=2)
+    if _PIPE_TR in marcadores_presentes:
+        substituicoes[_PIPE_TR] = json.dumps(resultados.get("TR", {}), ensure_ascii=False, indent=2)
+    if _PIPE_STAGES in marcadores_presentes:
+        substituicoes[_PIPE_STAGES] = json.dumps(resultados, ensure_ascii=False, indent=2)
+    if _PIPE_CONSULTA_HABILITACAO in marcadores_presentes:
+        substituicoes[_PIPE_CONSULTA_HABILITACAO] = json.dumps(
+            resultados.get("CONSULTA_HABILITACAO", {}), ensure_ascii=False, indent=2
+        )
+    if _PIPE_DFD_RESUMO in marcadores_presentes:
+        substituicoes[_PIPE_DFD_RESUMO] = json.dumps(_resumir_documento_para_prompt(
             resultados.get("DFD", {}),
             ("OBJETO", "TIPO_OBJ", "JUSTIFICATIVA", "ESTIMATIVA_QUANTIDADES", "RESULTADOS_ESPERADOS"),
             limite_total=3500,
-        ), ensure_ascii=False, indent=2),
-        _PIPE_ETP_RESUMO: json.dumps(_resumir_documento_para_prompt(
+        ), ensure_ascii=False, indent=2)
+    if _PIPE_ETP_RESUMO in marcadores_presentes:
+        substituicoes[_PIPE_ETP_RESUMO] = json.dumps(_resumir_documento_para_prompt(
             resultados.get("ETP", {}),
             (
                 "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "GARANTIAS_ETP", "SOLUCAO",
@@ -255,10 +270,9 @@ def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str,
                 "PARCELAMENTO", "CONCLUSAO",
             ),
             limite_total=8000,
-        ), ensure_ascii=False, indent=2),
-    }
-    # Passada única: um marcador digitado pelo usuário dentro dos dados já inseridos
-    # não pode ser reexpandido por uma substituição posterior.
+        ), ensure_ascii=False, indent=2)
+
+    # Passada única: marcadores contidos nos próprios dados inseridos não são reexpandidos.
     return _PIPE_MARCADOR_RE.sub(lambda m: substituicoes.get(m.group(0), m.group(0)), texto)
 
 

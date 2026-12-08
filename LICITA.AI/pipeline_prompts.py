@@ -262,6 +262,7 @@ def _prompt_revisao_documento(documento: str, incluir_pagamento_etapas: bool = F
         *referencias,
         f"{documento} EM REVISÃO — DOCUMENTO PRODUZIDO NESTA SOLICITAÇÃO:\n{marcadores[documento]}",
         "VERIFICAÇÕES OBRIGATÓRIAS: " + verificacoes,
+        "FORMATO DA RESPOSTA: retorne exclusivamente JSON no formato {\\"correcoes\\":[{\\"campo\\":\\"NOME_EXATO_DO_CAMPO\\",\\"valor\\":\\"texto integral corrigido do campo\\"}]}. Inclua somente campos que realmente precisem de correção. O valor deve conter o texto final integral daquele campo, não apenas um trecho ou instrução de substituição. Se não houver problema objetivo, retorne {\\"correcoes\\":[]}. Não reproduza os campos corretos, não reescreva o documento inteiro e não inclua chaves fora de correcoes.",
     ])
 
 def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:

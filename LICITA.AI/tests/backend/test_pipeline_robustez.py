@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import fila_pipeline_unificado as pipeline
-from fila_pipeline import ErroPermanente
+from fila_pipeline import ErroPermanente, _substituir_contextos
 
 JOB_ID = "d" * 32
 
@@ -75,6 +75,91 @@ class TestValidacaoDoPipelineVindoDoCliente(unittest.TestCase):
         self.assertEqual(pipeline._temperatura_valida("abc", 0.3), 0.3)
         self.assertEqual(pipeline._temperatura_valida(float("nan"), 0.3), 0.3)
         self.assertEqual(pipeline._temperatura_valida(0, 0.3), 0.0)
+
+
+class TestRevisaoDocumentalPorCorrecoes(unittest.TestCase):
+    def test_revisoes_usa_schema_de_correcoes_e_desativa_raciocinio(self):
+        for etapa_id, tipo, documento in (
+            ("REVISAO_DFD", "geracao_dfd", "DFD"),
+            ("REVISAO_ETP", "geracao_etp", "ETP"),
+            ("REVISAO_TR", "geracao_tr", "TR"),
+        ):
+            with self.subTest(etapa=etapa_id):
+                opcoes = pipeline._opcoes_chamada_ia_etapa(tipo, etapa_id)
+                self.assertFalse(opcoes["enable_tools"])
+                self.assertFalse(opcoes["enable_thinking"])
+                formato = opcoes["response_format"]["json_schema"]
+                self.assertTrue(formato["strict"])
+                esquema = formato["schema"]
+                self.assertEqual(esquema["required"], ["correcoes"])
+                self.assertEqual(set(esquema["properties"]), {"correcoes"})
+                item = esquema["properties"]["correcoes"]["items"]
+                self.assertEqual(item["required"], ["campo", "valor"])
+                self.assertEqual(
+                    set(item["properties"]["campo"]["enum"]),
+                    set(pipeline._campos_documento(documento)),
+                )
+
+        opcoes_tr = pipeline._opcoes_chamada_ia_etapa(
+            "geracao_tr",
+            "REVISAO_TR",
+            incluir_pagamento_etapas=True,
+        )
+        enum_tr = opcoes_tr["response_format"]["json_schema"]["schema"]["properties"]["correcoes"]["items"]["properties"]["campo"]["enum"]
+        self.assertIn("PAGAMENTO", enum_tr)
+
+    def test_validador_aceita_lista_vazia_e_apenas_campos_autorizados(self):
+        self.assertEqual(
+            pipeline._validar_json_correcao_documento({"correcoes": []}, "DFD"),
+            {},
+        )
+        self.assertEqual(
+            pipeline._validar_json_correcao_documento(
+                {"correcoes": [{"campo": "JUSTIFICATIVA", "valor": "Texto corrigido."}]},
+                "DFD",
+            ),
+            {"JUSTIFICATIVA": "Texto corrigido."},
+        )
+
+    def test_validador_rejeita_campo_desconhecido_duplicado_ou_vazio(self):
+        casos = (
+            {"correcoes": [{"campo": "ADMIN_PASSWORD", "valor": "x"}]},
+            {"correcoes": [
+                {"campo": "JUSTIFICATIVA", "valor": "Primeira."},
+                {"campo": "JUSTIFICATIVA", "valor": "Segunda."},
+            ]},
+            {"correcoes": [{"campo": "JUSTIFICATIVA", "valor": "  "}]},
+        )
+        for resposta in casos:
+            with self.subTest(resposta=resposta), self.assertRaises(RuntimeError):
+                pipeline._validar_json_correcao_documento(resposta, "DFD")
+
+    def test_aplicacao_preserva_todos_os_campos_nao_corrigidos(self):
+        original = {
+            "OBJETO": "Objeto original.",
+            "JUSTIFICATIVA": "Justificativa original.",
+            "ESTIMATIVA_QUANTIDADES": "Memória de cálculo original.",
+        }
+        correcoes = pipeline._validar_json_correcao_documento(
+            {"correcoes": [{"campo": "JUSTIFICATIVA", "valor": "Justificativa corrigida."}]},
+            "DFD",
+        )
+        revisado = pipeline._aplicar_correcoes_documento(original, correcoes)
+        self.assertEqual(revisado["JUSTIFICATIVA"], "Justificativa corrigida.")
+        self.assertEqual(revisado["OBJETO"], original["OBJETO"])
+        self.assertEqual(revisado["ESTIMATIVA_QUANTIDADES"], original["ESTIMATIVA_QUANTIDADES"])
+        self.assertIsNot(revisado, original)
+
+    def test_revisao_nao_serializa_documentos_que_nao_estao_no_prompt(self):
+        resultados = {
+            "DFD": {"OBJETO": "Objeto atual."},
+            "ETP": object(),
+            "TR": object(),
+        }
+        prompt = "Documento para revisão: __LICITA_PIPE_DFD__"
+        resultado = _substituir_contextos(prompt, {}, resultados)
+        self.assertIn('"OBJETO": "Objeto atual."', resultado)
+        self.assertNotIn("__LICITA_PIPE_DFD__", resultado)
 
 
 class TestChavesPermitidasDaIA(unittest.TestCase):
