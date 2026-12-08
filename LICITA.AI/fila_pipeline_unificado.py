@@ -1002,6 +1002,9 @@ def _montar_dados_ia_final(resultados: dict) -> dict:
             "GERACAO_DFD": "DFD",
             "GERACAO_ETP": "ETP",
             "GERACAO_TR": "TR",
+            "REVISAO_DFD": "DFD",
+            "REVISAO_ETP": "ETP",
+            "REVISAO_TR": "TR",
         }.get(etapa_id)
         if documento_etapa:
             blocos = {documento_etapa: resultado[documento_etapa]} if isinstance(resultado.get(documento_etapa), dict) else {}
@@ -1011,7 +1014,7 @@ def _montar_dados_ia_final(resultados: dict) -> dict:
             if not isinstance(bloco, dict):
                 continue
             for chave, valor in bloco.items():
-                if chave == "PAGAMENTO" and etapa_id != "PAGAMENTO_ETAPAS":
+                if chave == "PAGAMENTO" and etapa_id != "PAGAMENTO_ETAPAS" and documento_etapa != "TR":
                     continue
                 dados_ia_final[chave] = valor
 
