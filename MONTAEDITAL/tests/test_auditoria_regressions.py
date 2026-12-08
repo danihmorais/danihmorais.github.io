@@ -58,6 +58,8 @@ class AuditoriaRegressionsTest(unittest.TestCase):
             documento = Document()
             documento.add_paragraph("Termo de Referência")
             documento.add_paragraph("{{TR}}")
+            tabela = documento.add_table(rows=1, cols=1)
+            tabela.cell(0, 0).text = "{{TR}}"
             documento.save(modelo)
 
             preencher_documento(
@@ -70,13 +72,17 @@ class AuditoriaRegressionsTest(unittest.TestCase):
                 },
             )
 
-            texto = "\n".join(paragrafo.text for paragrafo in Document(saida).paragraphs)
-            self.assertIn(
+            gerado = Document(saida)
+            texto = "\n".join(paragrafo.text for paragrafo in gerado.paragraphs)
+            texto += "\n" + "\n".join(
+                celula.text for tabela in gerado.tables for linha in tabela.rows for celula in linha.cells
+            )
+            frase = (
                 "Visando a adequada visualização, os arquivos de projetos e demais documentos "
                 "de engenharia estão disponibilizados separadamente junto ao Edital no sítio "
-                "eletrônico da Prefeitura e no PNCP.",
-                texto,
+                "eletrônico da Prefeitura e no PNCP."
             )
+            self.assertEqual(texto.count(frase), 2)
             self.assertNotIn("Termo de Referência", texto)
             self.assertNotIn("Em virtude do princípio da economicidade", texto)
 
