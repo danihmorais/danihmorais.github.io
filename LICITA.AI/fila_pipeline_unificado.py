@@ -755,6 +755,16 @@ def _validar_etapas(etapas: list) -> None:
             raise ErroPermanente("Identificador de etapa de IA inválido.")
 
 
+def _incluir_pagamento_no_tr(dados_usuario: dict, etapas: list) -> bool:
+    pagamento_por_etapas = str(dados_usuario.get("PAGAMENTO_TIPO") or "").strip().upper() == "POR_ETAPAS"
+    possui_etapa_legada = any(
+        isinstance(etapa, dict)
+        and str(etapa.get("id") or "").strip().upper() == "PAGAMENTO_ETAPAS"
+        for etapa in etapas
+    )
+    return pagamento_por_etapas and not possui_etapa_legada
+
+
 def _validar_json_documento(
     resultado: dict,
     nome: str,
@@ -1051,6 +1061,7 @@ def _process_pipeline(job: dict) -> None:
     documentos_anteriores = pipeline.get("documentos_anteriores")
     if not isinstance(documentos_anteriores, list):
         documentos_anteriores = []
+    incluir_pagamento_etapas = _incluir_pagamento_no_tr(dados_usuario, etapas)
 
     for etapa in etapas:
         _checar_cancelamento(job)
@@ -1077,9 +1088,6 @@ def _process_pipeline(job: dict) -> None:
             )
         _checar_cancelamento(job)
         exigir_amostra_tr = amostra_exigida(dados_usuario)
-        incluir_pagamento_etapas = (
-            str(dados_usuario.get("PAGAMENTO_TIPO") or "").strip().upper() == "POR_ETAPAS"
-        )
         opcoes_chamada = _opcoes_chamada_ia_etapa(
             etapa_tipo,
             etapa_id,
