@@ -100,9 +100,9 @@ Tokens de status e confirmação são enviados em cabeçalhos, não na URL. O to
 
 ## Geração e entrega dos documentos
 
-Não há etapa manual de revisão ou aprovação na interface. Após gerar DFD, ETP e TR, a própria IA faz uma revisão final conjunta dos três documentos, verifica erros e inconsistências e corrige somente o que for necessário, preservando os trechos corretos. A montagem dos DOCX e o envio do ZIP ocorrem depois dessa revisão.
+Não há etapa manual de revisão ou aprovação na interface. Após a geração, a IA revisa DFD, ETP e TR em três etapas sequenciais e independentes. Cada revisão recebe o documento correspondente e os resumos de referência necessários para conferir a coerência entre as fases.
 
-A revisão final não gera relatórios, checklists ou arquivos auxiliares. O JSON estrito é utilizado apenas internamente para receber os campos corrigidos da IA; não é salvo nem incluído no ZIP. O pacote contém exclusivamente os três documentos DOCX da fase preparatória. A revisão por IA não certifica a legalidade dos documentos nem substitui a conferência do servidor responsável antes do uso.
+A revisão retorna somente os campos que efetivamente precisam de correção. O backend aplica essas alterações ao documento original e preserva integralmente os demais campos; quando não há problema objetivo, a IA retorna uma lista vazia. Esse formato reduz a geração redundante de texto e o consumo de contexto de saída. A montagem dos DOCX e o envio do ZIP ocorrem depois das três revisões. A revisão por IA não certifica a legalidade dos documentos nem substitui a conferência do servidor responsável antes do uso.
 
 ## PDF.js e política de Content Security Policy
 

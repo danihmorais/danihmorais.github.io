@@ -362,7 +362,7 @@ _FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
     REGRAS_GERAIS_SYSTEM_PROMPT,
     "Priorize a Lei nº 14.133/2021, a LC nº 123/2006 e fontes oficiais identificadas. Diferencie obrigação legal de recomendação e preserve a proporcionalidade e a competitividade. Não crie exigências de habilitação sem base jurídica e relação concreta com o objeto.",
     "Na revisão documental, preserve a redação adequada e os campos sem problema; corrija somente o campo afetado por erro objetivo, omissão relevante, contradição ou incompatibilidade. Se não houver base segura, mantenha o dado original e não invente solução. No TR, mantenha os documentos adicionais do ETP com os mesmos nomes e na mesma ordem.",
-    "Responda exclusivamente com objeto JSON válido conforme o esquema solicitado, sem Markdown, cercas de código, comentários ou texto externo. Todos os campos devem conter strings não vazias em português formal, técnico, jurídico e administrativo; respeite as instruções específicas de cada campo."
+    "Responda exclusivamente com objeto JSON válido conforme o esquema solicitado, sem Markdown, cercas de código, comentários ou texto externo. Nas etapas de geração, todos os campos textuais devem conter strings não vazias. Nas revisões, retorne somente as alterações necessárias no formato de correções por campo; uma lista vazia significa que o documento está adequado."
 ]).strip()
 
 
@@ -438,6 +438,39 @@ _JSON_ESTRUTURADO_SYSTEM_PROMPT = "\n\n".join([
 def _response_format_estrito(nome: str, schema: dict) -> dict:
     """Envelope response_format (json_schema estrito) no formato OpenAI-compatível."""
     return {"type": "json_schema", "json_schema": {"name": nome, "strict": True, "schema": schema}}
+
+
+def _json_schema_correcao_documento(
+    nome: str,
+    exigir_amostra_tr: bool = True,
+    incluir_pagamento_etapas: bool = False,
+) -> dict:
+    """Schema estrito para a revisão retornar somente os campos efetivamente corrigidos."""
+    if nome not in _FASE_PREPARATORIA_CAMPOS:
+        raise ErroPermanente("Documento sem esquema de revisão configurado.")
+    campos = list(_campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas))
+    return _response_format_estrito(
+        "correcoes_documento_" + nome.casefold(),
+        {
+            "type": "object",
+            "properties": {
+                "correcoes": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "campo": {"type": "string", "enum": campos},
+                            "valor": {"type": "string", "minLength": 1},
+                        },
+                        "required": ["campo", "valor"],
+                        "additionalProperties": False,
+                    },
+                }
+            },
+            "required": ["correcoes"],
+            "additionalProperties": False,
+        },
+    )
 
 
 def _json_schema_pagamento_etapas() -> dict:
@@ -524,6 +557,22 @@ def _opcoes_chamada_ia_etapa(
 ) -> dict:
     tipo = str(etapa_tipo or "").strip().casefold()
     identificador = str(etapa_id or "").strip().upper()
+    documento_revisao = {
+        "REVISAO_DFD": "DFD",
+        "REVISAO_ETP": "ETP",
+        "REVISAO_TR": "TR",
+    }.get(identificador)
+    if documento_revisao:
+        return {
+            "response_format": _json_schema_correcao_documento(
+                documento_revisao,
+                exigir_amostra_tr,
+                incluir_pagamento_etapas,
+            ),
+            "enable_tools": False,
+            "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
+            "enable_thinking": False,
+        }
     if tipo == "auditoria_marcas":
         return {
             "response_format": _json_schema_auditoria_marcas(),
@@ -799,6 +848,51 @@ def _validar_json_documento(
     if invalidos:
         raise RuntimeError(f"O bloco {nome} contém campos não textuais ou vazios: {', '.join(invalidos)}.")
     return {nome: bloco}
+
+
+def _validar_json_correcao_documento(
+    resultado: dict,
+    nome: str,
+    exigir_amostra_tr: bool = True,
+    incluir_pagamento_etapas: bool = False,
+) -> dict:
+    """Valida uma lista enxuta de alterações e retorna apenas o mapa campo -> valor."""
+    if nome not in _FASE_PREPARATORIA_CAMPOS:
+        raise ErroPermanente("Documento sem validador de revisão configurado.")
+    resultado = _validar_json_geracao(resultado)
+    if set(resultado) != {"correcoes"}:
+        raise RuntimeError("A revisão deve retornar exclusivamente a lista correcoes.")
+    correcoes = resultado["correcoes"]
+    if not isinstance(correcoes, list):
+        raise RuntimeError("A revisão retornou correcoes em formato inválido.")
+
+    campos_permitidos = set(_campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas))
+    aplicadas = {}
+    for indice, correcao in enumerate(correcoes, start=1):
+        if not isinstance(correcao, dict) or set(correcao) != {"campo", "valor"}:
+            raise RuntimeError(f"A correção {indice} deve conter exclusivamente campo e valor.")
+        campo = correcao.get("campo")
+        valor = correcao.get("valor")
+        if not isinstance(campo, str) or campo not in campos_permitidos:
+            raise RuntimeError(f"A revisão tentou alterar um campo não permitido no {nome}.")
+        if campo in aplicadas:
+            raise RuntimeError(f"A revisão retornou mais de uma correção para o campo {campo}.")
+        if not isinstance(valor, str) or not valor.strip():
+            raise RuntimeError(f"A revisão retornou valor vazio ou inválido para o campo {campo}.")
+        aplicadas[campo] = valor
+
+    return aplicadas
+
+
+def _aplicar_correcoes_documento(documento_original: dict, correcoes: dict) -> dict:
+    """Aplica alterações pontuais sem substituir ou descartar campos não revisados."""
+    if not isinstance(documento_original, dict) or not documento_original:
+        raise RuntimeError("Não há documento original válido para aplicar a revisão.")
+    if not isinstance(correcoes, dict):
+        raise RuntimeError("As correções do documento estão em formato inválido.")
+    documento_revisado = dict(documento_original)
+    documento_revisado.update(correcoes)
+    return documento_revisado
 
 
 def _validar_pesquisa_habilitacao(resultado: dict) -> dict:
@@ -1132,6 +1226,23 @@ def _process_pipeline(job: dict) -> None:
             if etapa_id == "REVISAO_FINAL":
                 for nome_documento in ("DFD", "ETP", "TR"):
                     resultados[nome_documento] = resultado_final[nome_documento]
+        elif etapa_id in {"REVISAO_DFD", "REVISAO_ETP", "REVISAO_TR"}:
+            documento = {
+                "REVISAO_DFD": "DFD",
+                "REVISAO_ETP": "ETP",
+                "REVISAO_TR": "TR",
+            }[etapa_id]
+            correcoes = _validar_json_correcao_documento(
+                resultado,
+                documento,
+                exigir_amostra_tr,
+                incluir_pagamento_etapas,
+            )
+            documento_original = resultados.get(documento)
+            documento_revisado = _aplicar_correcoes_documento(documento_original, correcoes)
+            resultado_final = {"correcoes": correcoes}
+            resultados[etapa_id] = resultado_final
+            resultados[documento] = documento_revisado
         elif etapa_tipo in {"geracao_dfd", "geracao_etp", "geracao_tr"}:
             documento = {"geracao_dfd": "DFD", "geracao_etp": "ETP", "geracao_tr": "TR"}[etapa_tipo]
             resultado_final = _validar_json_documento(
