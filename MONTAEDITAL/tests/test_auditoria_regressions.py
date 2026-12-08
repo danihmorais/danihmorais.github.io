@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 
 from docx import Document
 
@@ -31,6 +32,10 @@ class AuditoriaRegressionsTest(unittest.TestCase):
 
         self.assertEqual(paragraph.text, "Valor: R$ 5.000,00")
         self.assertTrue(any(run.bold for run in paragraph.runs))
+
+    def test_year_placeholder_uses_current_year(self):
+        result = montar_variaveis_fixas({"{{ANO}}": "1900"})
+        self.assertEqual(result["{{ANO}}"], str(datetime.now().year))
 
     def test_electronic_modalities_do_not_insert_in_person_justification(self):
         for modality in ("PREGAO_ELETRONICO", "LEILAO_ELETRONICO"):
