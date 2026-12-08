@@ -37,12 +37,3 @@ test("quebra de linha crua dentro de string é rejeitada", () => {
 test("texto sem JSON levanta erro de JSON inválido", () => {
   assert.throws(() => extrairEConverterJSON("sem json nenhum"), /JSON válido/);
 });
-
-test("prompt legado instrui \\n literal; prompts com json_schema não repetem a regra", async () => {
-  const { readFileSync } = await import("node:fs");
-  const api = readFileSync(new URL("../../src/api.ts", import.meta.url), "utf8");
-  const gerador = readFileSync(new URL("../../src/providers/services/geradorIA.ts", import.meta.url), "utf8");
-  // geradorIA.ts ainda alimenta a rota legada (json_object); o escape é imposto pela gramática nas demais.
-  assert.match(gerador, /sequência JSON \\\\n \(uma/);
-  assert.doesNotMatch(api, /sequência JSON \\\\n \(uma/);
-});

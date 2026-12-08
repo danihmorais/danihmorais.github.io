@@ -910,11 +910,17 @@ def _adicionar_documentos_de_referencia(prompt: str, documentos: list[dict]) -> 
     contexto = "\n\n".join(partes)
     if len(prompt) + len(contexto) > limite_prompt_chars():
         raise ErroPermanente("Os documentos de referência ultrapassam o limite de contexto disponível para a geração da IA.")
-    # Anexos ficam antes da seção obrigatória de instruções do usuário.
-    marcador_instrucoes = "INSTRUÇÕES DO USUÁRIO (OBRIGATÓRIAS"
-    indice = prompt.find(marcador_instrucoes)
-    if indice >= 0:
-        return prompt[:indice] + contexto + "\n\n" + prompt[indice:]
+    # Prefira o marcador atual; os demais cobrem prompts legados e etapas sem instruções próprias.
+    marcadores_insercao = (
+        "INSTRUÇÕES DO USUÁRIO:",
+        "INSTRUÇÕES DO USUÁRIO (OBRIGATÓRIAS",
+        "DADOS DA CONTRATAÇÃO",
+        "DADOS:",
+    )
+    for marcador in marcadores_insercao:
+        indice = prompt.find(marcador)
+        if indice >= 0:
+            return prompt[:indice] + contexto + "\n\n" + prompt[indice:]
     return prompt + "\n\n" + contexto
 
 

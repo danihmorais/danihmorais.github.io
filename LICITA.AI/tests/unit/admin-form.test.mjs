@@ -195,3 +195,35 @@ test("normalizarDotacaoFormulario restaura dotação objeto e blocos ao importar
   assertJsonEqual(desconhecida.dotacaoBlocos, []);
   assert.notEqual(desconhecida.dotacao, "[object Object]");
 });
+
+
+test("mapearFormularioAdmin preserva critério LOTE mesmo sem composição de lotes", () => {
+  const semCampo = mapearFormularioAdmin({
+    "{{CRITERIOS}}": "LOTE",
+    "{{ITENS}}": JSON.stringify([{ numero: 1, descricao: "Papel A4", un: "RESMA", qtd: 10 }]),
+  });
+  assert.equal(semCampo.criterio, "LOTE");
+  assertJsonEqual(semCampo.lotes, []);
+
+  const campoVazio = mapearFormularioAdmin({
+    "{{CRITERIOS}}": "LOTE",
+    LOTES_DADOS: "[]",
+    "{{ITENS}}": JSON.stringify([{ numero: 1, descricao: "Papel A4", un: "RESMA", qtd: 10 }]),
+  });
+  assert.equal(campoVazio.criterio, "LOTE");
+  assertJsonEqual(campoVazio.lotes, []);
+});
+
+test("mapearFormularioAdmin respeita critério explícito e infere lote apenas em dados legados", () => {
+  const itens = [{ numero: 1, descricao: "Papel A4", lote: "Material de expediente" }];
+  const legado = mapearFormularioAdmin({ "{{ITENS}}": JSON.stringify(itens) });
+  assert.equal(legado.criterio, "LOTE");
+  assertJsonEqual(legado.lotes, [{ id: "legado:material de expediente", nome: "Material de expediente" }]);
+
+  const explicitoGlobal = mapearFormularioAdmin({
+    "{{CRITERIOS}}": "GLOBAL",
+    "{{ITENS}}": JSON.stringify(itens),
+    LOTES_DADOS: JSON.stringify([{ nome: "Material de expediente", itens }]),
+  });
+  assert.equal(explicitoGlobal.criterio, "GLOBAL");
+});
