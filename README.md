@@ -4,11 +4,8 @@ Hub de ferramentas web para automação de processos de **licitação pública m
 
 🔗 **Site:** [danihmorais.github.io](https://danihmorais.github.io)
 
-[![LICITA.AI CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-ci.yml/badge.svg?branch=main)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/licita-ai-ci.yml)
-[![MontaEdital CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/montaedital-ci.yml/badge.svg?branch=main)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/montaedital-ci.yml)
-[![Enviador CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/email-atas-contratos-ci.yml/badge.svg?branch=main)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/email-atas-contratos-ci.yml)
-[![Gerador de Extrato CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/gerador-extrato-ci.yml/badge.svg?branch=main)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/gerador-extrato-ci.yml)
-[![Biblioteca Municipal CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/biblioteca-municipal-ci.yml/badge.svg?branch=main)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/biblioteca-municipal-ci.yml)
+[![Frontend CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/frontend-ci.yml/badge.svg?branch=main)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/frontend-ci.yml)
+[![Backend CI](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/backend-ci.yml/badge.svg?branch=main)](https://github.com/danihmorais/danihmorais.github.io/actions/workflows/backend-ci.yml)
 
 ## 📦 Ferramentas
 
