@@ -4,6 +4,7 @@ import unittest
 from fila_pipeline import _aplicar_auditoria_marcas, _dados_para_prompt, _extrair_json, _substituir_contextos, _validar_json_geracao
 from fila_pipeline_unificado import (
     _adicionar_documentos_de_referencia,
+    _FASE_PREPARATORIA_CAMPOS,
     _json_schema_fase_preparatoria,
     _json_schema_itens_tr,
     _opcoes_chamada_ia_etapa,
@@ -515,10 +516,26 @@ class TestStaleQueueCancellation(unittest.TestCase):
         self.assertNotIn("PAGAMENTO", normal_tr["properties"])
         self.assertIn("PAGAMENTO", por_etapas_tr["properties"])
         self.assertIn("PAGAMENTO", por_etapas_tr["required"])
-        self.assertTrue(por_etapas_tr["properties"]["PAGAMENTO"]["minLength"] == 1)
+        self.assertEqual(por_etapas_tr["properties"]["PAGAMENTO"], {"type": "string", "minLength": 1})
+
+        fase_por_etapas = _opcoes_chamada_ia_etapa(
+            "geracao_unificada",
+            "FASE_PREPARATORIA",
+            incluir_pagamento_etapas=True,
+        )["response_format"]["json_schema"]["schema"]["properties"]["TR"]
+        self.assertIn("PAGAMENTO", fase_por_etapas["required"])
+
+        resposta = {
+            nome: {campo: "Texto válido." for campo in definicao["properties"]}
+            for nome, definicao in _json_schema_fase_preparatoria(incluir_pagamento_etapas=True)["json_schema"]["schema"]["properties"].items()
+        }
+        self.assertEqual(
+            _validar_json_unificado(resposta, incluir_pagamento_etapas=True),
+            resposta,
+        )
 
     def test_validador_tr_exige_pagamento_apenas_quando_modalidade_for_por_etapas(self):
-        campos = list(__import__("fila_pipeline_unificado")._FASE_PREPARATORIA_CAMPOS["TR"])
+        campos = list(_FASE_PREPARATORIA_CAMPOS["TR"])
         dados = {"TR": {campo: "Conteúdo válido." for campo in campos}}
         self.assertEqual(_validar_json_documento(dados, "TR"), dados)
 
