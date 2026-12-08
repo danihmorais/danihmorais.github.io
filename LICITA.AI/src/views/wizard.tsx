@@ -24,7 +24,7 @@ import {
 import { criarDadosTeste, TipoTesteContratacao } from "../utils/dadosTeste";
 import type { ConfigMunicipalPublica } from "../utils/configMunicipal";
 import { obterLotes, distribuicaoLotesValida } from "../utils/lotes";
-import { mapearFormularioAdmin } from "../utils/adminFormulario";
+import { mapearFormularioAdmin, normalizarDotacaoFormulario } from "../utils/adminFormulario";
 
 function criarDadosIniciais(): Record<string, any> {
   return {
@@ -449,9 +449,13 @@ export default function Wizard() {
       if (!dadosImportados || typeof dadosImportados !== "object" || Array.isArray(dadosImportados)) {
         throw new Error("O arquivo selecionado não contém dados válidos do LICITA.AI.");
       }
+      const dadosImportadosNormalizados = {
+        ...dadosImportados,
+        ...normalizarDotacaoFormulario(dadosImportados),
+      };
       const etapa = Number.isInteger(pacote?.etapaAtual) ? Math.max(0, Math.min(4, pacote.etapaAtual)) : 0;
       preencherFormulario(
-        dadosImportados,
+        dadosImportadosNormalizados,
         typeof pacote?.emailEnvio === "string" ? pacote.emailEnvio : "",
         typeof pacote?.instrucoesEnvio === "string" ? pacote.instrucoesEnvio : "",
         etapa,
