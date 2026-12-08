@@ -455,9 +455,10 @@ th { color: var(--text-muted); font-size: 12px; font-weight: 600; text-transform
 .status-page { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 30px 16px; }
 .status-brand { width: min(100%, 560px); padding-bottom: 14px; border-bottom: 1px solid var(--border); color: var(--text-main); font-size: 14px; font-weight: 700; letter-spacing: -.03em; }
 .status-content { width: min(100%, 560px); padding: 26px 0; }
-.status-content h1 { margin: 0 0 9px; font-size: 22px; font-weight: 650; letter-spacing: -.03em; }
+.status-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 9px; }
+.status-content h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.03em; }
 .status-content p { margin: 0 0 16px; color: var(--text-muted); font-size: 13px; }
-.status-spinner { display: block; width: 23px; height: 23px; margin: 0 0 18px; border: 2px solid var(--border); border-top-color: var(--btn-primary); border-radius: 50%; animation: status-spin .8s linear infinite; }
+.status-spinner { display: block; flex: 0 0 23px; width: 23px; height: 23px; margin: 0; border: 2px solid var(--border); border-top-color: var(--btn-primary); border-radius: 50%; animation: status-spin .8s linear infinite; }
 @keyframes status-spin { to { transform: rotate(360deg); } }
 .status-error-detail { max-height: 230px; overflow: auto; margin: 16px 0; padding: 12px; border-left: 2px solid var(--btn-danger); background: var(--bg-subtle); color: var(--btn-danger); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .job-details { margin: 20px 0; border-top: 1px solid var(--border); }
