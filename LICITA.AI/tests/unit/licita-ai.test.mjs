@@ -192,7 +192,7 @@ test("index.html usa caminho relativo compatível com GitHub Pages", () => {
 test("arquivos essenciais do LICITA.AI permanecem presentes", () => {
   for (const relativePath of [
     "index.html", "package.json", "package-lock.json", "vite.config.js", "src/main.tsx", "src/app.tsx",
-    "src/api.ts", "src/providers/llm.ts", "src/providers/services/geradorIA.ts", "src/utils/mapearDados.ts",
+    "src/api.ts", "src/providers/llm.ts", "src/utils/mapearDados.ts",
     "main.py", "fila.py", "processador_docx.py",
   ]) assert.equal(fs.existsSync(licitaPath(relativePath)), true, `Arquivo ausente: ${relativePath}`);
 });
@@ -310,41 +310,4 @@ test("gerarFasePreparatoria rejeita pagamento por etapas sem descrição", async
     }),
     /pagamento por etapas/i,
   );
-});
-
-test("construirPrompt do TR não pede AMOSTRA_TR à IA quando a amostra não é exigida", () => {
-  const { construirPrompt } = loadTsModule("src/providers/services/geradorIA.ts");
-  const base = { "{{OBJETO}}": "Aquisição de materiais", "{{NECESSIDADE}}": "Reposição de estoque" };
-
-  for (const dados of [base, { ...base, "{{AMOST}}": "nao" }]) {
-    const prompt = construirPrompt(dados, false, "TR", "", true);
-    assert.doesNotMatch(prompt, /AMOSTRA_TR/);
-    assert.doesNotMatch(prompt, /Não há exigência de amostra/);
-    assert.match(prompt, /"LOCAL": ""\n\}/);
-    assert.match(prompt, /O campo EXECUCAO deve obrigatoriamente aprimorar|Elabore condições completas de execução/);
-  }
-
-  const comAmostra = construirPrompt({ ...base, "{{AMOST}}": "sim" }, false, "TR", "", true);
-  assert.match(comAmostra, /"AMOSTRA_TR": ""/);
-  assert.match(comAmostra, /AMOSTRA_TR: Detalhe a parte prática da exigência de amostra/);
-
-  const promptTr = construirPrompt(base, false, "TR", "", true);
-  assert.match(promptTr, /Retorne exclusivamente os nomes dos documentos adicionais/);
-  assert.match(promptTr, /Não numere, não use prefixo Documento/);
-  assert.doesNotMatch(promptTr, /começando pelo Documento 11, no formato/);
-
-  const promptEtp = construirPrompt(base, false, "ETP", "", true);
-  assert.match(promptEtp, /Apresente cada documento adicional em linha própria no formato/);
-});
-
-test("construirPrompt prioriza as instruções específicas do usuário", () => {
-  const { construirPrompt } = loadTsModule("src/providers/services/geradorIA.ts");
-  const prompt = construirPrompt({ "{{OBJETO}}": "Aquisição de materiais", "{{NECESSIDADE}}": "Reposição de estoque" }, false, "ETP", "Justifique a necessidade de amostra.", true);
-  const dados = prompt.indexOf("__LICITA_PIPE_DADOS_USUARIO__");
-  const instrucoes = prompt.indexOf("INSTRUÇÕES DO USUÁRIO (OBRIGATÓRIAS");
-  const schema = prompt.indexOf("ESTRUTURA JSON OBRIGATÓRIA:");
-  assert.ok(dados >= 0 && instrucoes > dados && schema > instrucoes);
-  assert.match(prompt, /aplique integralmente as INSTRUÇÕES DO USUÁRIO/);
-  assert.doesNotMatch(prompt, /pesquisa na web/i);
-  assert.doesNotMatch(prompt, /VALOR_ESTIMADO_APROXIMADO/);
 });

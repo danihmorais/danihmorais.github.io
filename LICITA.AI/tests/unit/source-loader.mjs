@@ -22,11 +22,6 @@ function testRequire(request) {
   if (request === "./providers/llm") {
     return {};
   }
-  if (request === "./providers/services/geradorIA") {
-    return {
-      construirPrompt: (_dados, _meepp, etapa) => `PROMPT_TESTE_${etapa}`,
-    };
-  }
   if (request === "./providers/services/descricaoItensIA") {
     return {
       melhorarDescricaoItem: async (descricao, unidade) => ({ descricao, unidade }),

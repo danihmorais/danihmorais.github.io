@@ -53,6 +53,32 @@ class TestFilaPipeline(unittest.TestCase):
         self.assertIn("dados atuais do usuário e as instruções atuais prevalecem", prompt)
 
 
+    def test_documentos_de_referencia_entram_antes_das_instrucoes_atuais(self):
+        prompt = (
+            "CABEÇALHO\n\nDADOS DA CONTRATAÇÃO (JSON):\n__DADOS__\n\n"
+            "INSTRUÇÕES DO USUÁRIO: considere somente orientações pertinentes.\n\n"
+            "ETAPA: DOCUMENTO DE FORMALIZAÇÃO DE DEMANDA."
+        )
+        resultado = _adicionar_documentos_de_referencia(
+            prompt,
+            [{"tipo": "DFD", "nome": "DFD anterior", "texto": "Necessidade comprovada."}],
+        )
+        self.assertLess(
+            resultado.index("DOCUMENTOS DE REFERÊNCIA PRIORITÁRIA"),
+            resultado.index("INSTRUÇÕES DO USUÁRIO:"),
+        )
+        self.assertIn("Necessidade comprovada.", resultado)
+        self.assertTrue(resultado.endswith("ETAPA: DOCUMENTO DE FORMALIZAÇÃO DE DEMANDA."))
+
+    def test_documentos_de_referencia_usam_dados_como_fallback_sem_marcador_de_instrucoes(self):
+        prompt = "TAREFA: revisar pagamento.\n\nDADOS:\n__LICITA_PIPE_DADOS_USUARIO__"
+        resultado = _adicionar_documentos_de_referencia(
+            prompt,
+            [{"tipo": "TR", "nome": "TR anterior", "texto": "Pagamento por etapas."}],
+        )
+        self.assertLess(resultado.index("DOCUMENTOS DE REFERÊNCIA PRIORITÁRIA"), resultado.index("DADOS:"))
+        self.assertIn("Pagamento por etapas.", resultado)
+
     def test_substitui_contextos(self):
         texto = "DFD={{DFD}} ET={{ETP}} CONSULTA={{CONSULTA}} DADOS={{DADOS}} STAGES={{STAGES}}"
         resultado = _substituir_contextos(

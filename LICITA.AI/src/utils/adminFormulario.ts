@@ -274,6 +274,12 @@ export function mapearFormularioAdmin(dadosUsuario: Record<string, unknown> = {}
   const tipoPagamento = texto(dadosUsuario.PAGAMENTO_TIPO).trim().toUpperCase();
   const pagamento = texto(dadosUsuario["{{PAGAMENTO}}"]);
   const dotacao = recuperarDotacao(dadosUsuario);
+  const criterioInformado = texto(dadosUsuario["{{CRITERIOS}}"]).trim().toUpperCase();
+  const criterio = ["ITEM", "GLOBAL", "LOTE"].includes(criterioInformado)
+    ? criterioInformado
+    : lotes.length
+      ? "LOTE"
+      : "ITEM";
 
   return {
     objeto: texto(dadosUsuario["{{OBJETO}}"]),
@@ -290,7 +296,7 @@ export function mapearFormularioAdmin(dadosUsuario: Record<string, unknown> = {}
     instrumento: texto(dadosUsuario["{{INSTRUMENTO}}"]) || "CONTRATO",
     prorrogar: valorSim(dadosUsuario["{{PRORROGA}}"]),
     meepp: texto(dadosUsuario["{{ME_EPP}}"]) || "SIM",
-    criterio: lotes.length ? "LOTE" : (texto(dadosUsuario["{{CRITERIOS}}"]) === "LOTE" ? "ITEM" : texto(dadosUsuario["{{CRITERIOS}}"]) || "ITEM"),
+    criterio,
     motivoCriterio: texto(dadosUsuario["{{MOTIVO_CRITERIO}}"]),
     modalidade: texto(dadosUsuario["{{MODALIDADE}}"]) || "PREGAO_ELETRONICO",
     motivoModalidade: texto(dadosUsuario["{{MOTIVO_MODALIDADE}}"]),
