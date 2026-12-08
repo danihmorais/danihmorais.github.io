@@ -1,20 +1,8 @@
-name: Backend CI
+name: Deploy FastAPI to Ubuntu
 
 on:
   push:
     branches: ["main"]
-  pull_request:
-    paths:
-      - "main.py"
-      - "requirements.txt"
-      - "LICITA.AI/**"
-      - "MONTAEDITAL/**"
-      - "EMAIL-ATAS-CONTRATOS/**"
-      - "GERADOREXTRATO/**"
-      - "BIBLIOTECA-MUNICIPAL/backend/**"
-      - "scripts/smoke_aggregator.py"
-      - "README.md"
-      - ".github/workflows/deploy-fastapi.yml"
   workflow_dispatch:
 
 permissions:
@@ -27,7 +15,7 @@ concurrency:
 
 jobs:
   preflight:
-    name: Backend tests and regression checks
+    name: Validate backend before deploy
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -37,7 +25,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - name: Setup OCR
+      - name: Install OCR engine
         run: |
           sudo apt-get update
           sudo apt-get install -y tesseract-ocr tesseract-ocr-por
@@ -64,14 +52,13 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip check
 
-      - name: Audit LICITA.AI backend dependencies
-        run: |
-          python -m pip install pip-audit
-          pip-audit -r LICITA.AI/requirements.txt
-
       - name: LICITA.AI backend tests
         working-directory: LICITA.AI
         run: python -m unittest discover -s tests/backend -p 'test_*.py' -v
+
+      - name: Enviador de Atas e Contratos backend tests
+        working-directory: EMAIL-ATAS-CONTRATOS
+        run: python -m unittest discover -s tests -v
 
       - name: Gerador de Extrato unit tests
         working-directory: GERADOREXTRATO
@@ -89,7 +76,6 @@ jobs:
         run: python scripts/smoke_aggregator.py
 
   deploy:
-    if: github.event_name != 'pull_request'
     name: Deploy FastAPI to Ubuntu
     needs: preflight
     runs-on: ubuntu-latest

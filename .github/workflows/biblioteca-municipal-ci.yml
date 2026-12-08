@@ -1,0 +1,48 @@
+name: Biblioteca Municipal CI
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "BIBLIOTECA-MUNICIPAL/**"
+      - ".github/workflows/biblioteca-municipal-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: biblioteca-municipal-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Biblioteca Municipal — frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install dependencies and build
+        working-directory: BIBLIOTECA-MUNICIPAL
+        env:
+          VITE_BIBLIOTECA_API_URL: https://example.invalid
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+  backend:
+    name: Biblioteca Municipal — backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: BIBLIOTECA-MUNICIPAL/backend
+        run: python -m pip install -r requirements.txt
+      - name: Backend unit and API tests
+        working-directory: BIBLIOTECA-MUNICIPAL/backend
+        run: PYTHONPATH="$PWD" pytest -q
