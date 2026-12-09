@@ -553,14 +553,17 @@ def _post_ia(client, url: str, **kwargs):
 
 def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, modelo: str) -> dict:
     """Consome o loop SSE obrigatório das ferramentas server-side do Unsloth."""
-    payload_stream = {**payload, "stream": True}
-    cabecalhos = {**headers, "X-Unsloth-Events": "1"}
+    payload_stream = {
+        **payload,
+        "stream": True,
+        "extra_headers": {"X-Unsloth-Events": "1"},
+    }
     partes_texto = []
     ferramenta_executada = False
     uso = {}
 
     try:
-        with client.stream("POST", url, headers=cabecalhos, json=payload_stream) as response:
+        with client.stream("POST", url, headers=headers, json=payload_stream) as response:
             if response.status_code >= 400:
                 detalhe = response.read().decode("utf-8", "replace")
                 raise _erro_http_provedor(response.status_code, detalhe)
