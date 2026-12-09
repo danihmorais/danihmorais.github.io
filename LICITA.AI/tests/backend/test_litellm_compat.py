@@ -40,62 +40,120 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertNotIn("enable_tools", payload)
         self.assertNotIn("enable_thinking", payload)
 
-    def test_chamada_envia_reasoning_effort_e_ferramenta_web_search(self):
+    def test_pesquisa_unsloth_usa_somente_ferramenta_nativa_web_search(self):
         with (
             patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
             patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
             patch.object(fila_pipeline.httpx, "Client") as cliente_http,
         ):
             cliente = cliente_http.return_value.__enter__.return_value
             cliente.post.return_value = self._resposta()
             fila_pipeline._chamar_ia(
                 "pesquise a legislação aplicável",
-                "modelo-virtual",
+                "gemma-4-12B-it-GGUF:Q8_0",
                 reasoning_effort="high",
                 web_search=True,
                 retornar_texto=True,
             )
 
-        payload = cliente.post.call_args.kwargs["json"]
+        chamada = cliente.post.call_args
+        self.assertEqual(chamada.args[0], "https://servidor.test/litellm/v1/chat/completions")
+        payload = chamada.kwargs["json"]
         self.assertEqual(payload["reasoning_effort"], "high")
-        self.assertEqual(payload["tool_choice"], "auto")
-        self.assertEqual(payload["tools"][0]["function"]["name"], "litellm_web_search")
-        parametros = payload["tools"][0]["function"]["parameters"]
-        self.assertEqual(parametros["required"], ["query"])
-        self.assertIn("objective", parametros["properties"])
-        self.assertIn("search_queries", parametros["properties"])
-        self.assertNotIn("enable_thinking", payload)
-        self.assertNotIn("enable_tools", payload)
+        self.assertTrue(payload["enable_tools"])
+        self.assertEqual(payload["enabled_tools"], ["web_search"])
+        self.assertNotIn("tools", payload)
+        self.assertNotIn("tool_choice", payload)
+        self.assertNotIn("web_search_options", payload)
 
-    def test_pesquisa_falha_quando_gateway_nao_executa_tool_call(self):
-        resposta = self._resposta()
+    def test_provedores_com_busca_nativa_chat_usam_web_search_options(self):
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+        ):
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.post.return_value = self._resposta()
+            fila_pipeline._chamar_ia(
+                "pesquise a legislação aplicável",
+                "anthropic/claude-sonnet-5",
+                reasoning_effort="high",
+                web_search=True,
+                retornar_texto=True,
+            )
+
+        chamada = cliente.post.call_args
+        self.assertTrue(chamada.args[0].endswith("/chat/completions"))
+        payload = chamada.kwargs["json"]
+        self.assertEqual(payload["web_search_options"], {})
+        self.assertEqual(payload["reasoning_effort"], "high")
+        self.assertNotIn("tools", payload)
+
+    def test_openai_modelo_comum_usa_responses_api_e_busca_nativa(self):
+        resposta = MagicMock()
+        resposta.status_code = 200
+        resposta.text = ""
         resposta.json.return_value = {
-            "choices": [{
-                "finish_reason": "tool_calls",
-                "message": {
-                    "content": None,
-                    "tool_calls": [{
-                        "id": "call-1",
-                        "type": "function",
-                        "function": {"name": "litellm_web_search", "arguments": '{"query":"lei"}'},
+            "model": "gpt-6.2-astra",
+            "status": "completed",
+            "output": [{
+                "type": "message",
+                "content": [{
+                    "type": "output_text",
+                    "text": "Análise jurídica consultada.",
+                    "annotations": [{
+                        "type": "url_citation",
+                        "title": "Lei de Licitações",
+                        "url": "https://www.planalto.gov.br/lei",
                     }],
-                },
+                }],
             }],
-            "model": "modelo-teste",
+            "usage": {"input_tokens": 20, "output_tokens": 30, "total_tokens": 50},
         }
         with (
             patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
             patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
             patch.object(fila_pipeline.httpx, "Client") as cliente_http,
-            self.assertRaisesRegex(fila_pipeline.ErroPermanente, "websearch_interception"),
         ):
-            cliente_http.return_value.__enter__.return_value.post.return_value = resposta
-            fila_pipeline._chamar_ia(
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.post.return_value = resposta
+            resultado, modelo = fila_pipeline._chamar_ia(
                 "pesquise a legislação aplicável",
-                "modelo-virtual",
+                "gpt-6.2-astra",
+                reasoning_effort="high",
                 web_search=True,
                 retornar_texto=True,
             )
+
+        chamada = cliente.post.call_args
+        self.assertEqual(chamada.args[0], "https://servidor.test/litellm/v1/responses")
+        payload = chamada.kwargs["json"]
+        self.assertEqual(payload["tools"], [{"type": "web_search_preview"}])
+        self.assertEqual(payload["tool_choice"], "required")
+        self.assertEqual(payload["reasoning"], {"effort": "high"})
+        self.assertEqual(payload["input"], "pesquise a legislação aplicável")
+        self.assertIn("Lei de Licitações", resultado["PESQUISA"])
+        self.assertIn("https://www.planalto.gov.br/lei", resultado["PESQUISA"])
+        self.assertEqual(modelo, "gpt-6.2-astra")
+
+    def test_modelo_sem_busca_nativa_nao_chama_servico_externo(self):
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+            self.assertRaisesRegex(fila_pipeline.ErroPermanente, "Nenhum serviço externo"),
+        ):
+            fila_pipeline._chamar_ia(
+                "pesquise a legislação aplicável",
+                "modelo-sem-capacidade",
+                web_search=True,
+                retornar_texto=True,
+            )
+        cliente_http.return_value.__enter__.return_value.post.assert_not_called()
 
     def test_modelo_explicito_nao_consulta_listagem(self):
         with (
