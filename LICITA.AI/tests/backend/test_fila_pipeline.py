@@ -458,9 +458,11 @@ class TestStaleQueueCancellation(unittest.TestCase):
                 self.assertTrue((raiz / f"{job_id}.cancel").exists())
                 self.assertFalse(fila._job_path(job_id, ".processing").exists())
 
-    def test_fase_preparatoria_configura_json_schema_estrito_sem_ferramentas(self):
+    def test_fase_preparatoria_configura_json_schema_estrito_com_raciocinio(self):
         opcoes = _opcoes_chamada_ia_etapa("geracao_unificada")
         self.assertNotIn("enable_tools", opcoes)
+        self.assertEqual(opcoes["reasoning_effort"], "high")
+        self.assertNotIn("web_search", opcoes)
         self.assertEqual(opcoes["response_format"], _json_schema_fase_preparatoria())
         self.assertEqual(opcoes["response_format"]["type"], "json_schema")
         self.assertEqual(opcoes["response_format"]["json_schema"]["name"], "fase_preparatoria")
@@ -590,9 +592,10 @@ class TestStaleQueueCancellation(unittest.TestCase):
         })
         self.assertEqual(conflito["PAGAMENTO"], "Cláusula integrada ao TR.")
 
-    def test_consulta_habilitacao_pesquisa_sem_schema_e_geracoes_mantem_schema_estrito(self):
+    def test_consulta_habilitacao_ativa_web_search_e_raciocinio_sem_schema(self):
         consulta = _opcoes_chamada_ia_etapa("consulta_habilitacao")
-        self.assertNotIn("enable_tools", consulta)
+        self.assertTrue(consulta["web_search"])
+        self.assertEqual(consulta["reasoning_effort"], "high")
         self.assertNotIn("response_format", consulta)
         self.assertTrue(consulta["retornar_texto"])
         pagamento = _opcoes_chamada_ia_etapa("geracao_json", "PAGAMENTO_ETAPAS")
