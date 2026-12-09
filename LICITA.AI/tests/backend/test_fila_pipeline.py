@@ -892,7 +892,7 @@ class TestPipelineUnificado(unittest.TestCase):
 
 
 class TestConfiguracaoThinking(unittest.TestCase):
-    def test_chamar_ia_habilita_thinking_para_modelo_nao_gemma(self):
+    def test_chamada_sem_opcoes_nao_envia_reasoning_ou_tools(self):
         from unittest.mock import MagicMock, patch
         import fila_pipeline as pipeline
 
