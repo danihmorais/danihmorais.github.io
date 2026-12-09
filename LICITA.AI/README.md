@@ -52,6 +52,20 @@ Quando o nome público do modelo não permite identificar o provedor, configure 
 
 O modo não instala nem chama um serviço de busca. A pesquisa pode gerar custos de uso do próprio provedor de IA. No Unsloth, a ferramenta precisa estar habilitada no servidor e a chave da API deve permanecer protegida; a requisição habilita somente `web_search`, não Python ou terminal. Consulte a [documentação de API do Unsloth](https://unsloth.ai/docs/basics/api) e a [documentação de Web Search do LiteLLM](https://docs.litellm.ai/docs/completion/web_search).
 
+#### Knowledge base legislativa via MCP
+
+Na etapa `CONSULTA_HABILITACAO`, o modelo também recebe acesso ao servidor MCP `unsloth_kb`, cadastrado no LiteLLM. Esse servidor disponibiliza a knowledge base de legislação de licitações e contratações públicas por meio das ferramentas `list_unsloth_knowledge_bases` e `search_unsloth_kb`.
+
+O prompt orienta o modelo a:
+1. Consultar `list_unsloth_knowledge_bases` para identificar as bases e os escopos disponíveis.
+2. Pesquisar a legislação pertinente com `search_unsloth_kb`, usando consultas específicas e o escopo retornado pela listagem.
+3. Confrontar os resultados da base com a pesquisa web nativa, verificando redação, vigência, aplicabilidade e fontes oficiais.
+4. Informar quando a base MCP estiver indisponível, sem inventar resultados ou alegar que foi consultada.
+
+A chamada ao LiteLLM inclui o servidor MCP com `server_url: "litellm_proxy/mcp/unsloth_kb"` e `require_approval: "never"`, permitindo que o gateway execute automaticamente as ferramentas escolhidas pelo modelo. **A chave virtual usada pelo backend precisa ter permissão para acessar o servidor `unsloth_kb`**. O servidor MCP é disponibilizado somente na etapa de consulta de habilitação; não é anexado às chamadas de geração, revisão, auditoria de marcas ou demais tarefas.
+
+O servidor MCP é configurado no LiteLLM, não no LICITA.AI. Se o nome/alias do servidor mudar, atualize a constante `server_label`/`server_url` em `fila_pipeline.py` e os testes correspondentes. Consulte a [documentação MCP do LiteLLM](https://docs.litellm.ai/docs/mcp).
+
 Após alterar a configuração, reinicie o serviço do LiteLLM, o backend do LICITA.AI e o worker da fila.
 
 ### SMTP e destinatário
