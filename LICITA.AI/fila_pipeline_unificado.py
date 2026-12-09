@@ -444,7 +444,7 @@ def _json_schema_correcao_documento(
     exigir_amostra_tr: bool = True,
     incluir_pagamento_etapas: bool = False,
 ) -> dict:
-    """Schema estrito para a revisão retornar somente os campos efetivamente corrigidos."""
+    """Schema estrito com uma única propriedade por campo revisável."""
     if nome not in _FASE_PREPARATORIA_CAMPOS:
         raise ErroPermanente("Documento sem esquema de revisão configurado.")
     campos = list(_campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas))
@@ -454,16 +454,13 @@ def _json_schema_correcao_documento(
             "type": "object",
             "properties": {
                 "correcoes": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "campo": {"type": "string", "enum": campos},
-                            "valor": {"type": "string", "minLength": 1},
-                        },
-                        "required": ["campo", "valor"],
-                        "additionalProperties": False,
+                    "type": "object",
+                    "properties": {
+                        campo: {"type": ["string", "null"], "minLength": 1}
+                        for campo in campos
                     },
+                    "required": campos,
+                    "additionalProperties": False,
                 }
             },
             "required": ["correcoes"],
@@ -855,27 +852,24 @@ def _validar_json_correcao_documento(
     exigir_amostra_tr: bool = True,
     incluir_pagamento_etapas: bool = False,
 ) -> dict:
-    """Valida uma lista enxuta de alterações e retorna apenas o mapa campo -> valor."""
+    """Valida o mapa campo -> texto final, usando null para campos sem alteração."""
     if nome not in _FASE_PREPARATORIA_CAMPOS:
         raise ErroPermanente("Documento sem validador de revisão configurado.")
     resultado = _validar_json_geracao(resultado)
     if set(resultado) != {"correcoes"}:
-        raise RuntimeError("A revisão deve retornar exclusivamente a lista correcoes.")
+        raise RuntimeError("A revisão deve retornar exclusivamente o objeto correcoes.")
     correcoes = resultado["correcoes"]
-    if not isinstance(correcoes, list):
-        raise RuntimeError("A revisão retornou correcoes em formato inválido.")
+    if not isinstance(correcoes, dict):
+        raise RuntimeError("A revisão retornou correcoes em formato inválido; era esperado um objeto.")
 
     campos_permitidos = set(_campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas))
+    if set(correcoes) != campos_permitidos:
+        raise RuntimeError("O objeto correcoes deve conter exatamente os campos previstos para o documento.")
+
     aplicadas = {}
-    for indice, correcao in enumerate(correcoes, start=1):
-        if not isinstance(correcao, dict) or set(correcao) != {"campo", "valor"}:
-            raise RuntimeError(f"A correção {indice} deve conter exclusivamente campo e valor.")
-        campo = correcao.get("campo")
-        valor = correcao.get("valor")
-        if not isinstance(campo, str) or campo not in campos_permitidos:
-            raise RuntimeError(f"A revisão tentou alterar um campo não permitido no {nome}.")
-        if campo in aplicadas:
-            raise RuntimeError(f"A revisão retornou mais de uma correção para o campo {campo}.")
+    for campo, valor in correcoes.items():
+        if valor is None:
+            continue
         if not isinstance(valor, str) or not valor.strip():
             raise RuntimeError(f"A revisão retornou valor vazio ou inválido para o campo {campo}.")
         aplicadas[campo] = valor
