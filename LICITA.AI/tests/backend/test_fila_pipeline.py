@@ -419,7 +419,7 @@ class TestAutomaticModelResolution(unittest.TestCase):
             cliente = cliente_http.return_value.__enter__.return_value
             cliente.get.return_value = model_list
             cliente.post.return_value = completion
-            resultado, modelo = pipeline._chamar_ia("prompt de teste", "unsloth-auto")
+            resultado, modelo = pipeline._chamar_ia("prompt de teste", "auto")
 
         self.assertEqual(resultado, {"ok": True})
         self.assertEqual(modelo, "modelo-virtual-principal")
