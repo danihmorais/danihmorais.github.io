@@ -213,7 +213,7 @@ seguinte"}"""
                 "PARCELAMENTO", "CONCLUSAO",
             ],
             "TR": [
-                "REQUISITOS_TR", "OBRIGACOES_CONTRATADA", "OBRIGACOES_CONTRANTE", "QUALIFICACAO_TECNICA",
+                "REQUISITOS_TR", "OBRIGACOES_CONTRATADA", "QUALIFICACAO_TECNICA",
                 "GARANTIAS_TR", "EXECUCAO", "PRAZO_EXEC", "LOCAL", "AMOSTRA_TR",
             ],
         }
@@ -456,7 +456,7 @@ class TestStaleQueueCancellation(unittest.TestCase):
                 "PARCELAMENTO", "CONCLUSAO",
             },
             "TR": {
-                "REQUISITOS_TR", "OBRIGACOES_CONTRATADA", "OBRIGACOES_CONTRANTE", "QUALIFICACAO_TECNICA",
+                "REQUISITOS_TR", "OBRIGACOES_CONTRATADA", "QUALIFICACAO_TECNICA",
                 "GARANTIAS_TR", "EXECUCAO", "PRAZO_EXEC", "LOCAL", "AMOSTRA_TR",
             },
         }.items():

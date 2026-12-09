@@ -157,7 +157,6 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "O texto deve possuir caráter normativo e operacional; requisitos objetivos, proporcionais e compatíveis com o objeto. Não estabeleça exigência excessiva de qualificação técnica.",
         "REQUISITOS_TR: reproduza exclusivamente os nomes dos documentos adicionais indicados em REQUISITOS_ETP, na mesma ordem e com uma denominação por linha. Retorne somente os nomes, sem numeração, prefixo “Documento”, parênteses, marcadores ou enumeração. Se não houver adicionais, escreva exatamente 'Não há documentos adicionais'. A numeração no formato (Documento XX) será aplicada pelo backend, começando em Documento 11. Use o contexto resumido do ETP que aparece antes das regras desta etapa.",
         "OBRIGACOES_CONTRATADA: apresente obrigações específicas, completas, operacionais e compatíveis com o objeto, sem exigir condições sem fundamento.",
-        "OBRIGACOES_CONTRANTE: apresente obrigações específicas da Administração, fiscalização, recebimento e pagamento.",
         "QUALIFICACAO_TECNICA: exija somente comprovações pertinentes e proporcionais, com justificativa técnica.",
         "GARANTIAS_TR: resuma as garantias justificadas no ETP, sem criar garantias adicionais.",
         diretriz_execucao,
@@ -174,8 +173,8 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "QUANTIDADE DE PARÁGRAFOS: QUALIFICACAO_TECNICA: 3 a 4; GARANTIAS_TR: 2 a 3; PARCELAMENTO: 1 a 3; EXECUCAO: 4 a 6; LOCAL: 1 a 2" +
         ("; AMOSTRA_TR: 4 a 5" if exige_amostra else "") +
         " parágrafos conforme aplicabilidade.",
-        "QUANTIDADE DE OBRIGAÇÕES: OBRIGACOES_CONTRATADA: 10 a 30, uma por linha, sem enumerar; OBRIGACOES_CONTRANTE: 5 a 10, uma por linha, sem enumerar.",
-        "Profundidade mínima do TR: OBRIGACOES_CONTRATADA e OBRIGACOES_CONTRANTE devem separar deveres concretos e fiscalizáveis, adequados ao objeto; EXECUCAO deve descrever sequência operacional, ordens de fornecimento/serviço, prazos informados, recebimento, aceite e correção de falhas; QUALIFICACAO_TECNICA deve exigir somente prova indispensável e proporcional; AMOSTRA_TR, quando exigida, deve indicar critérios objetivos e procedimento de avaliação. Não invente quantitativos de obrigações, prazos, endereços ou condições."
+        "QUANTIDADE DE OBRIGAÇÕES: OBRIGACOES_CONTRATADA: 10 a 30, uma por linha, sem enumerar.",
+        "Profundidade mínima do TR: OBRIGACOES_CONTRATADA devem separar deveres concretos e fiscalizáveis, adequados ao objeto; EXECUCAO deve descrever sequência operacional, ordens de fornecimento/serviço, prazos informados, recebimento, aceite e correção de falhas; QUALIFICACAO_TECNICA deve exigir somente prova indispensável e proporcional; AMOSTRA_TR, quando exigida, deve indicar critérios objetivos e procedimento de avaliação. Não invente quantitativos de obrigações, prazos, endereços ou condições."
     ])
 
     return "\n\n".join([

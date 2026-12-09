@@ -345,7 +345,6 @@ class FilaTests(unittest.TestCase):
             "CONCLUSAO": "Viável",
             "REQUISITOS_TR": "Não há documentos adicionais",
             "OBRIGACOES_CONTRATADA": "Obrigações",
-            "OBRIGACOES_CONTRANTE": "Administração",
             "QUALIFICACAO_TECNICA": "Qualificação",
             "GARANTIAS_TR": "Garantias",
             "EXECUCAO": "Execução",
