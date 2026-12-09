@@ -553,13 +553,8 @@ def _post_ia(client, url: str, **kwargs):
 
 def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, modelo: str) -> dict:
     """Consome o loop SSE obrigatório das ferramentas server-side do Unsloth."""
-    payload_stream = {
-        **payload,
-        "stream": True,
-        "extra_headers": {"X-Unsloth-Events": "1"},
-    }
+    payload_stream = {**payload, "stream": True}
     partes_texto = []
-    ferramenta_executada = False
     uso = {}
 
     try:
@@ -581,8 +576,6 @@ def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, m
                 if not isinstance(evento, dict):
                     continue
 
-                if evento.get("type") in {"tool_start", "tool_end", "tool_use", "tool_result"}:
-                    ferramenta_executada = True
                 if evento.get("error"):
                     raise RuntimeError(f"O servidor Unsloth informou erro durante a pesquisa web: {evento['error']}")
 
@@ -610,12 +603,6 @@ def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, m
         raise RuntimeError(
             f"Falha ao receber o streaming de pesquisa nativa do Unsloth ({type(exc).__name__}): {exc}"
         ) from exc
-
-    if not ferramenta_executada:
-        raise ErroPermanente(
-            "O Unsloth não confirmou a execução da ferramenta nativa web_search. "
-            "Verifique se as ferramentas estão habilitadas no servidor e se o modelo conseguiu acioná-la."
-        )
 
     return {
         "choices": [{
