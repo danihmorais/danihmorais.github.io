@@ -270,7 +270,7 @@ def _prompt_revisao_documento(documento: str, incluir_pagamento_etapas: bool = F
         *referencias,
         f"{documento} EM REVISÃO — DOCUMENTO PRODUZIDO NESTA SOLICITAÇÃO:\n{marcadores[documento]}",
         "VERIFICAÇÕES OBRIGATÓRIAS: " + verificacoes,
-        "FORMATO DA RESPOSTA: retorne exclusivamente JSON com uma única chave de nível superior chamada correcoes, cujo valor seja uma lista de objetos contendo campo e valor. Inclua somente campos que realmente precisem de correção. O campo valor deve conter o texto final integral daquele campo, não apenas um trecho ou instrução de substituição. Se não houver problema objetivo, retorne a lista correcoes vazia. Não reproduza os campos corretos, não reescreva o documento inteiro e não inclua outras chaves.",
+        "FORMATO DA RESPOSTA: retorne exclusivamente JSON com uma única chave de nível superior chamada correcoes, cujo valor seja um objeto com exatamente uma propriedade para cada campo permitido no esquema. Cada propriedade deve aparecer uma única vez: use o texto final integral do campo quando houver correção e null quando o campo não precisar de alteração. Se identificar vários problemas no mesmo campo, consolide todos em uma única redação final, completa e coerente. Nunca retorne uma lista de correções nem mais de um texto para o mesmo campo. Não invente alterações, não reescreva o documento inteiro e não inclua outras chaves.",
     ])
 
 def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
