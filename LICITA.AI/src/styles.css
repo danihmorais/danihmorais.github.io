@@ -279,6 +279,14 @@ th { color: var(--text-muted); font-size: 12px; font-weight: 600; text-transform
 .wizard-form-content .item-description-cell textarea { min-width: 0 !important; width: 100%; padding: 7px 8px !important; }
 .wizard-form-content .item-description-cell button { min-height: 30px !important; padding: 0 7px !important; background: transparent !important; color: var(--btn-primary) !important; border: 1px solid var(--border) !important; }
 .wizard-form-content .item-field { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
+.wizard-form-content .item-field-lot .item-lot-replicate {
+  width: 100% !important; min-width: 0 !important; min-height: 24px !important;
+  padding: 2px 3px !important; border: 1px solid var(--border) !important;
+  border-radius: 6px !important; background: var(--bg-panel) !important;
+  color: var(--text-main) !important; font-size: 10px !important;
+  line-height: 1.1 !important; cursor: pointer;
+}
+.wizard-form-content .item-field-lot .item-lot-replicate:disabled { opacity: .4; cursor: not-allowed; }
 .wizard-form-content .item-field > span, .wizard-form-content .item-line-total > span { display: none; }
 .wizard-form-content .item-field input { width: 100% !important; min-width: 0 !important; padding: 7px 6px !important; }
 .wizard-form-content .item-field-quantity input, .wizard-form-content .item-field-price input { text-align: right !important; }
