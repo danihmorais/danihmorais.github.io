@@ -86,8 +86,8 @@ class TestRevisaoDocumentalPorCorrecoes(unittest.TestCase):
         ):
             with self.subTest(etapa=etapa_id):
                 opcoes = pipeline._opcoes_chamada_ia_etapa(tipo, etapa_id)
-                self.assertFalse(opcoes["enable_tools"])
-                self.assertFalse(opcoes["enable_thinking"])
+                self.assertNotIn("enable_tools", opcoes)
+                self.assertNotIn("enable_thinking", opcoes)
                 formato = opcoes["response_format"]["json_schema"]
                 self.assertTrue(formato["strict"])
                 esquema = formato["schema"]
@@ -198,8 +198,8 @@ class TestChavesPermitidasDaIA(unittest.TestCase):
 class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
     def test_auditoria_de_marcas_usa_schema_estrito_sem_pesquisa_ou_raciocinio(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("auditoria_marcas")
-        self.assertFalse(opcoes["enable_tools"])
-        self.assertFalse(opcoes["enable_thinking"])
+        self.assertNotIn("enable_tools", opcoes)
+        self.assertNotIn("enable_thinking", opcoes)
         self.assertTrue(opcoes["response_format"]["json_schema"]["strict"])
         self.assertEqual(
             set(opcoes["response_format"]["json_schema"]["schema"]["properties"]),
@@ -208,30 +208,30 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
 
     def test_consulta_de_habilitacao_usa_ferramentas_sem_response_format_e_retorna_texto_contextual(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("consulta_habilitacao")
-        self.assertTrue(opcoes["enable_tools"])
-        self.assertTrue(opcoes["enable_thinking"])
+        self.assertNotIn("enable_tools", opcoes)
+        self.assertNotIn("enable_thinking", opcoes)
         self.assertNotIn("response_format", opcoes)
         self.assertTrue(opcoes["retornar_texto"])
         self.assertIn("somente como contexto", opcoes["system_prompt"])
 
     def test_geracao_dfd_etp_tr_usa_schema_estrito_e_pensamento_juridico(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("geracao_unificada")
-        self.assertFalse(opcoes["enable_tools"])
-        self.assertTrue(opcoes["enable_thinking"])
+        self.assertNotIn("enable_tools", opcoes)
+        self.assertNotIn("enable_thinking", opcoes)
         self.assertTrue(opcoes["response_format"]["json_schema"]["strict"])
 
     def test_revisao_final_usa_schema_estrito_sem_ferramentas(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("geracao_unificada", "REVISAO_FINAL")
-        self.assertFalse(opcoes["enable_tools"])
-        self.assertTrue(opcoes["enable_thinking"])
+        self.assertNotIn("enable_tools", opcoes)
+        self.assertNotIn("enable_thinking", opcoes)
         self.assertTrue(opcoes["response_format"]["json_schema"]["strict"])
 
     def test_schemas_por_documento_sao_estritos_e_exigem_campos_nao_vazios(self):
         for tipo, nome in (("geracao_dfd", "DFD"), ("geracao_etp", "ETP"), ("geracao_tr", "TR")):
             with self.subTest(documento=nome):
                 opcoes = pipeline._opcoes_chamada_ia_etapa(tipo)
-                self.assertFalse(opcoes["enable_tools"])
-                self.assertTrue(opcoes["enable_thinking"])
+                self.assertNotIn("enable_tools", opcoes)
+                self.assertNotIn("enable_thinking", opcoes)
                 formato = opcoes["response_format"]
                 self.assertTrue(formato["json_schema"]["strict"])
                 bloco = formato["json_schema"]["schema"]["properties"][nome]
