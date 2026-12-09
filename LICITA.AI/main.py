@@ -295,7 +295,7 @@ async def _upstream_chat(base_url: str, api_key: str, payload: dict) -> tuple[di
 
 
 def _modelo_automatico(modelo: str) -> bool:
-    return str(modelo or "").strip().casefold() in {"", "auto", "unsloth-auto"}
+    return str(modelo or "").strip().casefold() in {"", "auto"}
 
 
 async def _listar_modelo_disponivel() -> str:
