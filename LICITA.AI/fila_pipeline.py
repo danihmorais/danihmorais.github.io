@@ -12,10 +12,8 @@ from decimal import Decimal, InvalidOperation
 import httpx
 
 
-API_UNSLOTH_URL = os.getenv("LICITA_UNSLOTH_URL", os.getenv("UNSLOTH_URL", "http://127.0.0.1:8888/v1")).rstrip("/")
-API_UNSLOTH_KEY = os.getenv("LICITA_UNSLOTH_KEY", os.getenv("API_UNSLOTH", "")).strip()
-UNSLOTH_RAG_KB_ID = os.getenv("LICITA_UNSLOTH_RAG_KB_ID", "").strip()
-UNSLOTH_RAG_TOP_K = max(1, min(20, int(os.getenv("LICITA_UNSLOTH_RAG_TOP_K", "5"))))
+API_LITELLM_URL = os.getenv("LICITA_LITELLM_URL", "https://servidor.tail7d4aa4.ts.net/litellm/v1").rstrip("/")
+API_LITELLM_KEY = os.getenv("LICITA_LITELLM_KEY", "").strip()
 AI_TIMEOUT_SECONDS = max(60, min(1800, int(os.getenv("LICITA_QUEUE_AI_TIMEOUT", "1200"))))
 AI_CONNECT_TIMEOUT_SECONDS = 10.0
 
@@ -38,7 +36,7 @@ def limite_prompt_chars() -> int:
 
 
 PESQUISA_WEB_SYSTEM_PROMPT = """
-Você é um especialista em planejamento de contratações públicas brasileiras, com rigor jurídico e técnico. Quando a tarefa envolver a elaboração ou análise de DFD, ETP, TR, edital, contratação direta ou requisitos relacionados ao objeto, use a ferramenta de pesquisa na web do Unsloth antes de concluir. Você dispõe de até 1200 segundos para concluir a tarefa atual, incluindo pesquisa, leitura das páginas e redação; organize o trabalho para terminar nesse prazo e evite buscas repetitivas.
+Você é um especialista em planejamento de contratações públicas brasileiras, com rigor jurídico e técnico. Quando ferramentas de pesquisa na web estiverem disponibilizadas pelo LiteLLM para esta chamada, utilize-as antes de concluir. Se nenhuma ferramenta estiver disponível, não afirme que realizou pesquisa externa, não invente fontes ou URLs e sinalize quando a conferência em fontes oficiais permanecer necessária. Você dispõe de até 1200 segundos para concluir a tarefa atual, incluindo pesquisa, leitura das páginas e redação; organize o trabalho para terminar nesse prazo e evite buscas repetitivas.
 
 Pesquise especificamente o objeto, suas características e riscos relevantes, a legislação vigente aplicável e os documentos/requisitos de habilitação juridicamente cabíveis para aquele objeto. Priorize fontes oficiais e atuais: Planalto (texto legal consolidado), órgãos federais, Compras.gov.br, TCU, TCE-SP, reguladores/conselhos competentes e páginas oficiais dos órgãos responsáveis. Abra e confira a fonte primária sempre que possível; verifique vigência, alterações e âmbito de aplicação. Use páginas de fornecedores apenas para especificações técnicas pontuais, nunca como fundamento jurídico.
 
@@ -518,15 +516,12 @@ def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict
 
 
 def _provider_config(model: str) -> tuple[str, str, str]:
-    modelo = str(model or "unsloth-auto").strip()
-    return API_UNSLOTH_URL, API_UNSLOTH_KEY, modelo
+    modelo = str(model or "auto").strip()
+    return API_LITELLM_URL, API_LITELLM_KEY, modelo
 
 
-def _rag_scope_unsloth() -> dict | None:
-    """Ativa a base do Unsloth somente quando um KB ID foi configurado explicitamente."""
-    if not UNSLOTH_RAG_KB_ID:
-        return None
-    return {"kb_id": UNSLOTH_RAG_KB_ID, "autoinject": True, "default_top_k": UNSLOTH_RAG_TOP_K}
+def _modelo_automatico(modelo: str) -> bool:
+    return str(modelo or "").strip().casefold() in {"", "auto", "unsloth-auto"}
 
 
 def _timeout_ia() -> httpx.Timeout:
@@ -607,9 +602,7 @@ def _chamar_ia(
     temperature: float = 0.3,
     *,
     response_format: dict | None = None,
-    enable_tools: bool = True,
     system_prompt: str | None = None,
-    enable_thinking: bool = True,
     retornar_texto: bool = False,
 ) -> tuple[dict, str]:
     inicio_chamada = time.perf_counter()
@@ -622,9 +615,6 @@ def _chamar_ia(
             f"O prompt excede o limite de contexto seguro ({len(prompt):,} caracteres; limite {limite_prompt:,}). "
             "Reduza a quantidade de texto dos dados ou dos documentos de referência."
         )
-    # Não defina max_tokens/max_completion_tokens: no Unsloth, omitir o parâmetro
-    # permite gerar até EOS. A única limitação restante é a capacidade intrínseca do
-    # contexto/modelo/servidor, e não um teto arbitrário da aplicação.
     payload = {
         "model": modelo,
         "temperature": float(temperature),
@@ -632,43 +622,35 @@ def _chamar_ia(
             {"role": "system", "content": system_prompt or PESQUISA_WEB_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
-        "enable_tools": bool(enable_tools),
     }
     if response_format is not None:
         payload["response_format"] = response_format
-    # O Unsloth aplica o modo de raciocínio quando suportado pelo modelo/template ativo.
-    # Enviar em todas as chamadas evita acoplar esse comportamento ao nome de uma família específica.
-    payload["enable_thinking"] = bool(enable_thinking)
-    rag_scope = _rag_scope_unsloth()
-    if rag_scope is not None:
-        payload["rag_scope"] = rag_scope
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
     with httpx.Client(timeout=_timeout_ia()) as client:
-        response = _post_ia(client, f"{base_url}/chat/completions", headers=headers, json=payload)
-        if response.status_code == 404 and modelo.casefold() in {"", "auto", "unsloth-auto"}:
+        if _modelo_automatico(modelo):
             try:
                 lista_modelos = client.get(f"{base_url}/models", headers=headers)
-                if lista_modelos.status_code >= 400:
-                    raise _erro_http_provedor(lista_modelos.status_code, lista_modelos.text)
+            except httpx.TimeoutException as exc:
+                raise RuntimeError(f"O LiteLLM não respondeu ao consultar os modelos disponíveis ({AI_TIMEOUT_SECONDS}s).") from exc
+            except httpx.RequestError as exc:
+                raise RuntimeError(f"Falha ao consultar os modelos disponíveis no LiteLLM: {exc}") from exc
+            if lista_modelos.status_code >= 400:
+                raise _erro_http_provedor(lista_modelos.status_code, lista_modelos.text)
+            try:
                 dados_modelos = lista_modelos.json()
-                itens_modelos = dados_modelos.get("data", []) if isinstance(dados_modelos, dict) else []
-                disponiveis = [
-                    str(item.get("id", "")).strip()
-                    for item in itens_modelos
-                    if isinstance(item, dict) and str(item.get("id", "")).strip()
-                ] if isinstance(itens_modelos, list) else []
-            except Exception as exc:
-                raise RuntimeError(
-                    "O modelo automático não foi reconhecido pelo Unsloth e não foi possível consultar /v1/models. "
-                    "Carregue um modelo no Studio e tente novamente."
-                ) from exc
+            except ValueError as exc:
+                raise RuntimeError("O LiteLLM retornou uma lista de modelos inválida.") from exc
+            itens_modelos = dados_modelos.get("data", []) if isinstance(dados_modelos, dict) else []
+            disponiveis = [
+                str(item.get("id", "")).strip()
+                for item in itens_modelos
+                if isinstance(item, dict) and str(item.get("id", "")).strip()
+            ] if isinstance(itens_modelos, list) else []
             if not disponiveis:
-                raise RuntimeError(
-                    "O Unsloth não informou modelos disponíveis em /v1/models. Carregue um modelo no Studio e tente novamente."
-                )
+                raise ErroPermanente("O LiteLLM não informou modelos disponíveis para esta chave. Verifique a chave e as permissões no gateway.")
             modelo = disponiveis[0]
             payload["model"] = modelo
-            response = _post_ia(client, f"{base_url}/chat/completions", headers=headers, json=payload)
+        response = _post_ia(client, f"{base_url}/chat/completions", headers=headers, json=payload)
     if response.status_code >= 400:
         raise _erro_http_provedor(response.status_code, response.text)
     try:
@@ -733,8 +715,6 @@ def _chamar_ia(
                         ),
                     },
                 ],
-                "enable_tools": False,
-                "enable_thinking": False,
             }
             with httpx.Client(timeout=_timeout_ia()) as cliente_correcao:
                 resposta_correcao = _post_ia(
