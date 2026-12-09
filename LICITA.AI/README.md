@@ -25,37 +25,32 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 | --- | --- |
 | `LICITA_LITELLM_URL` | URL-base do gateway LiteLLM. Padrão: `https://servidor.tail7d4aa4.ts.net/litellm/v1`. |
 | `LICITA_LITELLM_KEY` | Chave virtual do LiteLLM enviada no cabeçalho `Authorization: Bearer`. Obrigatória para chamadas de IA. |
+| `LICITA_LITELLM_WEB_SEARCH_MODE` | Modo de pesquisa web nativa: `auto` (padrão), `unsloth`, `chat` ou `responses`. Não configura nem contrata um mecanismo externo. |
 | `LICITA_UNSLOTH_RAG_KB_ID` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
 | `LICITA_UNSLOTH_RAG_TOP_K` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
 | `AI_TIMEOUT_SECONDS` | Timeout geral das chamadas de IA. O valor recomendado para a configuração atual é 1200 segundos. |
 | `VITE_API_URL` | URL-base da API usada na compilação do front-end. |
 
-A API e a fila usam a API Chat Completions do LiteLLM. As etapas de elaboração e consulta jurídica enviam `reasoning_effort: "high"`; o parâmetro solicita raciocínio ao gateway, que o traduz conforme o provedor e o modelo. O campo `reasoning_content` é conteúdo de resposta padronizado pelo LiteLLM, não um parâmetro de entrada. Modelos personalizados devem estar identificados no gateway com `model_info.supports_reasoning: true` quando suportarem raciocínio; consulte `/model_group/info` e configure `reasoning_effort_levels` quando o deployment aceitar somente níveis específicos.
+A API e a fila usam a API Chat Completions do LiteLLM para as etapas comuns. As etapas de elaboração e consulta jurídica enviam `reasoning_effort: "high"`; o parâmetro solicita raciocínio ao gateway, que o traduz conforme o provedor e o modelo. O campo `reasoning_content` é conteúdo de resposta padronizado pelo LiteLLM, não um parâmetro de entrada. Modelos personalizados devem estar identificados no gateway com `model_info.supports_reasoning: true` quando suportarem raciocínio; consulte `/model_group/info` e configure `reasoning_effort_levels` quando o deployment aceitar somente níveis específicos.
 
-O modelo `auto` consulta `/models` usando a chave virtual e seleciona o primeiro modelo autorizado. Como as etapas de elaboração exigem raciocínio e a consulta de habilitação exige function calling, o modelo selecionado deve oferecer ambos os recursos; confira `supports_reasoning` em `/model_group/info` e a compatibilidade de function calling do provider. Quando os modelos disponíveis tiverem capacidades diferentes, configure um identificador explícito no pipeline ou ordene os modelos autorizados para que `auto` selecione um modelo compatível. Nenhum parâmetro `rag_scope` é enviado: as variáveis antigas de RAG do Unsloth permanecem sem efeito até que a integração com os recursos de recuperação disponíveis no LiteLLM seja definida.
+O modelo `auto` consulta `/models` usando a chave virtual e seleciona o primeiro modelo autorizado. Como a geração documental exige raciocínio e a consulta de habilitação exige pesquisa web nativa, o modelo selecionado deve oferecer esses recursos. Quando os modelos disponíveis tiverem capacidades diferentes, configure um identificador explícito no pipeline ou ordene os modelos autorizados para que `auto` selecione um modelo compatível. Nenhum parâmetro `rag_scope` é enviado: as variáveis antigas de RAG do Unsloth permanecem sem efeito até que a integração com os recursos de recuperação disponíveis no LiteLLM seja definida.
 
-#### Pesquisa web pelo LiteLLM
+#### Pesquisa web nativa do provedor
 
-A etapa `CONSULTA_HABILITACAO` envia a ferramenta `litellm_web_search` no formato de function calling e `tool_choice: "auto"`. Para que o gateway execute a pesquisa e devolva a resposta final em uma única chamada da aplicação, configure o callback `websearch_interception` e pelo menos um provedor de pesquisa no servidor LiteLLM. Exemplo com Tavily:
+A etapa `CONSULTA_HABILITACAO` solicita pesquisa pela própria infraestrutura do provedor selecionado. **Não usa Tavily, Perplexity, SearchAPI, `search_tools`, `websearch_interception` nem outro mecanismo externo de busca.** O modelo/provedor precisa oferecer pesquisa nativa; se não houver suporte identificado, a etapa falha explicitamente em vez de simular uma pesquisa ou retornar uma resposta sem fontes.
 
-```yaml
-litellm_settings:
-  callbacks: ["websearch_interception"]
-  websearch_interception_params:
-    enabled_providers:
-      - openai # Ajuste para o provider usado no model_list, por exemplo hosted_vllm.
-    search_tool_name: pesquisa-web
+O modo `auto` (padrão) escolhe a integração pelo identificador do modelo:
+- Unsloth/GGUF: envia `enable_tools: true` e `enabled_tools: ["web_search"]` ao endpoint Chat Completions do LiteLLM. A pesquisa é executada pelo próprio servidor Unsloth. Não habilita Python nem terminal.
+- OpenAI GPT comum: usa o endpoint `/responses` do LiteLLM com a ferramenta nativa `web_search_preview` e `reasoning.effort`. Modelos OpenAI dedicados à busca, como `gpt-5-search-api`, usam Chat Completions com `web_search_options: {}`.
+- Anthropic/Claude, Gemini/Vertex AI e xAI/Grok: usa Chat Completions com `web_search_options: {}`, que o LiteLLM encaminha à busca nativa do respectivo provedor.
 
-search_tools:
-  - search_tool_name: pesquisa-web
-    litellm_params:
-      search_provider: tavily
-      api_key: os.environ/TAVILY_API_KEY
-```
+Quando o nome público do modelo não permite identificar o provedor, configure `LICITA_LITELLM_WEB_SEARCH_MODE`:
+- `unsloth`: Unsloth com ferramenta nativa do servidor.
+- `chat`: provedores/modelos compatíveis com pesquisa nativa via `web_search_options`.
+- `responses`: modelos OpenAI comuns com pesquisa via Responses API.
+- `auto`: detecção pelo nome do modelo (padrão).
 
-Configure `enabled_providers` de acordo com o provider usado pelo deployment no `model_list` (por exemplo `openai`, `hosted_vllm`, `anthropic` ou `deepseek`) e defina a chave do mecanismo de busca no ambiente do serviço LiteLLM. O modelo escolhido também precisa oferecer suporte a function calling. Sem callback e provedor de busca configurados, a etapa falhará explicitamente se o modelo devolver uma chamada de ferramenta não executada; ela não fingirá ter pesquisado.
-
-Ao usar modelos Anthropic com raciocínio estendido e ferramentas, observe a exigência de preservação de `thinking_blocks` entre chamadas. A documentação do LiteLLM descreve `litellm_settings.modify_params: true` como alternativa para evitar erro quando esses blocos não estiverem disponíveis, mas o raciocínio pode ser descartado no turno de continuação. Valide essa configuração conforme o provider utilizado.
+O modo não instala nem chama um serviço de busca. A pesquisa pode gerar custos de uso do próprio provedor de IA. No Unsloth, a ferramenta precisa estar habilitada no servidor e a chave da API deve permanecer protegida; a requisição habilita somente `web_search`, não Python ou terminal. Consulte a [documentação de API do Unsloth](https://unsloth.ai/docs/basics/api) e a [documentação de Web Search do LiteLLM](https://docs.litellm.ai/docs/completion/web_search).
 
 Após alterar a configuração, reinicie o serviço do LiteLLM, o backend do LICITA.AI e o worker da fila.
 
