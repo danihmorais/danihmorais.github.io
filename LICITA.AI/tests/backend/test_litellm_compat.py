@@ -68,7 +68,7 @@ class TestLiteLLMFila(unittest.TestCase):
         chamada = cliente.stream.call_args
         self.assertEqual(chamada.args[0], "POST")
         self.assertEqual(chamada.args[1], "https://servidor.test/litellm/v1/chat/completions")
-        self.assertEqual(chamada.kwargs["headers"]["X-Unsloth-Events"], "1")
+        self.assertEqual(chamada.kwargs["json"]["extra_headers"], {"X-Unsloth-Events": "1"})
         payload = chamada.kwargs["json"]
         self.assertTrue(payload["stream"])
         self.assertEqual(payload["reasoning_effort"], "high")
