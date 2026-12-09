@@ -2542,3 +2542,27 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .admin-edit-fields { grid-template-columns: minmax(0, 1fr); }
   .admin-detail-heading-actions { justify-content: flex-start; }
 }
+
+
+/* Ajustes de alinhamento e padronização visual dos campos dos itens. */
+.wizard-form-content .item-description-cell button {
+  align-self: center !important;
+  min-height: 34px !important;
+  padding: 7px 8px !important;
+  border-radius: 8px !important;
+  background: var(--bg-panel) !important;
+  color: var(--text-main) !important;
+  border: 1px solid var(--border) !important;
+}
+
+.wizard-form-content .item-field-lot select {
+  background-color: var(--bg-panel) !important;
+  color: var(--text-main) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+}
+
+.wizard-form-content .items-total span,
+.wizard-form-content .items-total strong {
+  text-align: right !important;
+}
