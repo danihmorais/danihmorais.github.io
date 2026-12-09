@@ -62,6 +62,7 @@ class TestLiteLLMFila(unittest.TestCase):
                 "gemma-4-12B-it-GGUF:Q8_0",
                 reasoning_effort="high",
                 web_search=True,
+                mcp_knowledge_base=True,
                 retornar_texto=True,
             )
 
@@ -73,7 +74,12 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertEqual(payload["reasoning_effort"], "high")
         self.assertTrue(payload["enable_tools"])
         self.assertEqual(payload["enabled_tools"], ["web_search"])
-        self.assertNotIn("tools", payload)
+        self.assertEqual(payload["tools"], [{
+            "type": "mcp",
+            "server_label": "unsloth_kb",
+            "server_url": "litellm_proxy/mcp/unsloth_kb",
+            "require_approval": "never",
+        }])
         self.assertNotIn("tool_choice", payload)
         self.assertNotIn("web_search_options", payload)
         self.assertEqual(resultado["PESQUISA"], "Pesquisa concluída com fontes.")
@@ -115,6 +121,7 @@ class TestLiteLLMFila(unittest.TestCase):
                 "anthropic/claude-sonnet-5",
                 reasoning_effort="high",
                 web_search=True,
+                mcp_knowledge_base=True,
                 retornar_texto=True,
             )
 
@@ -123,7 +130,12 @@ class TestLiteLLMFila(unittest.TestCase):
         payload = chamada.kwargs["json"]
         self.assertEqual(payload["web_search_options"], {})
         self.assertEqual(payload["reasoning_effort"], "high")
-        self.assertNotIn("tools", payload)
+        self.assertEqual(payload["tools"], [{
+            "type": "mcp",
+            "server_label": "unsloth_kb",
+            "server_url": "litellm_proxy/mcp/unsloth_kb",
+            "require_approval": "never",
+        }])
 
     def test_openai_modelo_comum_usa_responses_api_e_busca_nativa(self):
         resposta = MagicMock()
@@ -159,14 +171,23 @@ class TestLiteLLMFila(unittest.TestCase):
                 "gpt-6.2-astra",
                 reasoning_effort="high",
                 web_search=True,
+                mcp_knowledge_base=True,
                 retornar_texto=True,
             )
 
         chamada = cliente.post.call_args
         self.assertEqual(chamada.args[0], "https://servidor.test/litellm/v1/responses")
         payload = chamada.kwargs["json"]
-        self.assertEqual(payload["tools"], [{"type": "web_search_preview"}])
-        self.assertEqual(payload["tool_choice"], "required")
+        self.assertEqual(payload["tools"], [
+            {"type": "web_search_preview"},
+            {
+                "type": "mcp",
+                "server_label": "unsloth_kb",
+                "server_url": "litellm_proxy/mcp/unsloth_kb",
+                "require_approval": "never",
+            },
+        ])
+        self.assertEqual(payload["tool_choice"], "auto")
         self.assertEqual(payload["reasoning"], {"effort": "high"})
         self.assertEqual(payload["input"], "pesquise a legislação aplicável")
         self.assertIn("Lei de Licitações", resultado["PESQUISA"])
