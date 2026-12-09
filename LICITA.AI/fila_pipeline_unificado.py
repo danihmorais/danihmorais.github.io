@@ -579,8 +579,10 @@ def _opcoes_chamada_ia_etapa(
         }
     if tipo == "consulta_habilitacao":
         return {
+            "reasoning_effort": "high",
+            "web_search": True,
             "system_prompt": "\n\n".join([
-                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Quando ferramentas de pesquisa na web estiverem disponibilizadas pelo LiteLLM para esta chamada, utilize-as e priorize fontes oficiais e vigentes; confira vigência e âmbito de aplicação. Se não houver ferramenta disponível, não simule pesquisa nem invente URLs.",
+                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Utilize a ferramenta de pesquisa web disponibilizada pelo LiteLLM antes de concluir, priorizando fontes oficiais e vigentes; confira vigência e âmbito de aplicação. Se a pesquisa não retornar evidência suficiente, declare a limitação e não invente fontes ou URLs.",
                 REGRAS_GERAIS_SYSTEM_PROMPT,
                 "Apresente requisitos de habilitação pertinentes, fundamentos legais, justificativas, ressalvas de competitividade e URLs das fontes. Sinalize a incerteza quando não puder confirmar um requisito. Este resultado será usado somente como contexto para a geração documental posterior; retorne texto claro e estruturado, não JSON."
             ]),
@@ -602,6 +604,7 @@ def _opcoes_chamada_ia_etapa(
                 exigir_amostra_tr,
                 incluir_pagamento_etapas,
             ),
+            "reasoning_effort": "high",
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
         }
     if tipo == "geracao_unificada":
@@ -610,6 +613,7 @@ def _opcoes_chamada_ia_etapa(
                 exigir_amostra_tr,
                 incluir_pagamento_etapas,
             ),
+            "reasoning_effort": "high",
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
         }
     return {}
@@ -620,6 +624,8 @@ def _chamar_ia(
     temperature: float = 0.3,
     *,
     response_format: dict | None = None,
+    reasoning_effort: str | None = None,
+    web_search: bool = False,
     system_prompt: str | None = None,
     retornar_texto: bool = False,
 ) -> tuple[dict, str]:
@@ -629,6 +635,8 @@ def _chamar_ia(
         modelo,
         temperature,
         response_format=response_format,
+        reasoning_effort=reasoning_effort,
+        web_search=web_search,
         system_prompt=system_prompt,
         retornar_texto=retornar_texto,
     )
