@@ -20,6 +20,7 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
   const [importacaoPendente, setImportacaoPendente] = useState<any[] | null>(null);
   const [loteEmEdicao, setLoteEmEdicao] = useState<any | null>(null);
   const [loteParaExcluir, setLoteParaExcluir] = useState<any | null>(null);
+  const [confirmarLimpezaItens, setConfirmarLimpezaItens] = useState(false);
   const { showToast } = useToast();
   const itens = dados.itens || [];
   const lotes = obterLotes(dados);
@@ -143,6 +144,17 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
   const removerItem = (id: any) => atualizarDados((anterior: any) => ({
     itens: renumerarItens((anterior.itens || []).filter((item: any) => item.id !== id)),
   }));
+
+  const excluirTodosItens = () => {
+    const quantidade = itensRef.current.length;
+    atualizarDados((anterior: any) => ({
+      itens: [],
+      lotes: [],
+      ...(anterior.criterio === "LOTE" ? { criterio: "ITEM", motivoCriterio: "" } : {}),
+    }));
+    setConfirmarLimpezaItens(false);
+    showToast(`${quantidade} ${quantidade === 1 ? "item excluído" : "itens excluídos"}.`, "success");
+  };
 
   const moverItem = (index: number, direcao: number) => atualizarDados((anterior: any) => {
     const novosItens = [...(anterior.itens || [])];
@@ -389,6 +401,7 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
     <section className="step-section items-section licita-step1-style-044" >
       <div className="items-toolbar licita-step1-style-045" >
         <button type="button" className="item-action-primary licita-step1-style-046" onClick={adicionarItem} >+ Novo Item</button>
+        {itens.length > 0 && <button type="button" className="item-action-secondary" onClick={() => setConfirmarLimpezaItens(true)} >Excluir todos</button>}
         <button type="button" className="item-action-secondary licita-step1-style-048" onClick={() => pdfInputRef.current?.click()} disabled={importandoPdf} >{importandoPdf ? "Lendo PDF..." : "Importar Cotação PDF"}</button>
       </div>
       <div className="items-table-scroll licita-step1-style-049" >
@@ -451,6 +464,18 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
         onConfirm={excluirLote}
         onCancel={() => setLoteParaExcluir(null)}
         onDismiss={() => setLoteParaExcluir(null)}
+      />
+    )}
+    {confirmarLimpezaItens && (
+      <ConfirmDialog
+        title="Excluir todos os itens?"
+        message={`Esta ação excluirá os ${itens.length} itens da lista e todos os lotes associados. Essa operação não poderá ser desfeita.`}
+        confirmLabel="Excluir todos"
+        cancelLabel="Manter itens"
+        variant="danger"
+        onConfirm={excluirTodosItens}
+        onCancel={() => setConfirmarLimpezaItens(false)}
+        onDismiss={() => setConfirmarLimpezaItens(false)}
       />
     )}
     {importacaoPendente && (
