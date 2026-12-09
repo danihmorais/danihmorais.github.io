@@ -521,7 +521,7 @@ def _provider_config(model: str) -> tuple[str, str, str]:
 
 
 def _modelo_automatico(modelo: str) -> bool:
-    return str(modelo or "").strip().casefold() in {"", "auto", "unsloth-auto"}
+    return str(modelo or "").strip().casefold() in {"", "auto"}
 
 
 def _timeout_ia() -> httpx.Timeout:
