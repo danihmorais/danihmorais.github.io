@@ -349,7 +349,7 @@ def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
     return {
         "__LICITA_PIPELINE__": {
             "version": 10,
-            "model": "auto,
+            "model": "auto",
             "temperature": 0.3,
             "etapas": etapas,
         }
