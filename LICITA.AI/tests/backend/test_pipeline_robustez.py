@@ -113,8 +113,9 @@ class TestRevisaoDocumentalPorCorrecoes(unittest.TestCase):
             "REVISAO_TR",
             incluir_pagamento_etapas=True,
         )
-        enum_tr = opcoes_tr["response_format"]["json_schema"]["schema"]["properties"]["correcoes"]["items"]["properties"]["campo"]["enum"]
-        self.assertIn("PAGAMENTO", enum_tr)
+        campos_tr = opcoes_tr["response_format"]["json_schema"]["schema"]["properties"]["correcoes"]["properties"]
+        self.assertIn("PAGAMENTO", campos_tr)
+        self.assertEqual(campos_tr["PAGAMENTO"]["type"], ["string", "null"])
 
     def test_validador_aceita_mapa_de_campos_com_null_para_campos_sem_alteracao(self):
         campos = {campo: None for campo in pipeline._campos_documento("DFD")}
@@ -160,8 +161,10 @@ class TestRevisaoDocumentalPorCorrecoes(unittest.TestCase):
             "JUSTIFICATIVA": "Justificativa original.",
             "ESTIMATIVA_QUANTIDADES": "Memória de cálculo original.",
         }
+        campos = {campo: None for campo in pipeline._campos_documento("DFD")}
+        campos["JUSTIFICATIVA"] = "Justificativa corrigida."
         correcoes = pipeline._validar_json_correcao_documento(
-            {"correcoes": [{"campo": "JUSTIFICATIVA", "valor": "Justificativa corrigida."}]},
+            {"correcoes": campos},
             "DFD",
         )
         revisado = pipeline._aplicar_correcoes_documento(original, correcoes)
