@@ -218,9 +218,9 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
       }
       const dadosPdf = new Uint8Array(await arquivo.arrayBuffer());
       const documento = await pdfjs.getDocument({ data: dadosPdf, isEvalSupported: false }).promise;
-      if (documento.numPages > 60) {
+      if (documento.numPages > 1000) {
         await documento.destroy();
-        throw new Error("O PDF da cotação excede o limite de 60 páginas.");
+        throw new Error("O PDF da cotação excede o limite de 1.000 páginas.");
       }
       const linhas: string[] = [];
 
