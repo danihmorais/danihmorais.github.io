@@ -53,11 +53,10 @@ class FasePreparatoriaRequest(BaseModel):
 
 
 class IAChatRequest(BaseModel):
-    model: str = Field(default="unsloth-auto", min_length=1, max_length=200)
+    model: str = Field(default="auto", min_length=1, max_length=200)
     prompt: str = Field(min_length=1, max_length=120_000)
     temperature: float = Field(default=0.3, ge=0, le=1.5)
     response_format: dict | None = None
-    enable_thinking: bool = True
     system_prompt: str | None = None
 
 
@@ -85,7 +84,7 @@ class AdminRetryRequest(BaseModel):
     dados_usuario: dict[str, str] = Field(default_factory=dict)
 
 
-API_UNSLOTH_URL = os.getenv("LICITA_UNSLOTH_URL", os.getenv("UNSLOTH_URL", "http://127.0.0.1:8888/v1")).rstrip("/")
+API_LITELLM_URL = os.getenv("LICITA_LITELLM_URL", "https://servidor.tail7d4aa4.ts.net/litellm/v1").rstrip("/")
 MAX_UPLOAD_BYTES = max(1_000_000, int(os.getenv("LICITA_DOCUMENT_MAX_BYTES", str(15 * 1024 * 1024))))
 MAX_REQUEST_BODY_BYTES = max(MAX_UPLOAD_BYTES, int(os.getenv("LICITA_REQUEST_MAX_BYTES", str(40 * 1024 * 1024))))
 MAX_DADOS_USUARIO_BYTES = max(1_000_000, int(os.getenv("LICITA_DADOS_USUARIO_MAX_BYTES", str(22 * 1024 * 1024))))
@@ -158,9 +157,7 @@ class _LimiteCorpoSolicitacao:
 
 
 app.add_middleware(_LimiteCorpoSolicitacao, limite=MAX_REQUEST_BODY_BYTES)
-API_UNSLOTH_KEY = os.getenv("LICITA_UNSLOTH_KEY", os.getenv("API_UNSLOTH", "")).strip()
-UNSLOTH_RAG_KB_ID = os.getenv("LICITA_UNSLOTH_RAG_KB_ID", "").strip()
-UNSLOTH_RAG_TOP_K = max(1, min(20, int(os.getenv("LICITA_UNSLOTH_RAG_TOP_K", "5"))))
+API_LITELLM_KEY = os.getenv("LICITA_LITELLM_KEY", "").strip()
 
 IA_RATE_WINDOW_SECONDS = max(10, int(os.getenv("LICITA_IA_RATE_WINDOW", "60")))
 IA_RATE_LIMIT = max(1, int(os.getenv("LICITA_IA_RATE_LIMIT", "20")))
@@ -302,20 +299,18 @@ def _modelo_automatico(modelo: str) -> bool:
 
 
 async def _listar_modelo_disponivel() -> str:
-    """Resolve o alias automático para um identificador real exposto pelo Unsloth."""
-    headers = {"Content-Type": "application/json"}
-    if API_UNSLOTH_KEY:
-        headers["Authorization"] = f"Bearer {API_UNSLOTH_KEY}"
+    """Obtém o primeiro modelo autorizado pela chave virtual do LiteLLM."""
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {API_LITELLM_KEY}"}
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(f"{API_UNSLOTH_URL}/models", headers=headers)
+            response = await client.get(f"{API_LITELLM_URL}/models", headers=headers)
         if response.status_code >= 400:
             raise RuntimeError(f"HTTP {response.status_code}")
         payload = response.json()
     except Exception as exc:
         raise HTTPException(
             status_code=502,
-            detail="Não foi possível descobrir o modelo carregado no Unsloth. Confira se há um modelo carregado no Studio.",
+            detail="Não foi possível consultar os modelos disponíveis no LiteLLM. Confira o endpoint e a chave LICITA_LITELLM_KEY.",
         ) from exc
 
     modelos = payload.get("data", []) if isinstance(payload, dict) else []
@@ -327,56 +322,46 @@ async def _listar_modelo_disponivel() -> str:
     if not identificadores:
         raise HTTPException(
             status_code=503,
-            detail="O Unsloth não informou modelos disponíveis. Carregue um modelo no Unsloth Studio e tente novamente.",
+            detail="O LiteLLM não informou modelos disponíveis para esta chave. Verifique a configuração e as permissões da chave.",
         )
     return identificadores[0]
 
 
 async def _gerar_ia(req: IAChatRequest) -> dict:
-    if not API_UNSLOTH_URL or not API_UNSLOTH_KEY:
-        raise HTTPException(status_code=503, detail="Unsloth local não está configurado no backend.")
+    if not API_LITELLM_URL or not API_LITELLM_KEY:
+        raise HTTPException(status_code=503, detail="LiteLLM não está configurado no backend. Defina LICITA_LITELLM_KEY.")
 
     mensagens = []
     if req.system_prompt:
         mensagens.append({"role": "system", "content": req.system_prompt})
     mensagens.append({"role": "user", "content": req.prompt.strip()})
+    modelo = req.model
+    if _modelo_automatico(modelo):
+        modelo = await _listar_modelo_disponivel()
     payload = {
-        "model": req.model,
+        "model": modelo,
         "temperature": float(req.temperature),
-        "enable_thinking": bool(req.enable_thinking),
         "messages": mensagens,
     }
     if req.response_format is not None:
         payload["response_format"] = req.response_format
-    # Sem KB ID configurado, não envie rag_scope: o Unsloth não pesquisa a base implicitamente.
-    if UNSLOTH_RAG_KB_ID:
-        payload["rag_scope"] = {
-            "kb_id": UNSLOTH_RAG_KB_ID,
-            "autoinject": True,
-            "default_top_k": UNSLOTH_RAG_TOP_K,
-        }
 
-    data, status = await _upstream_chat(API_UNSLOTH_URL, API_UNSLOTH_KEY, payload)
-    modelo_solicitado = str(req.model or "").strip()
-    if status == 404 and _modelo_automatico(modelo_solicitado):
-        payload["model"] = await _listar_modelo_disponivel()
-        data, status = await _upstream_chat(API_UNSLOTH_URL, API_UNSLOTH_KEY, payload)
+    data, status = await _upstream_chat(API_LITELLM_URL, API_LITELLM_KEY, payload)
     if status >= 400:
         if status == 429:
-            raise HTTPException(status_code=429, detail="O Unsloth local está limitando as requisições no momento.")
+            raise HTTPException(status_code=429, detail="O LiteLLM está limitando as requisições no momento.")
         if status == 504:
-            raise HTTPException(status_code=504, detail="O Unsloth local não respondeu dentro do tempo limite.")
-        raise HTTPException(status_code=502, detail=f"O Unsloth local retornou HTTP {status}.")
+            raise HTTPException(status_code=504, detail="O LiteLLM não respondeu dentro do tempo limite.")
+        raise HTTPException(status_code=502, detail=f"O LiteLLM retornou HTTP {status}.")
 
     choice = (data.get("choices") or [None])[0]
     if (choice or {}).get("finish_reason") == "length":
-        # Um JSON truncado só geraria um erro de interpretação mais adiante.
         raise HTTPException(status_code=502, detail="A resposta da IA foi truncada por limite de tamanho. Tente novamente.")
     content = ((choice or {}).get("message") or {}).get("content")
     model = data.get("model") or payload["model"]
     if not content:
-        raise HTTPException(status_code=502, detail="O Unsloth local retornou uma resposta vazia.")
-    return {"content": content, "model": model, "provider": "unsloth"}
+        raise HTTPException(status_code=502, detail="O LiteLLM retornou uma resposta vazia.")
+    return {"content": content, "model": model, "provider": "litellm"}
 
 
 @app.get("/api/configuracao")
@@ -396,7 +381,7 @@ def configuracao_publica():
 
 @app.get("/api/ia/status")
 async def status_ia():
-    return {"ok": bool(API_UNSLOTH_URL and API_UNSLOTH_KEY), "unsloth": bool(API_UNSLOTH_URL and API_UNSLOTH_KEY)}
+    return {"ok": bool(API_LITELLM_URL and API_LITELLM_KEY), "litellm": bool(API_LITELLM_URL and API_LITELLM_KEY)}
 
 
 def _schema_ia_item(tarefa: str) -> dict:
@@ -620,11 +605,10 @@ async def gerar_ia_item(request: Request, req: IAItemRequest):
         )
     return await _gerar_ia(
         IAChatRequest(
-            model="unsloth-auto",
+            model="auto",
             prompt=dados,
             temperature=temperature,
             response_format=response_format,
-            enable_thinking=False,
             system_prompt=sistema,
         )
     )

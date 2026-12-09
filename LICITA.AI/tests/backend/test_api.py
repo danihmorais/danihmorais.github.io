@@ -24,7 +24,7 @@ QUEUE_DIR = Path(tempfile.mkdtemp(prefix="licita_ai_tests_"))
 os.environ["LICITA_QUEUE_DIR"] = str(QUEUE_DIR)
 os.environ["LICITA_QUEUE_POLL_SECONDS"] = "3600"
 os.environ["LICITA_QUEUE_MAX_ATTEMPTS"] = "1"
-os.environ["LICITA_UNSLOTH_KEY"] = "test-unsloth"
+os.environ["LICITA_LITELLM_KEY"] = "test-litellm"
 os.environ["LICITA_EMAIL_ALLOWED_DOMAINS"] = "example.com"
 os.environ["LICITA_METRICS_TOKEN"] = "licita-ai-test-metrics-token-2026-11-19"
 
@@ -261,7 +261,8 @@ class LicitaBackendTests(unittest.TestCase):
             }, 200
 
         with (
-            patch.object(main, "API_UNSLOTH_URL", "http://unsloth.test/v1"),
+            patch.object(main, "API_LITELLM_URL", "http://litellm.test/litellm/v1"),
+            patch.object(main, "_listar_modelo_disponivel", return_value="modelo-teste"),
             patch.object(main, "_upstream_chat", side_effect=mock_upstream),
             TestClient(app) as client,
         ):
@@ -314,7 +315,8 @@ class LicitaBackendTests(unittest.TestCase):
             }, 200
 
         with (
-            patch.object(main, "API_UNSLOTH_URL", "http://unsloth.test/v1"),
+            patch.object(main, "API_LITELLM_URL", "http://litellm.test/litellm/v1"),
+            patch.object(main, "_listar_modelo_disponivel", return_value="modelo-teste"),
             patch.object(main, "_upstream_chat", side_effect=mock_upstream),
             TestClient(app) as client,
         ):
@@ -329,8 +331,8 @@ class LicitaBackendTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(captura["model"], "unsloth-auto")
-        self.assertFalse(captura["enable_thinking"])
+        self.assertEqual(captura["model"], "modelo-teste")
+        self.assertNotIn("enable_thinking", captura)
         self.assertEqual(captura["temperature"], 0.0)
         self.assertEqual(captura["response_format"]["type"], "json_schema")
         self.assertEqual(captura["response_format"]["json_schema"]["strict"], True)
@@ -492,7 +494,7 @@ class LicitaBackendTests(unittest.TestCase):
                     "{{DOTACAO}}": "__IMG__" + segredo + "\nFonte 123.456.789/0001-00",
                     "{{CAMINHO_IMAGEM_DOTACAO}}": "__IMG__data:image/png;base64," + segredo,
                 },
-                dados_ia={"__LICITA_PIPELINE__": {"model": "unsloth-auto", "etapas": []}},
+                dados_ia={"__LICITA_PIPELINE__": {"model": "auto", "etapas": []}},
             )
             headers = {"Authorization": "Bearer " + token}
             detalhe = client.get("/api/admin/jobs/" + job["job_id"], headers=headers)
@@ -562,9 +564,9 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertTrue(body["ok"])
-        self.assertTrue(body["unsloth"])
+        self.assertTrue(body["litellm"])
         self.assertNotIn("key", json.dumps(body).lower())
-        self.assertNotIn("test-unsloth", json.dumps(body))
+        self.assertNotIn("test-litellm", json.dumps(body))
 
     def test_gerar_zip_produz_os_tres_documentos_base(self):
         dados_usuario = {
@@ -625,7 +627,7 @@ class LicitaBackendTests(unittest.TestCase):
             dados_ia = {
                 "__LICITA_PIPELINE__": {
                     "version": 4,
-                    "model": "unsloth-auto",
+                    "model": "auto",
                     "temperature": 0.3,
                     "etapas": [{"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada", "prompt": "prompt de teste"}],
                 }
@@ -707,7 +709,7 @@ class LicitaBackendTests(unittest.TestCase):
             dados_ia = {
                 "__LICITA_PIPELINE__": {
                     "version": 4,
-                    "model": "unsloth-auto",
+                    "model": "auto",
                     "temperature": 0.3,
                     "etapas": [{"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada", "prompt": "prompt original preservado"}],
                 }
@@ -759,7 +761,7 @@ class LicitaBackendTests(unittest.TestCase):
             dados_ia = {
                 "__LICITA_PIPELINE__": {
                     "version": 10,
-                    "model": "unsloth-auto",
+                    "model": "auto",
                     "temperature": 0.3,
                     "etapas": [{"id": "GERACAO_DFD", "tipo": "geracao_dfd", "prompt": "prompt original"}],
                     "documentos_anteriores": [{"tipo": "DFD", "nome": "referencia.docx", "texto": "Texto de referência preservado."}],
@@ -826,7 +828,7 @@ class LicitaBackendTests(unittest.TestCase):
                 job = fila.enqueue_job(
                     email=f"excluir-{status}@example.com",
                     dados_usuario={"{{OBJETO}}": f"Objeto {status}"},
-                    dados_ia={"__LICITA_PIPELINE__": {"model": "unsloth-auto", "etapas": [{"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada", "prompt": "teste"}]}},
+                    dados_ia={"__LICITA_PIPELINE__": {"model": "auto", "etapas": [{"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada", "prompt": "teste"}]}},
                 )
                 registro = json.loads(fila._job_path(job["job_id"]).read_text(encoding="utf-8"))
                 registro["status"] = status
@@ -848,7 +850,7 @@ class LicitaBackendTests(unittest.TestCase):
             job = fila.enqueue_job(
                 email="ativo@example.com",
                 dados_usuario={"{{OBJETO}}": "Pedido ativo"},
-                dados_ia={"__LICITA_PIPELINE__": {"model": "unsloth-auto", "etapas": [{"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada", "prompt": "teste"}]}},
+                dados_ia={"__LICITA_PIPELINE__": {"model": "auto", "etapas": [{"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada", "prompt": "teste"}]}},
             )
             resposta = client.delete(
                 "/api/admin/jobs/" + job["job_id"],
@@ -866,7 +868,7 @@ class LicitaBackendTests(unittest.TestCase):
                 dados_ia={
                     "__LICITA_PIPELINE__": {
                         "version": 4,
-                        "model": "unsloth-auto",
+                        "model": "auto",
                         "temperature": 0.3,
                         "etapas": [{"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada", "prompt": "prompt"}],
                     }

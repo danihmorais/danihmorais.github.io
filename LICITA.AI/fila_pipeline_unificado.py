@@ -565,40 +565,30 @@ def _opcoes_chamada_ia_etapa(
                 exigir_amostra_tr,
                 incluir_pagamento_etapas,
             ),
-            "enable_tools": False,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
-            "enable_thinking": False,
         }
     if tipo == "auditoria_marcas":
         return {
             "response_format": _json_schema_auditoria_marcas(),
-            "enable_tools": False,
             "system_prompt": AUDITORIA_MARCAS_SYSTEM_PROMPT,
-            "enable_thinking": False,
         }
     if tipo == "geracao_json" and identificador == "PAGAMENTO_ETAPAS":
         return {
             "response_format": _json_schema_pagamento_etapas(),
-            "enable_tools": False,
             "system_prompt": _JSON_ESTRUTURADO_SYSTEM_PROMPT,
-            "enable_thinking": False,
         }
     if tipo == "consulta_habilitacao":
         return {
-            "enable_tools": True,
             "system_prompt": "\n\n".join([
-                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Pesquise na web com as ferramentas disponíveis, priorizando fontes oficiais e vigentes; confira vigência e âmbito de aplicação.",
+                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Quando ferramentas de pesquisa na web estiverem disponibilizadas pelo LiteLLM para esta chamada, utilize-as e priorize fontes oficiais e vigentes; confira vigência e âmbito de aplicação. Se não houver ferramenta disponível, não simule pesquisa nem invente URLs.",
                 REGRAS_GERAIS_SYSTEM_PROMPT,
                 "Apresente requisitos de habilitação pertinentes, fundamentos legais, justificativas, ressalvas de competitividade e URLs das fontes. Sinalize a incerteza quando não puder confirmar um requisito. Este resultado será usado somente como contexto para a geração documental posterior; retorne texto claro e estruturado, não JSON."
             ]),
-            "enable_thinking": True,
             "retornar_texto": True,
         }
     if tipo == "geracao_json":
         return {
-            "enable_tools": False,
             "system_prompt": _JSON_ESTRUTURADO_SYSTEM_PROMPT,
-            "enable_thinking": False,
         }
     if tipo in {"geracao_dfd", "geracao_etp", "geracao_tr"}:
         documento = {
@@ -612,9 +602,7 @@ def _opcoes_chamada_ia_etapa(
                 exigir_amostra_tr,
                 incluir_pagamento_etapas,
             ),
-            "enable_tools": False,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
-            "enable_thinking": True,
         }
     if tipo == "geracao_unificada":
         return {
@@ -622,9 +610,7 @@ def _opcoes_chamada_ia_etapa(
                 exigir_amostra_tr,
                 incluir_pagamento_etapas,
             ),
-            "enable_tools": False,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
-            "enable_thinking": True,
         }
     return {}
 
@@ -634,22 +620,16 @@ def _chamar_ia(
     temperature: float = 0.3,
     *,
     response_format: dict | None = None,
-    enable_tools: bool = True,
     system_prompt: str | None = None,
-    enable_thinking: bool = True,
     retornar_texto: bool = False,
 ) -> tuple[dict, str]:
-    modelo = str(model or "unsloth-auto").strip()
-    if response_format is None and enable_tools is True and system_prompt is None and enable_thinking is True:
-        return _chamar_ia_primaria(prompt, modelo, temperature)
+    modelo = str(model or "auto").strip()
     return _chamar_ia_primaria(
         prompt,
         modelo,
         temperature,
         response_format=response_format,
-        enable_tools=enable_tools,
         system_prompt=system_prompt,
-        enable_thinking=enable_thinking,
         retornar_texto=retornar_texto,
     )
 
@@ -926,7 +906,7 @@ def _total_itens_tr_por_ia(
         and str(documento.get("tipo") or "").strip().upper() == "TR"
         and str(documento.get("texto") or "").strip()
     ]
-    modelo_atual = str(modelo or "unsloth-auto").strip()
+    modelo_atual = str(modelo or "auto").strip()
 
     for documento in documentos_tr:
         texto = str(documento.get("texto") or "").strip()
@@ -959,7 +939,6 @@ def _total_itens_tr_por_ia(
                 modelo_atual,
                 temperatura,
                 response_format=_json_schema_itens_tr(),
-                enable_tools=False,
                 system_prompt=_JSON_ESTRUTURADO_SYSTEM_PROMPT,
             )
             if modelo_resolvido:
@@ -1143,7 +1122,7 @@ def _process_pipeline(job: dict) -> None:
     dados_usuario = dict(job.get("pipeline_dados_usuario") or job.get("dados_usuario") or {})
     resultados = dict(job.get("pipeline_results") or {})
     completed = {str(item).upper() for item in job.get("completed_stages", [])}
-    modelo = str(job.get("resolved_model") or pipeline.get("model") or "unsloth-auto")
+    modelo = str(job.get("resolved_model") or pipeline.get("model") or "auto")
     temperatura = _temperatura_valida(pipeline.get("temperature"), 0.3)
     documentos_anteriores = pipeline.get("documentos_anteriores")
     if not isinstance(documentos_anteriores, list):

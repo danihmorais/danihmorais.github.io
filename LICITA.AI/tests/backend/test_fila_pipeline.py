@@ -265,8 +265,8 @@ class TestAutomaticModelResolution(unittest.TestCase):
         }
 
         with (
-            patch.object(pipeline, "API_UNSLOTH_URL", "http://unsloth.test/v1"),
-            patch.object(pipeline, "API_UNSLOTH_KEY", "chave-de-teste"),
+            patch.object(pipeline, "API_LITELLM_URL", "http://litellm.test/litellm/v1"),
+            patch.object(pipeline, "API_LITELLM_KEY", "chave-de-teste"),
             patch.object(pipeline.httpx, "Client") as cliente_http,
         ):
             cliente = cliente_http.return_value.__enter__.return_value
@@ -277,8 +277,8 @@ class TestAutomaticModelResolution(unittest.TestCase):
         self.assertEqual(modelo, "modelo-teste")
         self.assertEqual(cliente.post.call_count, 2)
         payload_correcao = cliente.post.call_args.kwargs["json"]
-        self.assertFalse(payload_correcao["enable_tools"])
-        self.assertFalse(payload_correcao["enable_thinking"])
+        self.assertNotIn("enable_tools", payload_correcao)
+        self.assertNotIn("enable_thinking", payload_correcao)
         self.assertNotIn("max_tokens", payload_correcao)
         self.assertNotIn("max_completion_tokens", payload_correcao)
         self.assertIn("JSON_MALFORMADO", payload_correcao["messages"][1]["content"])
@@ -298,8 +298,8 @@ class TestAutomaticModelResolution(unittest.TestCase):
         }
 
         with (
-            patch.object(pipeline, "API_UNSLOTH_URL", "http://unsloth.test/v1"),
-            patch.object(pipeline, "API_UNSLOTH_KEY", "chave-de-teste"),
+            patch.object(pipeline, "API_LITELLM_URL", "http://litellm.test/litellm/v1"),
+            patch.object(pipeline, "API_LITELLM_KEY", "chave-de-teste"),
             patch.object(pipeline.httpx, "Client") as cliente_http,
         ):
             cliente_http.return_value.__enter__.return_value.post.return_value = resposta
@@ -317,8 +317,8 @@ class TestAutomaticModelResolution(unittest.TestCase):
         resposta.text = '{"error":"invalid schema"}'
 
         with (
-            patch.object(pipeline, "API_UNSLOTH_URL", "http://unsloth.test/v1"),
-            patch.object(pipeline, "API_UNSLOTH_KEY", "chave-de-teste"),
+            patch.object(pipeline, "API_LITELLM_URL", "http://litellm.test/litellm/v1"),
+            patch.object(pipeline, "API_LITELLM_KEY", "chave-de-teste"),
             patch.object(pipeline.httpx, "Client") as cliente_http,
         ):
             cliente_http.return_value.__enter__.return_value.post.return_value = resposta
@@ -334,8 +334,8 @@ class TestAutomaticModelResolution(unittest.TestCase):
         resposta.text = '{"error":"temporarily unavailable"}'
 
         with (
-            patch.object(pipeline, "API_UNSLOTH_URL", "http://unsloth.test/v1"),
-            patch.object(pipeline, "API_UNSLOTH_KEY", "chave-de-teste"),
+            patch.object(pipeline, "API_LITELLM_URL", "http://litellm.test/litellm/v1"),
+            patch.object(pipeline, "API_LITELLM_KEY", "chave-de-teste"),
             patch.object(pipeline.httpx, "Client") as cliente_http,
         ):
             cliente_http.return_value.__enter__.return_value.post.return_value = resposta
@@ -359,46 +359,71 @@ class TestAutomaticModelResolution(unittest.TestCase):
                     "prompt",
                     "modelo-teste",
                     response_format={"type": "json_schema", "json_schema": {"strict": True}},
-                    enable_tools=False,
                 )
         chamada.assert_called_once()
 
-    def test_auto_model_falls_back_to_first_model_reported_by_unsloth(self):
+    def test_modelo_automatico_consulta_litellm_antes_da_completion(self):
         from unittest.mock import MagicMock, patch
         import fila_pipeline as pipeline
 
-        not_found = MagicMock()
-        not_found.status_code = 404
-        not_found.text = '{"error":"model not downloaded"}'
-
         model_list = MagicMock()
         model_list.status_code = 200
-        model_list.json.return_value = {"data": [{"id": "gemma-loaded-model"}]}
+        model_list.json.return_value = {"data": [{"id": "modelo-virtual-principal"}]}
 
         completion = MagicMock()
         completion.status_code = 200
         completion.json.return_value = {
             "choices": [{"message": {"content": '{"ok": true}'}}],
-            "model": "gemma-loaded-model",
+            "model": "modelo-virtual-principal",
         }
 
         with (
-            patch.object(pipeline, "API_UNSLOTH_URL", "http://unsloth.test/v1"),
-            patch.object(pipeline, "API_UNSLOTH_KEY", "chave-de-teste"),
+            patch.object(pipeline, "API_LITELLM_URL", "https://gateway.test/litellm/v1"),
+            patch.object(pipeline, "API_LITELLM_KEY", "chave-de-teste"),
             patch.object(pipeline.httpx, "Client") as cliente_http,
         ):
             cliente = cliente_http.return_value.__enter__.return_value
-            cliente.post.side_effect = [not_found, completion]
             cliente.get.return_value = model_list
+            cliente.post.return_value = completion
+            resultado, modelo = pipeline._chamar_ia("prompt de teste", "auto")
+
+        self.assertEqual(resultado, {"ok": True})
+        self.assertEqual(modelo, "modelo-virtual-principal")
+        cliente.get.assert_called_once_with(
+            "https://gateway.test/litellm/v1/models",
+            headers={"Content-Type": "application/json", "Authorization": "Bearer chave-de-teste"},
+        )
+        cliente.post.assert_called_once()
+        self.assertEqual(cliente.post.call_args.args[0], "https://gateway.test/litellm/v1/chat/completions")
+        self.assertEqual(cliente.post.call_args.kwargs["json"]["model"], "modelo-virtual-principal")
+
+    def test_alias_automatico_legado_e_convertido_antes_de_enviar_ao_litellm(self):
+        from unittest.mock import MagicMock, patch
+        import fila_pipeline as pipeline
+
+        model_list = MagicMock()
+        model_list.status_code = 200
+        model_list.json.return_value = {"data": [{"id": "modelo-virtual-principal"}]}
+        completion = MagicMock()
+        completion.status_code = 200
+        completion.json.return_value = {
+            "choices": [{"message": {"content": '{"ok": true}'}}],
+            "model": "modelo-virtual-principal",
+        }
+
+        with (
+            patch.object(pipeline, "API_LITELLM_URL", "https://gateway.test/litellm/v1"),
+            patch.object(pipeline, "API_LITELLM_KEY", "chave-de-teste"),
+            patch.object(pipeline.httpx, "Client") as cliente_http,
+        ):
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.get.return_value = model_list
+            cliente.post.return_value = completion
             resultado, modelo = pipeline._chamar_ia("prompt de teste", "unsloth-auto")
 
         self.assertEqual(resultado, {"ok": True})
-        self.assertEqual(modelo, "gemma-loaded-model")
-        self.assertEqual(cliente.post.call_count, 2)
-        self.assertEqual(cliente.post.call_args_list[1].kwargs["json"]["model"], "gemma-loaded-model")
-        cliente.get.assert_called_once_with("http://unsloth.test/v1/models", headers={
-            "Content-Type": "application/json", "Authorization": "Bearer chave-de-teste"
-        })
+        self.assertEqual(modelo, "modelo-virtual-principal")
+        self.assertEqual(cliente.post.call_args.kwargs["json"]["model"], "modelo-virtual-principal")
 
 
 class TestStaleQueueCancellation(unittest.TestCase):
@@ -435,7 +460,7 @@ class TestStaleQueueCancellation(unittest.TestCase):
 
     def test_fase_preparatoria_configura_json_schema_estrito_sem_ferramentas(self):
         opcoes = _opcoes_chamada_ia_etapa("geracao_unificada")
-        self.assertFalse(opcoes["enable_tools"])
+        self.assertNotIn("enable_tools", opcoes)
         self.assertEqual(opcoes["response_format"], _json_schema_fase_preparatoria())
         self.assertEqual(opcoes["response_format"]["type"], "json_schema")
         self.assertEqual(opcoes["response_format"]["json_schema"]["name"], "fase_preparatoria")
@@ -567,19 +592,19 @@ class TestStaleQueueCancellation(unittest.TestCase):
 
     def test_consulta_habilitacao_pesquisa_sem_schema_e_geracoes_mantem_schema_estrito(self):
         consulta = _opcoes_chamada_ia_etapa("consulta_habilitacao")
-        self.assertTrue(consulta["enable_tools"])
+        self.assertNotIn("enable_tools", consulta)
         self.assertNotIn("response_format", consulta)
         self.assertTrue(consulta["retornar_texto"])
         pagamento = _opcoes_chamada_ia_etapa("geracao_json", "PAGAMENTO_ETAPAS")
-        self.assertFalse(pagamento["enable_tools"])
+        self.assertNotIn("enable_tools", pagamento)
         self.assertTrue(pagamento["response_format"]["json_schema"]["strict"])
         legado = _opcoes_chamada_ia_etapa("geracao_json", "OUTRA_ETAPA")
-        self.assertFalse(legado["enable_tools"])
+        self.assertNotIn("enable_tools", legado)
         self.assertNotIn("response_format", legado)
 
     def test_pagamento_por_etapas_usa_json_schema_estrito_sem_ferramentas(self):
         opcoes = _opcoes_chamada_ia_etapa("geracao_json", "PAGAMENTO_ETAPAS")
-        self.assertFalse(opcoes["enable_tools"])
+        self.assertNotIn("enable_tools", opcoes)
         self.assertTrue(opcoes["system_prompt"])
         formato = opcoes["response_format"]
         self.assertEqual(formato["type"], "json_schema")
@@ -743,7 +768,7 @@ class TestPipelineUnificado(unittest.TestCase):
                 },
                 "dados_ia": {
                     "__LICITA_PIPELINE__": {
-                        "model": "unsloth-auto",
+                        "model": "auto",
                         "temperature": 0.3,
                         "documentos_anteriores": [
                             {
@@ -775,7 +800,7 @@ class TestPipelineUnificado(unittest.TestCase):
             ):
                 pipeline._process_pipeline(job)
 
-        self.assertEqual(chamadas_modelo, ["unsloth-auto", "modelo-resolvido"])
+        self.assertEqual(chamadas_modelo, ["auto", "modelo-resolvido"])
         self.assertEqual(job["status"], "sent")
         self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 305,00")
         enviar_email.assert_called_once()
@@ -815,7 +840,7 @@ class TestPipelineUnificado(unittest.TestCase):
                 "dados_usuario": dados_usuario,
                 "dados_ia": {
                     "__LICITA_PIPELINE__": {
-                        "model": "unsloth-auto",
+                        "model": "auto",
                         "temperature": 0.3,
                         "etapas": [{"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada", "prompt": "PROMPT"}],
                     }
@@ -875,8 +900,8 @@ class TestConfiguracaoThinking(unittest.TestCase):
             "model": "qwen-modelo-de-teste",
         }
         with (
-            patch.object(pipeline, "API_UNSLOTH_URL", "http://unsloth.test/v1"),
-            patch.object(pipeline, "API_UNSLOTH_KEY", "chave-de-teste"),
+            patch.object(pipeline, "API_LITELLM_URL", "http://litellm.test/litellm/v1"),
+            patch.object(pipeline, "API_LITELLM_KEY", "chave-de-teste"),
             patch.object(pipeline.httpx, "Client") as cliente_http,
         ):
             cliente = cliente_http.return_value.__enter__.return_value
@@ -884,8 +909,8 @@ class TestConfiguracaoThinking(unittest.TestCase):
             resultado, modelo = pipeline._chamar_ia("prompt de teste", "qwen-modelo-de-teste")
 
         payload = cliente.post.call_args.kwargs["json"]
-        self.assertTrue(payload["enable_thinking"])
-        self.assertTrue(payload["enable_tools"])
+        self.assertNotIn("enable_thinking", payload)
+        self.assertNotIn("enable_tools", payload)
         self.assertNotIn("max_tokens", payload)
         self.assertNotIn("max_completion_tokens", payload)
         self.assertNotIn("response_format", payload)
@@ -967,7 +992,7 @@ class TestIAExtracaoTotalTR(unittest.TestCase):
         documentos = [{"tipo": "TR", "nome": "TR anterior.pdf", "texto": texto_tr}]
 
         with patch.object(pipeline, "_chamar_ia", return_value=(resposta_ia, "modelo-resolvido")) as chamar:
-            total, modelo = pipeline._total_itens_tr_por_ia(documentos, "unsloth-auto", 0.3)
+            total, modelo = pipeline._total_itens_tr_por_ia(documentos, "auto", 0.3)
 
         self.assertEqual(total, Decimal("290.00"))
         self.assertEqual(modelo, "modelo-resolvido")
@@ -1065,7 +1090,7 @@ class TestMontagemDiretaWorker(unittest.TestCase):
                 "dados_usuario": {"{{OBJETO}}": "Objeto de teste", "{{AMOST}}": "sim"},
                 "dados_ia": {
                     "__LICITA_PIPELINE__": {
-                        "model": "unsloth-auto",
+                        "model": "auto",
                         "temperature": 0.3,
                         "etapas": [
                             {"id": "FASE_PREPARATORIA", "tipo": "geracao_unificada", "prompt": "PROMPT"}
