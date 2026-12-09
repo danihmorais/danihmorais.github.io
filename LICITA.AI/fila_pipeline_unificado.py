@@ -580,7 +580,7 @@ def _opcoes_chamada_ia_etapa(
     if tipo == "consulta_habilitacao":
         return {
             "system_prompt": "\n\n".join([
-                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Pesquise na web com as ferramentas disponíveis, priorizando fontes oficiais e vigentes; confira vigência e âmbito de aplicação.",
+                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Quando ferramentas de pesquisa na web estiverem disponibilizadas pelo LiteLLM para esta chamada, utilize-as e priorize fontes oficiais e vigentes; confira vigência e âmbito de aplicação. Se não houver ferramenta disponível, não simule pesquisa nem invente URLs.",
                 REGRAS_GERAIS_SYSTEM_PROMPT,
                 "Apresente requisitos de habilitação pertinentes, fundamentos legais, justificativas, ressalvas de competitividade e URLs das fontes. Sinalize a incerteza quando não puder confirmar um requisito. Este resultado será usado somente como contexto para a geração documental posterior; retorne texto claro e estruturado, não JSON."
             ]),
