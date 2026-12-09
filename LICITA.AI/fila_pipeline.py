@@ -551,6 +551,79 @@ def _post_ia(client, url: str, **kwargs):
         ) from exc
 
 
+def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, modelo: str) -> dict:
+    """Consome o loop SSE obrigatório das ferramentas server-side do Unsloth."""
+    payload_stream = {**payload, "stream": True}
+    cabecalhos = {**headers, "X-Unsloth-Events": "1"}
+    partes_texto = []
+    ferramenta_executada = False
+    uso = {}
+
+    try:
+        with client.stream("POST", url, headers=cabecalhos, json=payload_stream) as response:
+            if response.status_code >= 400:
+                detalhe = response.read().decode("utf-8", "replace")
+                raise _erro_http_provedor(response.status_code, detalhe)
+
+            for linha in response.iter_lines():
+                if not linha or not linha.startswith("data:"):
+                    continue
+                evento_bruto = linha[5:].strip()
+                if evento_bruto == "[DONE]":
+                    break
+                try:
+                    evento = json.loads(evento_bruto)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(evento, dict):
+                    continue
+
+                if evento.get("type") in {"tool_start", "tool_end", "tool_use", "tool_result"}:
+                    ferramenta_executada = True
+                if evento.get("error"):
+                    raise RuntimeError(f"O servidor Unsloth informou erro durante a pesquisa web: {evento['error']}")
+
+                for escolha in evento.get("choices") or []:
+                    if not isinstance(escolha, dict):
+                        continue
+                    delta = escolha.get("delta") or {}
+                    conteudo = delta.get("content")
+                    if isinstance(conteudo, str):
+                        partes_texto.append(conteudo)
+                    elif isinstance(conteudo, list):
+                        partes_texto.extend(
+                            str(parte.get("text", "")) if isinstance(parte, dict) else str(parte)
+                            for parte in conteudo
+                        )
+                if isinstance(evento.get("usage"), dict):
+                    uso.update(evento["usage"])
+    except ErroPermanente:
+        raise
+    except httpx.TimeoutException as exc:
+        raise RuntimeError(
+            f"A pesquisa nativa do Unsloth não terminou dentro do tempo limite ({AI_TIMEOUT_SECONDS}s)."
+        ) from exc
+    except httpx.RequestError as exc:
+        raise RuntimeError(
+            f"Falha ao receber o streaming de pesquisa nativa do Unsloth ({type(exc).__name__}): {exc}"
+        ) from exc
+
+    if not ferramenta_executada:
+        raise ErroPermanente(
+            "O Unsloth não confirmou a execução da ferramenta nativa web_search. "
+            "Verifique se as ferramentas estão habilitadas no servidor e se o modelo conseguiu acioná-la."
+        )
+
+    return {
+        "choices": [{
+            "message": {"content": "".join(partes_texto)},
+            "finish_reason": "stop",
+        }],
+        "model": modelo,
+        "usage": uso,
+    }
+
+
 _AI_METRICS_LOCK = threading.Lock()
 _AI_METRICS = {
     "calls": 0,
@@ -767,13 +840,24 @@ def _chamar_ia(
         else:
             endpoint = "chat/completions"
 
-        response = _post_ia(client, f"{base_url}/{endpoint}", headers=headers, json=payload)
-    if response.status_code >= 400:
-        raise _erro_http_provedor(response.status_code, response.text)
-    try:
-        data = response.json()
-    except ValueError as exc:
-        raise RuntimeError("O provedor de IA retornou JSON inválido.") from exc
+        if modo_pesquisa == "unsloth":
+            data = _post_ia_unsloth_stream(
+                client,
+                f"{base_url}/{endpoint}",
+                headers=headers,
+                payload=payload,
+                modelo=modelo,
+            )
+        else:
+            response = _post_ia(client, f"{base_url}/{endpoint}", headers=headers, json=payload)
+
+    if modo_pesquisa != "unsloth":
+        if response.status_code >= 400:
+            raise _erro_http_provedor(response.status_code, response.text)
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise RuntimeError("O provedor de IA retornou JSON inválido.") from exc
     if not isinstance(data, dict):
         raise RuntimeError("O provedor de IA retornou JSON inválido.")
     if modo_pesquisa == "responses":
