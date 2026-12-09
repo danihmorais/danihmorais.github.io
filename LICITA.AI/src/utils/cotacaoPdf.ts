@@ -66,7 +66,7 @@ export const parseRelatorioCotacaoPdf = (texto: string): ItemCotacaoPdf[] => {
     if (inicio) {
       if (atual) itensBrutos.push(atual);
       atual = { numero: Number(inicio[1]), linhas: [inicio[2]] };
-    } else if (atual && !/^Relatório de Cotação:|^Pesquisa realizada entre|^Total Geral/i.test(linha)) {
+    } else if (atual && !/^(?:Relatório|Pesquisa realizada entre|Total Geral|Valor Global:|Código Validação:|https?:\/\/)/i.test(linha) && !/^\d+\s*\/\s*\d+$/.test(linha)) {
       atual.linhas.push(linha);
     }
   }
@@ -74,13 +74,14 @@ export const parseRelatorioCotacaoPdf = (texto: string): ItemCotacaoPdf[] => {
 
   const itens: ItemCotacaoPdf[] = [];
   const regexItem =
-    /^(.*?)\s+(\d+)\s+(\d+(?:[\.,]\d+)?)\s+([A-Za-zÀ-ÿ0-9²³µ.]+(?:[/.-][A-Za-zÀ-ÿ0-9²³µ.]+)*)\s+R\$\s*([\d.]+,\d{2})\s*(?:\([^)]*\)\s*)?[-–—]\s+R\$\s*([\d.]+,\d{2})$/i;
+    /^(.*)\s+(\d+)\s+(\d+(?:[\.,]\d+)?)\s+(.+?)\s+R\$\s*([\d.]+,\d{2})\s*(?:\([^)]*\)\s*)?[-–—]\s+R\$\s*([\d.]+,\d{2})(?:\s+R\$\s*[\d.]+,\d{2})?/i;
 
   for (const item of itensBrutos) {
     const linha = normalizarLinha(item.linhas.join(" "));
     const match = linha.match(regexItem);
     if (!match) continue;
-    const descricao = normalizarLinha(match[1]);
+    const complementoDescricao = linha.slice(match[0].length).trim();
+    const descricao = normalizarLinha([match[1], complementoDescricao].filter(Boolean).join(" "));
     const qtd = parseNumeroBrasileiro(match[3]);
     const valor = parseNumeroBrasileiro(match[5]);
     if (!descricao || qtd <= 0 || valor <= 0) continue;
