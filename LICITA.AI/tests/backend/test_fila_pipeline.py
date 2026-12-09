@@ -397,7 +397,7 @@ class TestAutomaticModelResolution(unittest.TestCase):
         self.assertEqual(cliente.post.call_args.args[0], "https://gateway.test/litellm/v1/chat/completions")
         self.assertEqual(cliente.post.call_args.kwargs["json"]["model"], "modelo-virtual-principal")
 
-    def test_alias_automatico_legado_e_convertido_antes_de_enviar_ao_litellm(self):
+    def test_modelo_auto_e_resolvido_antes_de_enviar_ao_litellm(self):
         from unittest.mock import MagicMock, patch
         import fila_pipeline as pipeline
 
