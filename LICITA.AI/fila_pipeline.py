@@ -596,34 +596,89 @@ def _registrar_metricas_ia(dados: dict, duracao: float, modelo: str) -> None:
     )
 
 
-def _ferramentas_pesquisa_web_litellm() -> list[dict]:
-    """Ferramenta server-side de pesquisa web reconhecida pelo callback do LiteLLM."""
-    return [{
-        "type": "function",
-        "function": {
-            "name": "litellm_web_search",
-            "description": "Pesquisa na web informações jurídicas e técnicas atuais em fontes oficiais e confiáveis.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "Consulta de pesquisa principal.",
-                    },
-                    "objective": {
-                        "type": "string",
-                        "description": "Objetivo da pesquisa, incluindo fontes e requisitos de atualidade.",
-                    },
-                    "search_queries": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "Duas a cinco consultas curtas cobrindo ângulos e termos diferentes.",
-                    },
-                },
-                "required": ["query"],
-            },
-        },
-    }]
+def _modo_pesquisa_web(modelo: str) -> str:
+    """Seleciona somente mecanismos de pesquisa nativos do provedor/modelo."""
+    modo = str(os.getenv("LICITA_LITELLM_WEB_SEARCH_MODE", "auto") or "auto").strip().casefold()
+    modos_validos = {"auto", "unsloth", "chat", "responses"}
+    if modo not in modos_validos:
+        raise ErroPermanente(
+            "LICITA_LITELLM_WEB_SEARCH_MODE deve ser auto, unsloth, chat ou responses."
+        )
+    if modo != "auto":
+        return modo
+
+    identificador = str(modelo or "").strip().casefold()
+    modelo_base = identificador.rsplit("/", 1)[-1]
+
+    # Unsloth executa a pesquisa no próprio servidor de inferência.
+    if (
+        "unsloth" in identificador
+        or "gguf" in identificador
+        or re.search(r":q\d+_", identificador)
+    ):
+        return "unsloth"
+
+    # Modelo dedicado de busca da OpenAI usa Chat Completions.
+    if "gpt-5-search-api" in modelo_base:
+        return "chat"
+
+    # Modelos GPT comuns usam a Responses API com web_search_preview.
+    if re.search(r"(?:^|/)gpt-", identificador) or modelo_base.startswith("gpt-"):
+        return "responses"
+
+    # LiteLLM encaminha web_search_options ao recurso nativo desses provedores.
+    if any(
+        termo in identificador
+        for termo in (
+            "anthropic/",
+            "claude",
+            "gemini/",
+            "gemini-",
+            "vertex_ai/",
+            "xai/",
+            "grok",
+        )
+    ):
+        return "chat"
+
+    raise ErroPermanente(
+        f"O modelo '{modelo}' não foi identificado com pesquisa web nativa. "
+        "Use um provedor com pesquisa nativa ou defina LICITA_LITELLM_WEB_SEARCH_MODE "
+        "como unsloth, chat ou responses. Nenhum serviço externo de busca será utilizado."
+    )
+
+
+def _extrair_texto_responses(data: dict) -> str:
+    texto_direto = data.get("output_text")
+    partes = [texto_direto] if isinstance(texto_direto, str) and texto_direto else []
+    fontes = []
+    fontes_vistas = set()
+
+    for item in data.get("output") or []:
+        if not isinstance(item, dict) or item.get("type") != "message":
+            continue
+        for bloco in item.get("content") or []:
+            if not isinstance(bloco, dict):
+                continue
+            texto = bloco.get("text")
+            if isinstance(texto, str) and texto and not partes:
+                partes.append(texto)
+            for anotacao in bloco.get("annotations") or []:
+                if not isinstance(anotacao, dict) or anotacao.get("type") != "url_citation":
+                    continue
+                url = str(anotacao.get("url") or "").strip()
+                if not url or url in fontes_vistas:
+                    continue
+                fontes_vistas.add(url)
+                titulo = str(anotacao.get("title") or url).strip()
+                fontes.append(f"- [{titulo}]({url})")
+
+    resultado = "\n".join(partes).strip()
+    if fontes:
+        fontes_texto = "\n".join(fontes)
+        if not all(url in resultado for url in fontes_vistas):
+            resultado = f"{resultado}\n\nFontes consultadas:\n{fontes_texto}".strip()
+    return resultado
 
 
 def _chamar_ia(
@@ -659,9 +714,6 @@ def _chamar_ia(
         payload["response_format"] = response_format
     if reasoning_effort:
         payload["reasoning_effort"] = reasoning_effort
-    if web_search:
-        payload["tools"] = _ferramentas_pesquisa_web_litellm()
-        payload["tool_choice"] = "auto"
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
     with httpx.Client(timeout=_timeout_ia()) as client:
         if _modelo_automatico(modelo):
@@ -687,7 +739,34 @@ def _chamar_ia(
                 raise ErroPermanente("O LiteLLM não informou modelos disponíveis para esta chave. Verifique a chave e as permissões no gateway.")
             modelo = disponiveis[0]
             payload["model"] = modelo
-        response = _post_ia(client, f"{base_url}/chat/completions", headers=headers, json=payload)
+
+        modo_pesquisa = _modo_pesquisa_web(modelo) if web_search else None
+        if modo_pesquisa == "unsloth":
+            payload["enable_tools"] = True
+            payload["enabled_tools"] = ["web_search"]
+            endpoint = "chat/completions"
+        elif modo_pesquisa == "chat":
+            payload["web_search_options"] = {}
+            endpoint = "chat/completions"
+        elif modo_pesquisa == "responses":
+            if response_format is not None:
+                raise ErroPermanente(
+                    "A pesquisa nativa da OpenAI via Responses API não aceita o schema Chat Completions desta etapa."
+                )
+            payload = {
+                "model": modelo,
+                "instructions": system_prompt or PESQUISA_WEB_SYSTEM_PROMPT,
+                "input": prompt,
+                "tools": [{"type": "web_search_preview"}],
+                "tool_choice": "required",
+            }
+            if reasoning_effort:
+                payload["reasoning"] = {"effort": reasoning_effort}
+            endpoint = "responses"
+        else:
+            endpoint = "chat/completions"
+
+        response = _post_ia(client, f"{base_url}/{endpoint}", headers=headers, json=payload)
     if response.status_code >= 400:
         raise _erro_http_provedor(response.status_code, response.text)
     try:
@@ -696,22 +775,25 @@ def _chamar_ia(
         raise RuntimeError("O provedor de IA retornou JSON inválido.") from exc
     if not isinstance(data, dict):
         raise RuntimeError("O provedor de IA retornou JSON inválido.")
-    choice = (data.get("choices") or [None])[0]
-    if not isinstance(choice, dict):
-        raise RuntimeError("O provedor de IA não retornou uma escolha de resposta válida.")
-    mensagem = choice.get("message") or {}
-    if web_search and (
-        choice.get("finish_reason") == "tool_calls"
-        or (isinstance(mensagem, dict) and mensagem.get("tool_calls"))
-    ):
-        raise ErroPermanente(
-            "O LiteLLM devolveu uma chamada de pesquisa sem executá-la. "
-            "Configure o callback websearch_interception e ao menos um search_tool no gateway."
-        )
-    content = (mensagem.get("content") if isinstance(mensagem, dict) else None)
-    if isinstance(content, list):
-        content = "".join(str(part.get("text", "")) if isinstance(part, dict) else str(part) for part in content)
-    content = str(content or "")
+    if modo_pesquisa == "responses":
+        if data.get("status") == "incomplete":
+            raise ErroPermanente(
+                "A pesquisa foi interrompida antes de concluir a resposta pela Responses API."
+            )
+        content = _extrair_texto_responses(data)
+        choice = {"finish_reason": "stop"}
+    else:
+        choice = (data.get("choices") or [None])[0]
+        if not isinstance(choice, dict):
+            raise RuntimeError("O provedor de IA não retornou uma escolha de resposta válida.")
+        mensagem = choice.get("message") or {}
+        content = (mensagem.get("content") if isinstance(mensagem, dict) else None)
+        if isinstance(content, list):
+            content = "".join(
+                str(part.get("text", "")) if isinstance(part, dict) else str(part)
+                for part in content
+            )
+        content = str(content or "")
     modelo_resolvido = str(data.get("model") or modelo)
 
     # finish_reason=length indica que o modelo/servidor encerrou a geração por limite
