@@ -1,6 +1,6 @@
 # LICITA.AI
 
-Aplicação web para preparação de documentos de contratação pública, com interface React/Vite, API FastAPI, fila de processamento e integração com servidor de modelos compatível com a API OpenAI.
+Aplicação web para preparação de documentos de contratação pública, com interface React/Vite, API FastAPI, fila de processamento e integração com o gateway LiteLLM pela API compatível com OpenAI.
 
 ## Arquitetura
 
@@ -23,14 +23,14 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 
 | Variável | Finalidade |
 | --- | --- |
-| `LICITA_UNSLOTH_URL` | URL do servidor de modelos compatível com OpenAI. Quando ausente, utiliza `UNSLOTH_URL`; se ambas estiverem ausentes, o padrão é `http://127.0.0.1:8888/v1`. |
-| `LICITA_UNSLOTH_KEY` | Chave de acesso ao servidor de modelos. Quando ausente, utiliza `API_UNSLOTH`. |
-| `LICITA_UNSLOTH_RAG_KB_ID` | ID da base de conhecimento do Unsloth a ser consultada. Quando vazia ou ausente, nenhuma requisição envia `rag_scope` e o RAG permanece desativado. |
-| `LICITA_UNSLOTH_RAG_TOP_K` | Quantidade padrão de trechos recuperados pelo RAG (1 a 20; padrão: 5). Só tem efeito quando o ID da base está configurado. |
+| `LICITA_LITELLM_URL` | URL-base do gateway LiteLLM. Padrão: `https://servidor.tail7d4aa4.ts.net/litellm/v1`. |
+| `LICITA_LITELLM_KEY` | Chave virtual do LiteLLM enviada no cabeçalho `Authorization: Bearer`. Obrigatória para chamadas de IA. |
+| `LICITA_UNSLOTH_RAG_KB_ID` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
+| `LICITA_UNSLOTH_RAG_TOP_K` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
 | `AI_TIMEOUT_SECONDS` | Timeout geral das chamadas de IA. O valor recomendado para a configuração atual é 1200 segundos. |
 | `VITE_API_URL` | URL-base da API usada na compilação do front-end. |
 
-Para habilitar a base de conhecimento **Licitação**, obtenha o `kb_id` no endpoint de listagem de bases do Unsloth e configure `LICITA_UNSLOTH_RAG_KB_ID` no ambiente do serviço do backend. O backend acrescenta explicitamente `rag_scope` às chamadas da fila e da API pontual, com `autoinject: true` e `default_top_k` configurável. Na etapa `CONSULTA_HABILITACAO`, a pesquisa na web permanece habilitada e o modo thinking também é ativado; quando o `kb_id` estiver configurado, a mesma chamada poderá consultar a base de conhecimento pelo RAG. A configuração é exclusivamente no servidor: o navegador não pode escolher outro `kb_id`. Sem essa variável, o payload permanece sem `rag_scope` e o Unsloth não consulta a base. Após alterar as variáveis, reinicie o serviço do backend e o worker da fila.
+A API e a fila enviam somente parâmetros compatíveis com o formato OpenAI do LiteLLM (`model`, `messages`, `temperature` e, quando necessário, `response_format`). O modelo `auto` consulta `/models` usando a chave virtual e seleciona o primeiro modelo autorizado. Para fixar a seleção, configure o identificador do modelo no pipeline. Nenhum parâmetro `rag_scope` é enviado: as variáveis antigas de RAG do Unsloth permanecem sem efeito até que a integração com os recursos de recuperação disponíveis no LiteLLM seja definida. Recursos de pesquisa externa dependem das ferramentas efetivamente disponibilizadas pelo gateway; a aplicação não presume que o provedor subjacente seja o Unsloth. Após alterar as variáveis, reinicie o serviço do backend e o worker da fila.
 
 ### SMTP e destinatário
 
@@ -80,7 +80,7 @@ Não confie em `X-Forwarded-For` de clientes que não pertençam a `LICITA_TRUST
 | `LICITA_QUEUE_HEARTBEAT_SECONDS` | Intervalo do heartbeat de jobs em processamento. Padrão: 45 segundos. |
 | `LICITA_QUEUE_STALE_PROCESSING_SECONDS` | Tempo sem heartbeat para considerar um job órfão. Padrão: 300 segundos. |
 | `LICITA_QUEUE_SHUTDOWN_TIMEOUT_SECONDS` | Tempo máximo de espera para encerramento gracioso do worker. Padrão: 1250 segundos. |
-| `LICITA_QUEUE_WORKERS` | Quantidade de workers concorrentes da fila, limitada a 1–4. Padrão: 1; aumente somente após validar concorrência de inferência, memória e estabilidade do Unsloth. |
+| `LICITA_QUEUE_WORKERS` | Quantidade de workers concorrentes da fila, limitada a 1–4. Padrão: 1; aumente somente após validar concorrência de inferência, memória e estabilidade do LiteLLM e dos servidores de inferência. |
 | `LICITA_OCR_CONCURRENCY` | Concorrência máxima de processamentos de contexto/OCR. Limitada a 2. Padrão: 1. |
 
 Os arquivos da fila e os ZIPs precisam estar em volume persistente, com permissões de leitura e escrita para o usuário do serviço. O procedimento de backup deve incluir o diretório inteiro da fila, inclusive `queue.sqlite3`, `queue.sqlite3-wal`, `queue.sqlite3-shm` e os arquivos JSON. Antes de copiar o banco, prefira o mecanismo de backup do SQLite ou interrompa o serviço para garantir consistência.
