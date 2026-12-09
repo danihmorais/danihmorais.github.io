@@ -206,7 +206,7 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
             {"itens"},
         )
 
-    def test_consulta_de_habilitacao_usa_ferramentas_sem_response_format_e_retorna_texto_contextual(self):
+    def test_consulta_de_habilitacao_usa_web_search_reasoning_e_retorna_texto_contextual(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("consulta_habilitacao")
         self.assertEqual(opcoes["reasoning_effort"], "high")
         self.assertTrue(opcoes["web_search"])
