@@ -213,8 +213,8 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
       const pdfjs: any = (pdfModule as any).default || pdfModule;
       const pdfWorkerUrl: string = (workerModule as any).default || String(workerModule);
       pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-      if (arquivo.size > 20 * 1024 * 1024) {
-        throw new Error("O PDF da cotação excede o limite de 20 MB.");
+      if (arquivo.size > 100 * 1024 * 1024) {
+        throw new Error("O PDF da cotação excede o limite de 100 MB.");
       }
       const dadosPdf = new Uint8Array(await arquivo.arrayBuffer());
       const documento = await pdfjs.getDocument({ data: dadosPdf, isEvalSupported: false }).promise;
