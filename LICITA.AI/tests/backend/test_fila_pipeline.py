@@ -595,6 +595,7 @@ class TestStaleQueueCancellation(unittest.TestCase):
     def test_consulta_habilitacao_ativa_web_search_e_raciocinio_sem_schema(self):
         consulta = _opcoes_chamada_ia_etapa("consulta_habilitacao")
         self.assertTrue(consulta["web_search"])
+        self.assertTrue(consulta["mcp_knowledge_base"])
         self.assertEqual(consulta["reasoning_effort"], "high")
         self.assertNotIn("response_format", consulta)
         self.assertTrue(consulta["retornar_texto"])
