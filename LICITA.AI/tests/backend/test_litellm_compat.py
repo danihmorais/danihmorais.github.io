@@ -41,6 +41,14 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertNotIn("enable_thinking", payload)
 
     def test_pesquisa_unsloth_usa_somente_ferramenta_nativa_web_search(self):
+        resposta_stream = MagicMock()
+        resposta_stream.status_code = 200
+        resposta_stream.iter_lines.return_value = [
+            'data: {"type":"tool_start","name":"web_search"}',
+            'data: {"choices":[{"delta":{"content":"Pesquisa concluída com fontes."}}]}',
+            'data: {"type":"tool_end","name":"web_search","result":"fontes consultadas"}',
+            "data: [DONE]",
+        ]
         with (
             patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
             patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
@@ -48,8 +56,8 @@ class TestLiteLLMFila(unittest.TestCase):
             patch.object(fila_pipeline.httpx, "Client") as cliente_http,
         ):
             cliente = cliente_http.return_value.__enter__.return_value
-            cliente.post.return_value = self._resposta()
-            fila_pipeline._chamar_ia(
+            cliente.stream.return_value.__enter__.return_value = resposta_stream
+            resultado, modelo = fila_pipeline._chamar_ia(
                 "pesquise a legislação aplicável",
                 "gemma-4-12B-it-GGUF:Q8_0",
                 reasoning_effort="high",
@@ -57,15 +65,42 @@ class TestLiteLLMFila(unittest.TestCase):
                 retornar_texto=True,
             )
 
-        chamada = cliente.post.call_args
-        self.assertEqual(chamada.args[0], "https://servidor.test/litellm/v1/chat/completions")
+        chamada = cliente.stream.call_args
+        self.assertEqual(chamada.args[0], "POST")
+        self.assertEqual(chamada.args[1], "https://servidor.test/litellm/v1/chat/completions")
+        self.assertEqual(chamada.kwargs["headers"]["X-Unsloth-Events"], "1")
         payload = chamada.kwargs["json"]
+        self.assertTrue(payload["stream"])
         self.assertEqual(payload["reasoning_effort"], "high")
         self.assertTrue(payload["enable_tools"])
         self.assertEqual(payload["enabled_tools"], ["web_search"])
         self.assertNotIn("tools", payload)
         self.assertNotIn("tool_choice", payload)
         self.assertNotIn("web_search_options", payload)
+        self.assertEqual(resultado["PESQUISA"], "Pesquisa concluída com fontes.")
+        self.assertEqual(modelo, "gemma-4-12B-it-GGUF:Q8_0")
+
+    def test_unsloth_rejeita_resposta_quando_pesquisa_nativa_nao_foi_executada(self):
+        resposta_stream = MagicMock()
+        resposta_stream.status_code = 200
+        resposta_stream.iter_lines.return_value = [
+            'data: {"choices":[{"delta":{"content":"Não pesquisei."}}]}',
+            "data: [DONE]",
+        ]
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+            self.assertRaisesRegex(fila_pipeline.ErroPermanente, "não confirmou a execução"),
+        ):
+            cliente_http.return_value.__enter__.return_value.stream.return_value.__enter__.return_value = resposta_stream
+            fila_pipeline._chamar_ia(
+                "pesquise a legislação aplicável",
+                "gemma-4-12B-it-GGUF:Q8_0",
+                web_search=True,
+                retornar_texto=True,
+            )
 
     def test_provedores_com_busca_nativa_chat_usam_web_search_options(self):
         with (
@@ -145,7 +180,7 @@ class TestLiteLLMFila(unittest.TestCase):
             patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
             patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
             patch.object(fila_pipeline.httpx, "Client") as cliente_http,
-            self.assertRaisesRegex(fila_pipeline.ErroPermanente, "Nenhum serviço externo"),
+            self.assertRaisesRegex(fila_pipeline.ErroPermanente, "não foi identificado com pesquisa web nativa"),
         ):
             fila_pipeline._chamar_ia(
                 "pesquise a legislação aplicável",
