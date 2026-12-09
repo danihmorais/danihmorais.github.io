@@ -521,7 +521,7 @@ def _provider_config(model: str) -> tuple[str, str, str]:
 
 
 def _modelo_automatico(modelo: str) -> bool:
-    return str(modelo or "").strip().casefold() in {"", "auto", "unsloth-auto"}
+    return str(modelo or "").strip().casefold() in {"", "auto"}
 
 
 def _timeout_ia() -> httpx.Timeout:
@@ -596,12 +596,44 @@ def _registrar_metricas_ia(dados: dict, duracao: float, modelo: str) -> None:
     )
 
 
+def _ferramentas_pesquisa_web_litellm() -> list[dict]:
+    """Ferramenta server-side de pesquisa web reconhecida pelo callback do LiteLLM."""
+    return [{
+        "type": "function",
+        "function": {
+            "name": "litellm_web_search",
+            "description": "Pesquisa na web informações jurídicas e técnicas atuais em fontes oficiais e confiáveis.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Consulta de pesquisa principal.",
+                    },
+                    "objective": {
+                        "type": "string",
+                        "description": "Objetivo da pesquisa, incluindo fontes e requisitos de atualidade.",
+                    },
+                    "search_queries": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Duas a cinco consultas curtas cobrindo ângulos e termos diferentes.",
+                    },
+                },
+                "required": ["query"],
+            },
+        },
+    }]
+
+
 def _chamar_ia(
     prompt: str,
     model: str,
     temperature: float = 0.3,
     *,
     response_format: dict | None = None,
+    reasoning_effort: str | None = None,
+    web_search: bool = False,
     system_prompt: str | None = None,
     retornar_texto: bool = False,
 ) -> tuple[dict, str]:
@@ -625,6 +657,11 @@ def _chamar_ia(
     }
     if response_format is not None:
         payload["response_format"] = response_format
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
+    if web_search:
+        payload["tools"] = _ferramentas_pesquisa_web_litellm()
+        payload["tool_choice"] = "auto"
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
     with httpx.Client(timeout=_timeout_ia()) as client:
         if _modelo_automatico(modelo):
@@ -662,7 +699,16 @@ def _chamar_ia(
     choice = (data.get("choices") or [None])[0]
     if not isinstance(choice, dict):
         raise RuntimeError("O provedor de IA não retornou uma escolha de resposta válida.")
-    content = ((choice.get("message") or {}).get("content"))
+    mensagem = choice.get("message") or {}
+    if web_search and (
+        choice.get("finish_reason") == "tool_calls"
+        or (isinstance(mensagem, dict) and mensagem.get("tool_calls"))
+    ):
+        raise ErroPermanente(
+            "O LiteLLM devolveu uma chamada de pesquisa sem executá-la. "
+            "Configure o callback websearch_interception e ao menos um search_tool no gateway."
+        )
+    content = (mensagem.get("content") if isinstance(mensagem, dict) else None)
     if isinstance(content, list):
         content = "".join(str(part.get("text", "")) if isinstance(part, dict) else str(part) for part in content)
     content = str(content or "")

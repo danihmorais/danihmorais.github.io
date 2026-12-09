@@ -397,7 +397,7 @@ class TestAutomaticModelResolution(unittest.TestCase):
         self.assertEqual(cliente.post.call_args.args[0], "https://gateway.test/litellm/v1/chat/completions")
         self.assertEqual(cliente.post.call_args.kwargs["json"]["model"], "modelo-virtual-principal")
 
-    def test_alias_automatico_legado_e_convertido_antes_de_enviar_ao_litellm(self):
+    def test_modelo_auto_e_resolvido_antes_de_enviar_ao_litellm(self):
         from unittest.mock import MagicMock, patch
         import fila_pipeline as pipeline
 
@@ -419,7 +419,7 @@ class TestAutomaticModelResolution(unittest.TestCase):
             cliente = cliente_http.return_value.__enter__.return_value
             cliente.get.return_value = model_list
             cliente.post.return_value = completion
-            resultado, modelo = pipeline._chamar_ia("prompt de teste", "unsloth-auto")
+            resultado, modelo = pipeline._chamar_ia("prompt de teste", "auto")
 
         self.assertEqual(resultado, {"ok": True})
         self.assertEqual(modelo, "modelo-virtual-principal")
@@ -458,9 +458,11 @@ class TestStaleQueueCancellation(unittest.TestCase):
                 self.assertTrue((raiz / f"{job_id}.cancel").exists())
                 self.assertFalse(fila._job_path(job_id, ".processing").exists())
 
-    def test_fase_preparatoria_configura_json_schema_estrito_sem_ferramentas(self):
+    def test_fase_preparatoria_configura_json_schema_estrito_com_raciocinio(self):
         opcoes = _opcoes_chamada_ia_etapa("geracao_unificada")
         self.assertNotIn("enable_tools", opcoes)
+        self.assertEqual(opcoes["reasoning_effort"], "high")
+        self.assertNotIn("web_search", opcoes)
         self.assertEqual(opcoes["response_format"], _json_schema_fase_preparatoria())
         self.assertEqual(opcoes["response_format"]["type"], "json_schema")
         self.assertEqual(opcoes["response_format"]["json_schema"]["name"], "fase_preparatoria")
@@ -590,9 +592,10 @@ class TestStaleQueueCancellation(unittest.TestCase):
         })
         self.assertEqual(conflito["PAGAMENTO"], "Cláusula integrada ao TR.")
 
-    def test_consulta_habilitacao_pesquisa_sem_schema_e_geracoes_mantem_schema_estrito(self):
+    def test_consulta_habilitacao_ativa_web_search_e_raciocinio_sem_schema(self):
         consulta = _opcoes_chamada_ia_etapa("consulta_habilitacao")
-        self.assertNotIn("enable_tools", consulta)
+        self.assertTrue(consulta["web_search"])
+        self.assertEqual(consulta["reasoning_effort"], "high")
         self.assertNotIn("response_format", consulta)
         self.assertTrue(consulta["retornar_texto"])
         pagamento = _opcoes_chamada_ia_etapa("geracao_json", "PAGAMENTO_ETAPAS")
@@ -889,7 +892,7 @@ class TestPipelineUnificado(unittest.TestCase):
 
 
 class TestConfiguracaoThinking(unittest.TestCase):
-    def test_chamar_ia_habilita_thinking_para_modelo_nao_gemma(self):
+    def test_chamada_sem_opcoes_nao_envia_reasoning_ou_tools(self):
         from unittest.mock import MagicMock, patch
         import fila_pipeline as pipeline
 

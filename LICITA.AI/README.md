@@ -30,7 +30,34 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 | `AI_TIMEOUT_SECONDS` | Timeout geral das chamadas de IA. O valor recomendado para a configuração atual é 1200 segundos. |
 | `VITE_API_URL` | URL-base da API usada na compilação do front-end. |
 
-A API e a fila enviam somente parâmetros compatíveis com o formato OpenAI do LiteLLM (`model`, `messages`, `temperature` e, quando necessário, `response_format`). O modelo `auto` consulta `/models` usando a chave virtual e seleciona o primeiro modelo autorizado. Para fixar a seleção, configure o identificador do modelo no pipeline. Nenhum parâmetro `rag_scope` é enviado: as variáveis antigas de RAG do Unsloth permanecem sem efeito até que a integração com os recursos de recuperação disponíveis no LiteLLM seja definida. Recursos de pesquisa externa dependem das ferramentas efetivamente disponibilizadas pelo gateway; a aplicação não presume que o provedor subjacente seja o Unsloth. Após alterar as variáveis, reinicie o serviço do backend e o worker da fila.
+A API e a fila usam a API Chat Completions do LiteLLM. As etapas de elaboração e consulta jurídica enviam `reasoning_effort: "high"`; o parâmetro solicita raciocínio ao gateway, que o traduz conforme o provedor e o modelo. O campo `reasoning_content` é conteúdo de resposta padronizado pelo LiteLLM, não um parâmetro de entrada. Modelos personalizados devem estar identificados no gateway com `model_info.supports_reasoning: true` quando suportarem raciocínio; consulte `/model_group/info` e configure `reasoning_effort_levels` quando o deployment aceitar somente níveis específicos.
+
+O modelo `auto` consulta `/models` usando a chave virtual e seleciona o primeiro modelo autorizado. Como as etapas de elaboração exigem raciocínio e a consulta de habilitação exige function calling, o modelo selecionado deve oferecer ambos os recursos; confira `supports_reasoning` em `/model_group/info` e a compatibilidade de function calling do provider. Quando os modelos disponíveis tiverem capacidades diferentes, configure um identificador explícito no pipeline ou ordene os modelos autorizados para que `auto` selecione um modelo compatível. Nenhum parâmetro `rag_scope` é enviado: as variáveis antigas de RAG do Unsloth permanecem sem efeito até que a integração com os recursos de recuperação disponíveis no LiteLLM seja definida.
+
+#### Pesquisa web pelo LiteLLM
+
+A etapa `CONSULTA_HABILITACAO` envia a ferramenta `litellm_web_search` no formato de function calling e `tool_choice: "auto"`. Para que o gateway execute a pesquisa e devolva a resposta final em uma única chamada da aplicação, configure o callback `websearch_interception` e pelo menos um provedor de pesquisa no servidor LiteLLM. Exemplo com Tavily:
+
+```yaml
+litellm_settings:
+  callbacks: ["websearch_interception"]
+  websearch_interception_params:
+    enabled_providers:
+      - openai # Ajuste para o provider usado no model_list, por exemplo hosted_vllm.
+    search_tool_name: pesquisa-web
+
+search_tools:
+  - search_tool_name: pesquisa-web
+    litellm_params:
+      search_provider: tavily
+      api_key: os.environ/TAVILY_API_KEY
+```
+
+Configure `enabled_providers` de acordo com o provider usado pelo deployment no `model_list` (por exemplo `openai`, `hosted_vllm`, `anthropic` ou `deepseek`) e defina a chave do mecanismo de busca no ambiente do serviço LiteLLM. O modelo escolhido também precisa oferecer suporte a function calling. Sem callback e provedor de busca configurados, a etapa falhará explicitamente se o modelo devolver uma chamada de ferramenta não executada; ela não fingirá ter pesquisado.
+
+Ao usar modelos Anthropic com raciocínio estendido e ferramentas, observe a exigência de preservação de `thinking_blocks` entre chamadas. A documentação do LiteLLM descreve `litellm_settings.modify_params: true` como alternativa para evitar erro quando esses blocos não estiverem disponíveis, mas o raciocínio pode ser descartado no turno de continuação. Valide essa configuração conforme o provider utilizado.
+
+Após alterar a configuração, reinicie o serviço do LiteLLM, o backend do LICITA.AI e o worker da fila.
 
 ### SMTP e destinatário
 
