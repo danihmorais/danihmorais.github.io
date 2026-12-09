@@ -45,3 +45,37 @@ test("identifica números de itens que não foram interpretados para exibir aler
   assert.deepEqual(Array.from(importados, (item) => item.numero), [1]);
   assert.deepEqual(naoImportados, [2]);
 });
+
+test("importa o formato atual do relatório do Banco de Preços com total, unidades compostas e descrições continuadas", () => {
+  const texto = [
+    "Item Preços Quantidade Preço Estimado Percentual Preço Estimado Calculado Total",
+    "1) ABRAÇADEIRA METALICA 3 100 Unidades R$ 5,00 (un) - R$ 5,00 R$ 500,00",
+    "2) AREIA FINA 3 330 Metros Cúbicos R$ 174,70 (un) - R$ 174,70 R$ 57.651,00",
+    "3) VIGA DE MADEIRA EUCALIPTO 5 X 20 3 300 MT R$ 18,67 (un) - R$ 18,67 R$ 5.601,00",
+    "CM",
+    "4) CONDOR ROLO DE LA FINOX 964/09 CM 6 50 Unidades R$ 13,76 (un) - R$ 13,76 R$ 688,00",
+    "( COM SUPORTE )",
+    "Relatório gerado no dia 02/12/2026 14:21:43 (IP: 45.175.170.70)",
+    "Código Validação: token-do-relatorio",
+    "http://www.bancodeprecos.com.br/CertificadoAutenticidade",
+    "1 / 309",
+    "Detalhamento dos Itens",
+  ].join("\n");
+
+  const itens = parseRelatorioCotacaoPdf(texto);
+  assert.deepEqual(
+    Array.from(itens, (item) => ({
+      numero: item.numero,
+      descricao: item.descricao,
+      qtd: item.qtd,
+      un: item.un,
+      valor: item.valor,
+    })),
+    [
+      { numero: 1, descricao: "ABRAÇADEIRA METALICA", qtd: 100, un: "Unidades", valor: 5 },
+      { numero: 2, descricao: "AREIA FINA", qtd: 330, un: "Metros Cúbicos", valor: 174.7 },
+      { numero: 3, descricao: "VIGA DE MADEIRA EUCALIPTO 5 X 20 CM", qtd: 300, un: "MT", valor: 18.67 },
+      { numero: 4, descricao: "CONDOR ROLO DE LA FINOX 964/09 CM ( COM SUPORTE )", qtd: 50, un: "Unidades", valor: 13.76 },
+    ],
+  );
+});
