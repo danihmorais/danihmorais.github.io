@@ -40,7 +40,7 @@ O modelo `auto` consulta `/models` usando a chave virtual e seleciona o primeiro
 A etapa `CONSULTA_HABILITACAO` solicita pesquisa pela própria infraestrutura do provedor selecionado. **Não usa Tavily, Perplexity, SearchAPI, `search_tools`, `websearch_interception` nem outro mecanismo externo de busca.** O modelo/provedor precisa oferecer pesquisa nativa; se não houver suporte identificado, a etapa falha explicitamente em vez de simular uma pesquisa ou retornar uma resposta sem fontes.
 
 O modo `auto` (padrão) escolhe a integração pelo identificador do modelo:
-- Unsloth/GGUF: envia `enable_tools: true` e `enabled_tools: ["web_search"]` ao endpoint Chat Completions do LiteLLM, consumindo o fluxo SSE obrigatório das ferramentas server-side. A aplicação confirma que a ferramenta foi executada antes de aceitar a resposta. Não habilita Python nem terminal.
+- Unsloth/GGUF: envia `enable_tools: true` e `enabled_tools: ["web_search"]` ao endpoint Chat Completions do LiteLLM e consome o fluxo SSE do loop nativo de ferramentas até a resposta final. Não habilita Python nem terminal.
 - OpenAI GPT comum: usa o endpoint `/responses` do LiteLLM com a ferramenta nativa `web_search_preview` e `reasoning.effort`. Modelos OpenAI dedicados à busca, como `gpt-5-search-api`, usam Chat Completions com `web_search_options: {}`.
 - Anthropic/Claude, Gemini/Vertex AI e xAI/Grok: usa Chat Completions com `web_search_options: {}`, que o LiteLLM encaminha à busca nativa do respectivo provedor.
 
