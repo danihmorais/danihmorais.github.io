@@ -717,7 +717,7 @@ def _modo_pesquisa_web(modelo: str) -> str:
     raise ErroPermanente(
         f"O modelo '{modelo}' não foi identificado com pesquisa web nativa. "
         "Use um provedor com pesquisa nativa ou defina LICITA_LITELLM_WEB_SEARCH_MODE "
-        "como unsloth, chat ou responses. Nenhum serviço externo de busca será utilizado."
+        "como unsloth, chat ou responses. A etapa não utilizará serviços externos de busca."
     )
 
 
