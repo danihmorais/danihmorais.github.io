@@ -20,6 +20,7 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
   const [importacaoPendente, setImportacaoPendente] = useState<any[] | null>(null);
   const [loteEmEdicao, setLoteEmEdicao] = useState<any | null>(null);
   const [loteParaExcluir, setLoteParaExcluir] = useState<any | null>(null);
+  const [confirmarLimpezaItens, setConfirmarLimpezaItens] = useState(false);
   const { showToast } = useToast();
   const itens = dados.itens || [];
   const lotes = obterLotes(dados);
@@ -119,6 +120,27 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
     });
   };
 
+  const replicarLoteAbaixo = (itemIndex: number) => {
+    const itemAtual = itensRef.current[itemIndex];
+    const loteId = obterLoteIdItem(itemAtual, lotes);
+    const loteSelecionado = lotes.find((lote: any) => lote.id === loteId);
+    const quantidade = itensRef.current.length - itemIndex - 1;
+    if (!loteSelecionado || quantidade <= 0) return;
+
+    atualizarDados((anterior: any) => {
+      const lotesAtuais = obterLotes(anterior);
+      const loteAtual = lotesAtuais.find((lote: any) => lote.id === loteSelecionado.id);
+      if (!loteAtual) return {};
+      return {
+        itens: (anterior.itens || []).map((item: any, index: number) =>
+          index > itemIndex ? { ...item, loteId: loteAtual.id, lote: loteAtual.nome } : item
+        ),
+        criterio: "LOTE",
+      };
+    });
+    showToast(`Lote "${loteSelecionado.nome}" replicado para ${quantidade} ${quantidade === 1 ? "item" : "itens"} abaixo.`, "success");
+  };
+
   const dadosLote = (lote: any, lotesDisponiveis = lotes) => {
     const itensDoLote = itens.filter((item: any) => obterLoteIdItem(item, lotesDisponiveis) === lote.id);
     return {
@@ -143,6 +165,17 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
   const removerItem = (id: any) => atualizarDados((anterior: any) => ({
     itens: renumerarItens((anterior.itens || []).filter((item: any) => item.id !== id)),
   }));
+
+  const excluirTodosItens = () => {
+    const quantidade = itensRef.current.length;
+    atualizarDados((anterior: any) => ({
+      itens: [],
+      lotes: [],
+      ...(anterior.criterio === "LOTE" ? { criterio: "ITEM", motivoCriterio: "" } : {}),
+    }));
+    setConfirmarLimpezaItens(false);
+    showToast(`${quantidade} ${quantidade === 1 ? "item excluído" : "itens excluídos"}.`, "success");
+  };
 
   const moverItem = (index: number, direcao: number) => atualizarDados((anterior: any) => {
     const novosItens = [...(anterior.itens || [])];
@@ -389,6 +422,7 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
     <section className="step-section items-section licita-step1-style-044" >
       <div className="items-toolbar licita-step1-style-045" >
         <button type="button" className="item-action-primary licita-step1-style-046" onClick={adicionarItem} >+ Novo Item</button>
+        {itens.length > 0 && <button type="button" className="item-action-secondary" onClick={() => setConfirmarLimpezaItens(true)} >Excluir todos</button>}
         <button type="button" className="item-action-secondary licita-step1-style-048" onClick={() => pdfInputRef.current?.click()} disabled={importandoPdf} >{importandoPdf ? "Lendo PDF..." : "Importar Cotação PDF"}</button>
       </div>
       <div className="items-table-scroll licita-step1-style-049" >
@@ -419,13 +453,14 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
                    className={ ["licita-step1-style-064", (erroDescricao ? "licita-step1-style-064-p6-a" : "licita-step1-style-064-p6-b")].filter(Boolean).join(" ") }/>
                   <button type="button" onClick={() => melhorarItem(item)} disabled={carregando || !descricao.trim()} title="Melhorar descrição e unidade deste item com IA" aria-label={`Melhorar descrição e unidade do item ${item.numero || index + 1} com IA`}  className={ ["licita-step1-style-065"].filter(Boolean).join(" ") }>{carregando ? "..." : "✨ IA"}</button>
                 </div>
-                {lotes.length > 0 && <label className="item-field item-field-lot licita-step1-style-066" >
-                  <span  className={ ["licita-step1-style-067"].filter(Boolean).join(" ") }>Lote</span>
-                  <select aria-label={`Lote do item ${item.numero || index + 1}`} value={obterLoteIdItem(item, lotes)} onChange={(e) => atribuirItemALote(item.id, e.target.value, index)}  className={ ["licita-step1-style-068"].filter(Boolean).join(" ") }>
+                {lotes.length > 0 && <div className="item-field item-field-lot licita-step1-style-066" >
+                  <span className={ ["licita-step1-style-067"].filter(Boolean).join(" ") }>Lote</span>
+                  <select aria-label={`Lote do item ${item.numero || index + 1}`} value={obterLoteIdItem(item, lotes)} onChange={(e) => atribuirItemALote(item.id, e.target.value, index)} className={ ["licita-step1-style-068"].filter(Boolean).join(" ") }>
                     <option value="">Selecione um lote</option>
                     {lotes.map((lote: any) => <option key={lote.id} value={lote.id}>{lote.nome}</option>)}
                   </select>
-                </label>}
+                  {index < itens.length - 1 && <button type="button" className="item-lot-replicate" onClick={() => replicarLoteAbaixo(index)} disabled={!obterLoteIdItem(item, lotes)} title="Replicar o lote selecionado para todos os itens abaixo" aria-label={`Replicar o lote do item ${item.numero || index + 1} para todos os itens abaixo`}>Replicar ↓</button>}
+                </div>}
                 <label className="item-field item-field-unit"><span>Unidade</span><input className="item-unit licita-step1-style-069" type="text" required value={item.un} onChange={(e) => atualizarItem(item.id, "un", e.target.value)} disabled={carregando}  /></label>
                 <label className="item-field item-field-quantity"><span>Quantidade</span><input className="item-quantity licita-step1-style-070" type="number" required min="0.0001" step="any" value={item.qtd} onChange={(e) => atualizarItem(item.id, "qtd", parseFloat(e.target.value) || "")} disabled={carregando}  /></label>
                 <label className="item-field item-field-price"><span>Valor unitário</span><input className="item-price licita-step1-style-071" type="text" required value={formatarMoeda(Number(item.valor || 0))} onChange={(e) => atualizarItem(item.id, "valor", parseMoeda(e.target.value))} disabled={carregando}  /></label>
@@ -451,6 +486,18 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
         onConfirm={excluirLote}
         onCancel={() => setLoteParaExcluir(null)}
         onDismiss={() => setLoteParaExcluir(null)}
+      />
+    )}
+    {confirmarLimpezaItens && (
+      <ConfirmDialog
+        title="Excluir todos os itens?"
+        message={`Esta ação excluirá os ${itens.length} itens da lista e todos os lotes associados. Essa operação não poderá ser desfeita.`}
+        confirmLabel="Excluir todos"
+        cancelLabel="Manter itens"
+        variant="danger"
+        onConfirm={excluirTodosItens}
+        onCancel={() => setConfirmarLimpezaItens(false)}
+        onDismiss={() => setConfirmarLimpezaItens(false)}
       />
     )}
     {importacaoPendente && (
