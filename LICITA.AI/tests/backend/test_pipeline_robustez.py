@@ -287,7 +287,7 @@ class TestAuditoriaMarcasEmLotes(unittest.TestCase):
             resultado, modelo = pipeline._auditar_marcas_em_lotes(
                 "DADOS DA CONTRATAÇÃO:\n__LICITA_PIPE_DADOS_USUARIO__",
                 dados,
-                "unsloth-auto",
+                "auto",
                 0.0,
                 {},
             )
