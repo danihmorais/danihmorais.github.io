@@ -711,6 +711,16 @@ def _modo_pesquisa_web(modelo: str) -> str:
     )
 
 
+def _ferramenta_mcp_knowledge_base() -> dict:
+    """Expõe ao modelo o MCP de legislação de licitações cadastrado no LiteLLM."""
+    return {
+        "type": "mcp",
+        "server_label": "unsloth_kb",
+        "server_url": "litellm_proxy/mcp/unsloth_kb",
+        "require_approval": "never",
+    }
+
+
 def _extrair_texto_responses(data: dict) -> str:
     texto_direto = data.get("output_text")
     partes = [texto_direto] if isinstance(texto_direto, str) and texto_direto else []
@@ -753,6 +763,7 @@ def _chamar_ia(
     response_format: dict | None = None,
     reasoning_effort: str | None = None,
     web_search: bool = False,
+    mcp_knowledge_base: bool = False,
     system_prompt: str | None = None,
     retornar_texto: bool = False,
 ) -> tuple[dict, str]:
@@ -778,6 +789,8 @@ def _chamar_ia(
         payload["response_format"] = response_format
     if reasoning_effort:
         payload["reasoning_effort"] = reasoning_effort
+    if mcp_knowledge_base:
+        payload["tools"] = [_ferramenta_mcp_knowledge_base()]
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
     with httpx.Client(timeout=_timeout_ia()) as client:
         if _modelo_automatico(modelo):
@@ -821,8 +834,8 @@ def _chamar_ia(
                 "model": modelo,
                 "instructions": system_prompt or PESQUISA_WEB_SYSTEM_PROMPT,
                 "input": prompt,
-                "tools": [{"type": "web_search_preview"}],
-                "tool_choice": "required",
+                "tools": ([{"type": "web_search_preview"}] + [_ferramenta_mcp_knowledge_base()] if mcp_knowledge_base else [{"type": "web_search_preview"}]),
+                "tool_choice": "auto",
             }
             if reasoning_effort:
                 payload["reasoning"] = {"effort": reasoning_effort}
