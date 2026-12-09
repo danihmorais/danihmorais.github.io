@@ -426,7 +426,7 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
         <button type="button" className="item-action-secondary licita-step1-style-048" onClick={() => pdfInputRef.current?.click()} disabled={importandoPdf} >{importandoPdf ? "Lendo PDF..." : "Importar Cotação PDF"}</button>
       </div>
       <div className="items-table-scroll licita-step1-style-049" >
-        <div className="items-table licita-step1-style-050" >
+        <div className={`items-table licita-step1-style-050${lotes.length > 0 ? " items-table--with-lots" : ""}`} >
           <div className="items-table-head licita-step1-style-051" >
             <div  className={ ["licita-step1-style-052"].filter(Boolean).join(" ") }>#</div><div  className={ ["licita-step1-style-053"].filter(Boolean).join(" ") }>Descrição</div>{lotes.length > 0 && <div  className={ ["licita-step1-style-054"].filter(Boolean).join(" ") }>Lote</div>}<div  className={ ["licita-step1-style-055"].filter(Boolean).join(" ") }>UN</div><div  className={ ["licita-step1-style-056"].filter(Boolean).join(" ") }>Qtd</div><div  className={ ["licita-step1-style-057"].filter(Boolean).join(" ") }>Vlr Unit.</div><div  className={ ["licita-step1-style-058"].filter(Boolean).join(" ") }>Total</div><div   className={ ["licita-step1-style-059"].filter(Boolean).join(" ") }/>
           </div>
