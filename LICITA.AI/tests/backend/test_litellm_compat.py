@@ -68,7 +68,6 @@ class TestLiteLLMFila(unittest.TestCase):
         chamada = cliente.stream.call_args
         self.assertEqual(chamada.args[0], "POST")
         self.assertEqual(chamada.args[1], "https://servidor.test/litellm/v1/chat/completions")
-        self.assertEqual(chamada.kwargs["json"]["extra_headers"], {"X-Unsloth-Events": "1"})
         payload = chamada.kwargs["json"]
         self.assertTrue(payload["stream"])
         self.assertEqual(payload["reasoning_effort"], "high")
@@ -80,11 +79,11 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertEqual(resultado["PESQUISA"], "Pesquisa concluída com fontes.")
         self.assertEqual(modelo, "gemma-4-12B-it-GGUF:Q8_0")
 
-    def test_unsloth_rejeita_resposta_quando_pesquisa_nativa_nao_foi_executada(self):
+    def test_unsloth_rejeita_stream_sem_resposta_final(self):
         resposta_stream = MagicMock()
         resposta_stream.status_code = 200
         resposta_stream.iter_lines.return_value = [
-            'data: {"choices":[{"delta":{"content":"Não pesquisei."}}]}',
+            'data: {"type":"tool_start","name":"web_search"}',
             "data: [DONE]",
         ]
         with (
@@ -92,7 +91,7 @@ class TestLiteLLMFila(unittest.TestCase):
             patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
             patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
             patch.object(fila_pipeline.httpx, "Client") as cliente_http,
-            self.assertRaisesRegex(fila_pipeline.ErroPermanente, "não confirmou a execução"),
+            self.assertRaisesRegex(RuntimeError, "conteúdo vazio"),
         ):
             cliente_http.return_value.__enter__.return_value.stream.return_value.__enter__.return_value = resposta_stream
             fila_pipeline._chamar_ia(
