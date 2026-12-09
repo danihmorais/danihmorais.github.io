@@ -582,7 +582,7 @@ def _opcoes_chamada_ia_etapa(
             "reasoning_effort": "high",
             "web_search": True,
             "system_prompt": "\n\n".join([
-                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Utilize a ferramenta de pesquisa web disponibilizada pelo LiteLLM antes de concluir, priorizando fontes oficiais e vigentes; confira vigência e âmbito de aplicação. Se a pesquisa não retornar evidência suficiente, declare a limitação e não invente fontes ou URLs.",
+                "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Utilize a pesquisa web nativa do provedor do modelo nesta chamada antes de concluir, priorizando fontes oficiais e vigentes; confira vigência e âmbito de aplicação. Se o provedor não oferecer pesquisa nativa ou não retornar evidência suficiente, declare a limitação e não invente fontes ou URLs.",
                 REGRAS_GERAIS_SYSTEM_PROMPT,
                 "Apresente requisitos de habilitação pertinentes, fundamentos legais, justificativas, ressalvas de competitividade e URLs das fontes. Sinalize a incerteza quando não puder confirmar um requisito. Este resultado será usado somente como contexto para a geração documental posterior; retorne texto claro e estruturado, não JSON."
             ]),
