@@ -40,6 +40,63 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertNotIn("enable_tools", payload)
         self.assertNotIn("enable_thinking", payload)
 
+    def test_chamada_envia_reasoning_effort_e_ferramenta_web_search(self):
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+        ):
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.post.return_value = self._resposta()
+            fila_pipeline._chamar_ia(
+                "pesquise a legislação aplicável",
+                "modelo-virtual",
+                reasoning_effort="high",
+                web_search=True,
+                retornar_texto=True,
+            )
+
+        payload = cliente.post.call_args.kwargs["json"]
+        self.assertEqual(payload["reasoning_effort"], "high")
+        self.assertEqual(payload["tool_choice"], "auto")
+        self.assertEqual(payload["tools"][0]["function"]["name"], "litellm_web_search")
+        parametros = payload["tools"][0]["function"]["parameters"]
+        self.assertEqual(parametros["required"], ["query"])
+        self.assertIn("objective", parametros["properties"])
+        self.assertIn("search_queries", parametros["properties"])
+        self.assertNotIn("enable_thinking", payload)
+        self.assertNotIn("enable_tools", payload)
+
+    def test_pesquisa_falha_quando_gateway_nao_executa_tool_call(self):
+        resposta = self._resposta()
+        resposta.json.return_value = {
+            "choices": [{
+                "finish_reason": "tool_calls",
+                "message": {
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call-1",
+                        "type": "function",
+                        "function": {"name": "litellm_web_search", "arguments": '{"query":"lei"}'},
+                    }],
+                },
+            }],
+            "model": "modelo-teste",
+        }
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+            self.assertRaisesRegex(fila_pipeline.ErroPermanente, "websearch_interception"),
+        ):
+            cliente_http.return_value.__enter__.return_value.post.return_value = resposta
+            fila_pipeline._chamar_ia(
+                "pesquise a legislação aplicável",
+                "modelo-virtual",
+                web_search=True,
+                retornar_texto=True,
+            )
+
     def test_modelo_explicito_nao_consulta_listagem(self):
         with (
             patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
