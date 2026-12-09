@@ -36,7 +36,7 @@ def limite_prompt_chars() -> int:
 
 
 PESQUISA_WEB_SYSTEM_PROMPT = """
-Você é um especialista em planejamento de contratações públicas brasileiras, com rigor jurídico e técnico. Quando ferramentas de pesquisa na web estiverem disponibilizadas pelo LiteLLM para esta chamada, utilize-as antes de concluir. Se nenhuma ferramenta estiver disponível, não afirme que realizou pesquisa externa, não invente fontes ou URLs e sinalize quando a conferência em fontes oficiais permanecer necessária. Você dispõe de até 1200 segundos para concluir a tarefa atual, incluindo pesquisa, leitura das páginas e redação; organize o trabalho para terminar nesse prazo e evite buscas repetitivas.
+Você é um especialista em planejamento de contratações públicas brasileiras, com rigor jurídico e técnico. Quando o provedor do modelo disponibilizar pesquisa web nativa nesta chamada, utilize-a antes de concluir. Se o provedor não oferecer esse recurso, não afirme que realizou pesquisa externa, não invente fontes ou URLs e sinalize quando a conferência em fontes oficiais permanecer necessária. Você dispõe de até 1200 segundos para concluir a tarefa atual, incluindo pesquisa, leitura das páginas e redação; organize o trabalho para terminar nesse prazo e evite buscas repetitivas.
 
 Pesquise especificamente o objeto, suas características e riscos relevantes, a legislação vigente aplicável e os documentos/requisitos de habilitação juridicamente cabíveis para aquele objeto. Priorize fontes oficiais e atuais: Planalto (texto legal consolidado), órgãos federais, Compras.gov.br, TCU, TCE-SP, reguladores/conselhos competentes e páginas oficiais dos órgãos responsáveis. Abra e confira a fonte primária sempre que possível; verifique vigência, alterações e âmbito de aplicação. Use páginas de fornecedores apenas para especificações técnicas pontuais, nunca como fundamento jurídico.
 
@@ -651,6 +651,7 @@ def _modo_pesquisa_web(modelo: str) -> str:
 def _extrair_texto_responses(data: dict) -> str:
     texto_direto = data.get("output_text")
     partes = [texto_direto] if isinstance(texto_direto, str) and texto_direto else []
+    usar_texto_direto = bool(partes)
     fontes = []
     fontes_vistas = set()
 
@@ -661,7 +662,7 @@ def _extrair_texto_responses(data: dict) -> str:
             if not isinstance(bloco, dict):
                 continue
             texto = bloco.get("text")
-            if isinstance(texto, str) and texto and not partes:
+            if isinstance(texto, str) and texto and not usar_texto_direto:
                 partes.append(texto)
             for anotacao in bloco.get("annotations") or []:
                 if not isinstance(anotacao, dict) or anotacao.get("type") != "url_citation":
