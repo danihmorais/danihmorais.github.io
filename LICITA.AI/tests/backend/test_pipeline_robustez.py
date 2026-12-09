@@ -93,43 +93,64 @@ class TestRevisaoDocumentalPorCorrecoes(unittest.TestCase):
                 esquema = formato["schema"]
                 self.assertEqual(esquema["required"], ["correcoes"])
                 self.assertEqual(set(esquema["properties"]), {"correcoes"})
-                item = esquema["properties"]["correcoes"]["items"]
-                self.assertEqual(item["required"], ["campo", "valor"])
+                correcoes = esquema["properties"]["correcoes"]
+                self.assertEqual(correcoes["type"], "object")
                 self.assertEqual(
-                    set(item["properties"]["campo"]["enum"]),
+                    set(correcoes["properties"]),
                     set(pipeline._campos_documento(documento)),
                 )
+                self.assertEqual(
+                    correcoes["required"],
+                    list(pipeline._campos_documento(documento)),
+                )
+                self.assertFalse(correcoes["additionalProperties"])
+                for definicao in correcoes["properties"].values():
+                    self.assertEqual(definicao["type"], ["string", "null"])
+                    self.assertEqual(definicao["minLength"], 1)
 
         opcoes_tr = pipeline._opcoes_chamada_ia_etapa(
             "geracao_tr",
             "REVISAO_TR",
             incluir_pagamento_etapas=True,
         )
-        enum_tr = opcoes_tr["response_format"]["json_schema"]["schema"]["properties"]["correcoes"]["items"]["properties"]["campo"]["enum"]
-        self.assertIn("PAGAMENTO", enum_tr)
+        campos_tr = opcoes_tr["response_format"]["json_schema"]["schema"]["properties"]["correcoes"]["properties"]
+        self.assertIn("PAGAMENTO", campos_tr)
+        self.assertEqual(campos_tr["PAGAMENTO"]["type"], ["string", "null"])
 
-    def test_validador_aceita_lista_vazia_e_apenas_campos_autorizados(self):
+    def test_validador_aceita_mapa_de_campos_com_null_para_campos_sem_alteracao(self):
+        campos = {campo: None for campo in pipeline._campos_documento("DFD")}
         self.assertEqual(
-            pipeline._validar_json_correcao_documento({"correcoes": []}, "DFD"),
+            pipeline._validar_json_correcao_documento({"correcoes": campos}, "DFD"),
             {},
         )
+        campos["JUSTIFICATIVA"] = "Texto corrigido."
         self.assertEqual(
-            pipeline._validar_json_correcao_documento(
-                {"correcoes": [{"campo": "JUSTIFICATIVA", "valor": "Texto corrigido."}]},
-                "DFD",
-            ),
+            pipeline._validar_json_correcao_documento({"correcoes": campos}, "DFD"),
             {"JUSTIFICATIVA": "Texto corrigido."},
         )
 
-    def test_validador_rejeita_campo_desconhecido_duplicado_ou_vazio(self):
-        casos = (
-            {"correcoes": [{"campo": "ADMIN_PASSWORD", "valor": "x"}]},
-            {"correcoes": [
-                {"campo": "JUSTIFICATIVA", "valor": "Primeira."},
-                {"campo": "JUSTIFICATIVA", "valor": "Segunda."},
-            ]},
-            {"correcoes": [{"campo": "JUSTIFICATIVA", "valor": "  "}]},
-        )
+    def test_validador_rejeita_campos_nao_permitidos_ausentes_ou_valores_invalidos(self):
+        campos = {campo: None for campo in pipeline._campos_documento("DFD")}
+        casos = []
+
+        desconhecido = dict(campos)
+        desconhecido["ADMIN_PASSWORD"] = "x"
+        casos.append({"correcoes": desconhecido})
+
+        ausente = dict(campos)
+        ausente.pop("OBJETO")
+        casos.append({"correcoes": ausente})
+
+        vazio = dict(campos)
+        vazio["JUSTIFICATIVA"] = "  "
+        casos.append({"correcoes": vazio})
+
+        nao_textual = dict(campos)
+        nao_textual["JUSTIFICATIVA"] = 123
+        casos.append({"correcoes": nao_textual})
+
+        casos.append({"correcoes": []})
+
         for resposta in casos:
             with self.subTest(resposta=resposta), self.assertRaises(RuntimeError):
                 pipeline._validar_json_correcao_documento(resposta, "DFD")
@@ -140,8 +161,10 @@ class TestRevisaoDocumentalPorCorrecoes(unittest.TestCase):
             "JUSTIFICATIVA": "Justificativa original.",
             "ESTIMATIVA_QUANTIDADES": "Memória de cálculo original.",
         }
+        campos = {campo: None for campo in pipeline._campos_documento("DFD")}
+        campos["JUSTIFICATIVA"] = "Justificativa corrigida."
         correcoes = pipeline._validar_json_correcao_documento(
-            {"correcoes": [{"campo": "JUSTIFICATIVA", "valor": "Justificativa corrigida."}]},
+            {"correcoes": campos},
             "DFD",
         )
         revisado = pipeline._aplicar_correcoes_documento(original, correcoes)
