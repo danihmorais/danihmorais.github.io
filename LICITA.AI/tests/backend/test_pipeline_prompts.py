@@ -62,6 +62,10 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("Preserve os dados factuais fornecidos", _FASE_PREPARATORIA_SYSTEM_PROMPT)
         self.assertNotIn("PRESERVAÇÃO:", revisoes["REVISAO_DFD"]["prompt"])
         self.assertIn("chave de nível superior chamada correcoes", revisoes["REVISAO_DFD"]["prompt"])
+        self.assertIn("objeto com exatamente uma propriedade para cada campo permitido", revisoes["REVISAO_ETP"]["prompt"])
+        self.assertIn("null quando o campo não precisar de alteração", revisoes["REVISAO_ETP"]["prompt"])
+        self.assertIn("consolide todos em uma única redação final", revisoes["REVISAO_ETP"]["prompt"])
+        self.assertIn("Nunca retorne uma lista de correções", revisoes["REVISAO_TR"]["prompt"])
         self.assertIn("Não reproduza os campos corretos", revisoes["REVISAO_ETP"]["prompt"])
         self.assertIn("texto final integral daquele campo", revisoes["REVISAO_TR"]["prompt"])
 
