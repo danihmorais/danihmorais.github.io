@@ -270,7 +270,7 @@ def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str,
             resultados.get("ETP", {}),
             (
                 "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "GARANTIAS_ETP", "SOLUCAO",
-                "MODALIDADE_JUSTIFICATIVA_ETP", "AMOSTRA_ETP", "VISTORIA_ETP",
+                "AMOSTRA_ETP", "VISTORIA_ETP",
                 "PARCELAMENTO", "CONCLUSAO",
             ),
             limite_total=8000,
