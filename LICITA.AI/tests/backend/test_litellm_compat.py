@@ -1,4 +1,4 @@
-import unittest
+import json\nimport unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import fila_pipeline
@@ -222,7 +222,7 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertEqual(chamada.args[0], "https://servidor.test/litellm/v1/responses")
         payload = chamada.kwargs["json"]
         self.assertEqual(payload["tools"], [
-            {"type": "web_search_preview"},
+            {"type": "web_search"},
             {
                 "type": "mcp",
                 "server_label": "unsloth_kb",
@@ -236,6 +236,73 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertIn("Lei de Licitações", resultado["PESQUISA"])
         self.assertIn("https://www.planalto.gov.br/lei", resultado["PESQUISA"])
         self.assertEqual(modelo, "gpt-6.2-astra")
+
+    def test_chatgpt_usa_web_search_e_consulta_mcp_pelo_gateway_antes_da_responses(self):
+        resposta_mcp = self._resposta()
+        resposta_mcp.json.return_value = {
+            "choices": [{
+                "message": {
+                    "content": "A Lei nº 14.133/2021, art. 18, trata da fase preparatória."
+                }
+            }],
+            "model": "chatgpt/gpt-6-luna",
+        }
+        resposta_responses = self._resposta()
+        resposta_responses.json.return_value = {
+            "model": "chatgpt/gpt-6-luna",
+            "status": "completed",
+            "output": [{
+                "type": "message",
+                "content": [{
+                    "type": "output_text",
+                    "text": "A análise jurídica foi confrontada com fontes oficiais.",
+                    "annotations": [{
+                        "type": "url_citation",
+                        "title": "Lei nº 14.133/2021",
+                        "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm",
+                    }],
+                }],
+            }],
+        }
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+        ):
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.post.side_effect = [resposta_mcp, resposta_responses]
+            resultado, modelo = fila_pipeline._chamar_ia(
+                "Pesquise a habilitação para o objeto informado.",
+                "chatgpt/gpt-6-luna",
+                reasoning_effort="high",
+                web_search=True,
+                mcp_knowledge_base=True,
+                retornar_texto=True,
+            )
+
+        chamadas = cliente.post.call_args_list
+        self.assertEqual(len(chamadas), 2)
+        self.assertTrue(chamadas[0].args[0].endswith("/chat/completions"))
+        payload_mcp = chamadas[0].kwargs["json"]
+        self.assertEqual(payload_mcp["tools"], [{
+            "type": "mcp",
+            "server_label": "unsloth_kb",
+            "server_url": "litellm_proxy/mcp/unsloth_kb",
+            "require_approval": "never",
+        }])
+        self.assertEqual(payload_mcp["tool_choice"], "auto")
+        self.assertEqual(payload_mcp["reasoning_effort"], "high")
+        self.assertIn("list_unsloth_knowledge_bases", payload_mcp["messages"][0]["content"])
+
+        self.assertTrue(chamadas[1].args[0].endswith("/responses"))
+        payload_responses = chamadas[1].kwargs["json"]
+        self.assertEqual(payload_responses["tools"], [{"type": "web_search"}])
+        self.assertNotIn("mcp", json.dumps(payload_responses["tools"]))
+        self.assertEqual(payload_responses["reasoning"], {"effort": "high"})
+        self.assertIn("Lei nº 14.133/2021, art. 18", payload_responses["input"])
+        self.assertIn("https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm", resultado["PESQUISA"])
+        self.assertEqual(modelo, "chatgpt/gpt-6-luna")
 
     def test_modelo_sem_busca_nativa_nao_chama_servico_externo(self):
         with (
