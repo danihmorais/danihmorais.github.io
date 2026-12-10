@@ -44,6 +44,7 @@ class BrowserSession:
         self.authenticated = False
         self.licitacao_id: str | None = None
         self.creation_pending = False
+        self.attachment_pending = False
         self.status_message = "Aguardando autenticação."
         self.last_activity = time.monotonic()
         self.lock = asyncio.Lock()
@@ -175,6 +176,7 @@ class BrowserSession:
         self.authenticated = False
         self.licitacao_id = None
         self.creation_pending = False
+        self.attachment_pending = False
         self.touch()
         self.cleanup_task = asyncio.create_task(self._watch_idle(self.token))
         return self.token
@@ -602,6 +604,11 @@ async def anexar(
         page = await _authorized_page(x_publicador_token)
         if not session.licitacao_id:
             raise HTTPException(status_code=409, detail="Cadastre a licitação antes de anexar o PDF.")
+        if session.attachment_pending:
+            raise HTTPException(
+                status_code=409,
+                detail="O envio anterior do PDF foi submetido, mas precisa ser conferido na janela do eCrie antes de qualquer nova tentativa.",
+            )
         if not (file.filename or "").lower().endswith(".pdf"):
             raise HTTPException(status_code=400, detail="Selecione um arquivo PDF.")
         content = await file.read()
@@ -630,6 +637,7 @@ async def anexar(
                 "mimeType": "application/pdf",
                 "buffer": content,
             })
+            session.attachment_pending = True
             await _submit(page, prefix + "btnAcaoAnexo")
             body_text = (await page.locator("body").inner_text()).casefold()
             filename_seen = (file.filename or "").casefold() in body_text
@@ -643,6 +651,7 @@ async def anexar(
                     "licitacao_id": session.licitacao_id,
                     "message": "O formulário foi enviado. Confirme a presença do PDF na lista de anexos exibida no navegador antes de repetir o envio.",
                 }
+            session.attachment_pending = False
             return {
                 "status": "attached",
                 "licitacao_id": session.licitacao_id,
