@@ -87,6 +87,8 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         prompt = _prompt_consulta()
         self.assertIn("Retorne texto estruturado, não JSON", prompt)
         self.assertIn("FONTES OFICIAIS CONSULTADAS", prompt)
+        self.assertIn("ATESTADOS:", prompt)
+        self.assertIn("não recomende atestado como regra", prompt)
         self.assertNotIn("Retorne exclusivamente o objeto JSON", prompt)
         self.assertLess(len(prompt), 3000)
         for trecho in ("CRF", "FGTS", "CNDT", "falência", "recuperação judicial", "Dívida Ativa da União"):
@@ -147,6 +149,8 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("Profundidade mínima do ETP", por_id["GERACAO_ETP"])
         self.assertIn("alternativas e soluções viáveis", por_id["GERACAO_ETP"])
         self.assertIn("Profundidade mínima do TR", por_id["GERACAO_TR"])
+        self.assertIn("não exija atestado como regra", por_id["GERACAO_ETP"])
+        self.assertIn("reproduza a conclusão fundamentada no REQUISITOS_ETP", por_id["GERACAO_TR"])
         self.assertIn("deveres concretos e fiscalizáveis", por_id["GERACAO_TR"])
         self.assertIn("JUSTIFICATIVA: 4 a 10", por_id["GERACAO_DFD"])
         self.assertIn("ESTIMATIVA_QUANTIDADES: 1 a 2", por_id["GERACAO_DFD"])
