@@ -547,7 +547,7 @@ def _requer_temperature_1_para_raciocinio(status: int, detalhe: str, payload: di
     if temperatura == 1.0:
         return False
     mensagem = str(detalhe or "").casefold()
-    mensagem_compacta = re.sub(r"\\s+", "", mensagem)
+    mensagem_compacta = re.sub(r"\s+", "", mensagem)
     return (
         "unsupportedparamserror" in mensagem
         and "temperature=1" in mensagem_compacta
