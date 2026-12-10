@@ -84,6 +84,7 @@ class BrowserSession:
         self.x11vnc = None
         self.display = None
         self.vnc_port = None
+        self.status_message = "Sessão encerrada."
 
     def _allocate_display(self) -> str:
         for number in range(101, 200):
@@ -274,9 +275,11 @@ def extrair_campos_pdf(text: str, filename: str) -> dict[str, str]:
 async def _authorized_page(token: str | None) -> Page:
     if not session.authorized(token):
         raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
-    if not await session.refresh_authentication() and session.page:
-        session.touch()
-        return session.page
+    if time.monotonic() - session.last_activity > SESSION_IDLE_SECONDS:
+        await session.close()
+        raise HTTPException(status_code=401, detail="Sessão encerrada por inatividade. Inicie outra sessão.")
+    if not await session.refresh_authentication():
+        raise HTTPException(status_code=401, detail="A sessão do eCrie ainda não está autenticada.")
     if not session.page:
         raise HTTPException(status_code=401, detail="Inicie a autenticação no eCrie.")
     session.touch()
@@ -381,9 +384,12 @@ async def iniciar(credentials: Credentials, origin: str | None = Header(default=
 
 
 @app.get("/api/status")
-async def status(token: str | None = None):
-    if not session.authorized(token):
+async def status(x_publicador_token: str | None = Header(default=None)):
+    if not session.authorized(x_publicador_token):
         raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
+    if time.monotonic() - session.last_activity > SESSION_IDLE_SECONDS:
+        await session.close()
+        raise HTTPException(status_code=401, detail="Sessão encerrada por inatividade.")
     authenticated = await session.refresh_authentication()
     return {
         "authenticated": authenticated,
