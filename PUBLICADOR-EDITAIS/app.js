@@ -87,8 +87,15 @@ async function pollStatus() {
       setSelect("ano", options.ano, "Selecione o ano");
       $("ano").value = String(new Date().getFullYear());
     } else if (!result.authenticated && state.authenticated) {
+      stopPolling();
+      state.rfb?.disconnect();
+      state.rfb = null;
+      state.token = null;
+      $("remote-wrap").hidden = true;
+      $("login-button").disabled = false;
+      $("login-button").textContent = "Abrir nova sessão do eCrie";
       enableFileStep(false);
-      notice("login-notice", result.message || "A sessão do eCrie expirou.", "error");
+      notice("login-notice", result.message || "A sessão do eCrie expirou. Inicie outra sessão.", "error");
     } else if (!result.authenticated && result.message) {
       $("remote-state").textContent = "Aguardando autenticação";
       notice("login-notice", result.message, "info");
