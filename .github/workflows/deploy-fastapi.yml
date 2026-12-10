@@ -203,7 +203,7 @@ jobs:
           PY
 
           echo 'Validando namespace do agregador...'
-          for endpoint in /licita/openapi.json /monta/openapi.json /email/openapi.json /geradorextrato/openapi.json /biblioteca-api/openapi.json; do
+          for endpoint in /licita/openapi.json /monta/openapi.json /email/openapi.json /geradorextrato/openapi.json /biblioteca-api/openapi.json /publicador-api/openapi.json; do
             curl --fail --silent --show-error --retry 3 --retry-delay 2 --max-time 30 \
               --output /dev/null \
               "$BASE_URL$endpoint"
