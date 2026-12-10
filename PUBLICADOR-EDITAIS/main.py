@@ -3,14 +3,19 @@ from __future__ import annotations
 import asyncio
 import html
 import io
+import os
 import re
-import tempfile
+import secrets
+import shutil
+import socket
+import subprocess
+import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 from pypdf import PdfReader
 from playwright.async_api import Browser, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError, async_playwright
@@ -18,21 +23,11 @@ from playwright.async_api import Browser, BrowserContext, Page, Playwright, Time
 BASE_DIR = Path(__file__).resolve().parent
 LOGIN_URL = "https://ecrie.com.br/Sistema/Default.aspx"
 LICITACAO_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx"
+ALLOWED_ORIGIN = "https://danihmorais.github.io"
 MAX_PDF_BYTES = 40 * 1024 * 1024
-LOCAL_ORIGINS = {"http://127.0.0.1:8765", "http://localhost:8765"}
+SESSION_IDLE_SECONDS = 30 * 60
 
 app = FastAPI(title="Publicador de Editais", docs_url=None, redoc_url=None)
-
-
-@app.middleware("http")
-async def restrict_to_local_browser(request, call_next):
-    host = request.headers.get("host", "").split(":", 1)[0].casefold()
-    origin = request.headers.get("origin")
-    if host not in {"127.0.0.1", "localhost"}:
-        return JSONResponse(status_code=403, content={"detail": "Aplicação disponível somente neste computador."})
-    if origin and origin not in LOCAL_ORIGINS:
-        return JSONResponse(status_code=403, content={"detail": "Origem não autorizada."})
-    return await call_next(request)
 
 
 class BrowserSession:
@@ -41,51 +36,154 @@ class BrowserSession:
         self.browser: Browser | None = None
         self.context: BrowserContext | None = None
         self.page: Page | None = None
+        self.xvfb: subprocess.Popen | None = None
+        self.x11vnc: subprocess.Popen | None = None
+        self.display: str | None = None
+        self.vnc_port: int | None = None
+        self.token: str | None = None
         self.authenticated = False
         self.licitacao_id: str | None = None
+        self.creation_pending = False
         self.status_message = "Aguardando autenticação."
+        self.last_activity = time.monotonic()
         self.lock = asyncio.Lock()
 
+    def authorized(self, token: str | None) -> bool:
+        return bool(self.token and token and secrets.compare_digest(self.token, token))
+
+    def touch(self) -> None:
+        self.last_activity = time.monotonic()
+
     async def close(self) -> None:
+        self.authenticated = False
+        self.token = None
+        self.licitacao_id = None
+        self.creation_pending = False
         if self.browser:
-            await self.browser.close()
+            try:
+                await self.browser.close()
+            except Exception:
+                pass
         if self.playwright:
-            await self.playwright.stop()
+            try:
+                await self.playwright.stop()
+            except Exception:
+                pass
+        for process in (self.x11vnc, self.xvfb):
+            if process and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
         self.playwright = None
         self.browser = None
         self.context = None
         self.page = None
-        self.authenticated = False
-        self.licitacao_id = None
+        self.xvfb = None
+        self.x11vnc = None
+        self.display = None
+        self.vnc_port = None
 
-    async def start_login(self, username: str, password: str) -> None:
+    def _allocate_display(self) -> str:
+        for number in range(101, 200):
+            if not Path(f"/tmp/.X11-unix/X{number}").exists():
+                return f":{number}"
+        raise RuntimeError("Não há display X11 livre para abrir a janela remota.")
+
+    @staticmethod
+    def _allocate_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            return int(sock.getsockname()[1])
+
+    async def _wait_for_process(self, process: subprocess.Popen, display: str | None = None) -> None:
+        for _ in range(60):
+            if process.poll() is not None:
+                raise RuntimeError("Falha ao iniciar a área gráfica do navegador remoto.")
+            if display and Path(f"/tmp/.X11-unix/X{display.lstrip(':')}").exists():
+                return
+            await asyncio.sleep(0.15)
+        raise RuntimeError("Tempo limite ao iniciar a área gráfica do navegador remoto.")
+
+    async def start_login(self, username: str, password: str) -> str:
         await self.close()
+        missing = [name for name in ("Xvfb", "x11vnc") if shutil.which(name) is None]
+        if missing:
+            raise RuntimeError(
+                "O servidor ainda não tem os componentes de janela remota. "
+                "Instale xvfb e x11vnc no Ubuntu e reinicie o backend."
+            )
+
+        self.display = self._allocate_display()
+        self.vnc_port = self._allocate_port()
+        self.token = secrets.token_urlsafe(32)
+        self.xvfb = subprocess.Popen(
+            [
+                "Xvfb", self.display, "-screen", "0", "1440x900x24",
+                "-nolisten", "tcp", "-ac",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        await self._wait_for_process(self.xvfb, self.display)
+
+        self.x11vnc = subprocess.Popen(
+            [
+                "x11vnc", "-display", self.display, "-localhost", "-nopw",
+                "-forever", "-shared", "-rfbport", str(self.vnc_port), "-quiet",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        await self._wait_for_process(self.x11vnc)
+        await self._wait_for_tcp(self.vnc_port)
+
         self.playwright = await async_playwright().start()
-        try:
-            self.browser = await self.playwright.chromium.launch(
-                channel="chrome", headless=False, args=["--start-maximized"]
-            )
-        except Exception:
-            self.browser = await self.playwright.chromium.launch(
-                headless=False, args=["--start-maximized"]
-            )
-        self.context = await self.browser.new_context(no_viewport=True)
+        browser_env = os.environ.copy()
+        browser_env["DISPLAY"] = self.display
+        self.browser = await self.playwright.chromium.launch(
+            headless=False,
+            env=browser_env,
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--start-maximized"],
+        )
+        self.context = await self.browser.new_context(
+            viewport={"width": 1440, "height": 900},
+            device_scale_factor=1,
+        )
         self.page = await self.context.new_page()
-        self.page.set_default_timeout(15000)
+        self.page.set_default_timeout(20000)
         await self.page.goto(LOGIN_URL, wait_until="domcontentloaded")
         await self.page.locator('input[name="txtUsuario"]').fill(username)
         await self.page.locator('input[name="txtPalavra"]').fill(password)
         self.status_message = (
-            "Credenciais preenchidas. Conclua a verificação do Cloudflare, se aparecer, "
-            "e clique em Acessar na janela do eCrie."
+            "Janela do eCrie aberta. Conclua a verificação do Cloudflare, se aparecer, "
+            "e clique em Acessar dentro da janela exibida."
         )
         self.authenticated = False
         self.licitacao_id = None
+        self.creation_pending = False
+        self.touch()
+        return self.token
+
+    @staticmethod
+    async def _wait_for_tcp(port: int) -> None:
+        for _ in range(60):
+            try:
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                writer.close()
+                await writer.wait_closed()
+                return
+            except OSError:
+                await asyncio.sleep(0.15)
+        raise RuntimeError("O servidor de janela remota não iniciou.")
 
     async def refresh_authentication(self) -> bool:
         if not self.page or self.page.is_closed():
             self.authenticated = False
-            self.status_message = "A janela do eCrie foi fechada. Entre novamente."
+            self.status_message = "A janela remota foi fechada. Inicie uma nova sessão."
             return False
         path = urlparse(self.page.url).path.casefold()
         self.authenticated = "/sistema/autenticado/" in path
@@ -93,10 +191,12 @@ class BrowserSession:
             self.status_message = "Sessão autenticada no eCrie."
         elif self.status_message.startswith("Sessão autenticada"):
             self.status_message = "A sessão do eCrie não está mais ativa."
+        self.touch()
         return self.authenticated
 
 
 session = BrowserSession()
+last_login_attempt = 0.0
 
 
 class Credentials(BaseModel):
@@ -141,8 +241,7 @@ def _formatar_data(value: str) -> str:
 
 
 def extrair_campos_pdf(text: str, filename: str) -> dict[str, str]:
-    normalized = text.replace("\r", "\n")
-    compact = re.sub(r"\n{3,}", "\n\n", normalized)
+    compact = re.sub(r"\n{3,}", "\n\n", text.replace("\r", "\n"))
 
     def first(pattern: str) -> str:
         match = re.search(pattern, compact, flags=re.IGNORECASE | re.MULTILINE)
@@ -153,7 +252,6 @@ def extrair_campos_pdf(text: str, filename: str) -> dict[str, str]:
     )
     if not objeto:
         objeto = first(r"(?:^|\n)\s*OBJETO\s*[:\-]\s*([^\n]{20,1000})")
-
     numero = first(
         r"(?:preg[aã]o|dispensa|concorr[eê]ncia|leil[aã]o)[^\n]{0,70}?(?:n[º°o.]?\s*)?(\d{1,4}/\d{4})"
     )
@@ -163,9 +261,7 @@ def extrair_campos_pdf(text: str, filename: str) -> dict[str, str]:
     valor = first(
         r"VALOR\s+(?:TOTAL\s+)?ESTIMADO\s*[:\-]?\s*(R?\$?\s*[\d.]+,\d{2})"
     )
-
-    title = Path(filename or "edital.pdf").stem.replace("_", " ").strip()
-    title = re.sub(r"\s+", " ", title)
+    title = re.sub(r"\s+", " ", Path(filename or "edital.pdf").stem.replace("_", " ").strip())
     return {
         "titulo": title[:250],
         "objeto": re.sub(r"\s+", " ", objeto)[:10000],
@@ -175,13 +271,23 @@ def extrair_campos_pdf(text: str, filename: str) -> dict[str, str]:
     }
 
 
-async def _require_session() -> Page:
-    if not await session.refresh_authentication() or not session.page:
-        raise HTTPException(status_code=401, detail="Entre no eCrie antes de continuar.")
+async def _authorized_page(token: str | None) -> Page:
+    if not session.authorized(token):
+        raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
+    if not await session.refresh_authentication() and session.page:
+        session.touch()
+        return session.page
+    if not session.page:
+        raise HTTPException(status_code=401, detail="Inicie a autenticação no eCrie.")
+    session.touch()
     return session.page
 
 
-async def _options(page: Page, field_name: str) -> list[dict[str, str]]:
+def _session_header(x_publicador_token: str | None = Header(default=None)) -> str | None:
+    return x_publicador_token
+
+
+async def _options(page: Page, field_name: str) -> list[dict[str, str | bool]]:
     select = page.locator(f'select[name="{field_name}"]')
     if await select.count() == 0:
         return []
@@ -219,12 +325,12 @@ async def _submit(page: Page, button_name: str) -> None:
     if await button.count() == 0:
         raise ValueError(f"O botão {button_name} não foi encontrado no eCrie.")
     try:
-        async with page.expect_navigation(wait_until="domcontentloaded", timeout=12000):
+        async with page.expect_navigation(wait_until="domcontentloaded", timeout=15000):
             await button.first.click()
     except PlaywrightTimeoutError:
-        # O clique já foi executado. Não repetir o POST: isso poderia criar um
-        # segundo cadastro ou enviar o mesmo anexo duas vezes.
+        # O clique já foi executado. Nunca repete o POST automaticamente.
         pass
+    await page.wait_for_timeout(700)
 
 
 async def _find_licitacao_id(page: Page) -> str | None:
@@ -242,46 +348,42 @@ async def _find_licitacao_id(page: Page) -> str | None:
     return match.group(1) if match else None
 
 
-@app.get("/")
-async def index():
-    return FileResponse(BASE_DIR / "index.html")
-
-
-@app.get("/styles.css")
-async def styles():
-    return FileResponse(BASE_DIR / "styles.css", media_type="text/css")
-
-
-@app.get("/app.js")
-async def script():
-    return FileResponse(BASE_DIR / "app.js", media_type="text/javascript")
-
-
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "local_only": True}
+    return {"status": "ok", "service": "publicador-editais"}
 
 
-@app.post("/api/login")
-async def login(credentials: Credentials):
+@app.post("/api/iniciar")
+async def iniciar(credentials: Credentials, origin: str | None = Header(default=None)):
+    global last_login_attempt
+    if origin != ALLOWED_ORIGIN:
+        raise HTTPException(status_code=403, detail="Acesso permitido somente pela interface oficial do Publicador.")
+    now = time.monotonic()
+    if now - last_login_attempt < 30:
+        raise HTTPException(status_code=429, detail="Aguarde alguns segundos antes de iniciar outra sessão.")
+    last_login_attempt = now
     async with session.lock:
         try:
-            await session.start_login(credentials.usuario.strip(), credentials.senha)
+            token = await session.start_login(credentials.usuario.strip(), credentials.senha)
             credentials.senha = ""
             return {
-                "status": "awaiting_login",
+                "token": token,
                 "message": session.status_message,
+                "viewer": "remote",
             }
         except Exception as exc:
+            credentials.senha = ""
             await session.close()
             raise HTTPException(
                 status_code=502,
-                detail=f"Não foi possível abrir o eCrie no Chrome. {exc}",
+                detail=f"Não foi possível iniciar o navegador remoto. {exc}",
             ) from exc
 
 
 @app.get("/api/status")
-async def status():
+async def status(token: str | None = None):
+    if not session.authorized(token):
+        raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
     authenticated = await session.refresh_authentication()
     return {
         "authenticated": authenticated,
@@ -290,8 +392,67 @@ async def status():
     }
 
 
+@app.websocket("/api/remote/{token}")
+async def remote_view(websocket: WebSocket, token: str):
+    origin = websocket.headers.get("origin")
+    if origin != ALLOWED_ORIGIN or not session.authorized(token) or not session.vnc_port:
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    reader = None
+    writer = None
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", session.vnc_port)
+
+        async def browser_to_vnc():
+            while True:
+                message = await websocket.receive()
+                if message["type"] == "websocket.disconnect":
+                    return
+                data = message.get("bytes")
+                if data:
+                    writer.write(data)
+                    await writer.drain()
+
+        async def vnc_to_browser():
+            while True:
+                data = await reader.read(65536)
+                if not data:
+                    return
+                await websocket.send_bytes(data)
+
+        tasks = {
+            asyncio.create_task(browser_to_vnc()),
+            asyncio.create_task(vnc_to_browser()),
+        }
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        for task in done:
+            if not task.cancelled():
+                task.result()
+    except (WebSocketDisconnect, ConnectionError, OSError, RuntimeError):
+        pass
+    finally:
+        if writer:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+
+
 @app.post("/api/analisar-pdf")
-async def analisar_pdf(file: UploadFile = File(...)):
+async def analisar_pdf(
+    file: UploadFile = File(...),
+    x_publicador_token: str | None = Header(default=None),
+):
+    if not session.authorized(x_publicador_token):
+        raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Selecione um arquivo PDF.")
     content = await file.read()
@@ -300,38 +461,52 @@ async def analisar_pdf(file: UploadFile = File(...)):
     try:
         reader = PdfReader(io.BytesIO(content))
         text = "\n".join((page.extract_text() or "") for page in reader.pages[:8])
-        extracted = extrair_campos_pdf(text, file.filename or "edital.pdf")
-        extracted["paginas_lidas"] = str(min(len(reader.pages), 8))
-        extracted["tem_texto"] = str(bool(text.strip())).lower()
-        return extracted
+        result = extrair_campos_pdf(text, file.filename or "edital.pdf")
+        result["paginas_lidas"] = str(min(len(reader.pages), 8))
+        result["tem_texto"] = str(bool(text.strip())).lower()
+        session.touch()
+        return result
     except Exception as exc:
         raise HTTPException(
             status_code=422,
-            detail=f"Não foi possível ler o PDF. Verifique se ele não está protegido por senha ou corrompido. {exc}",
+            detail="Não foi possível ler o PDF. Verifique se ele não está protegido por senha ou corrompido.",
         ) from exc
 
 
 @app.get("/api/opcoes")
-async def opcoes():
+async def opcoes(x_publicador_token: str | None = Header(default=None)):
     async with session.lock:
-        page = await _require_session()
+        page = await _authorized_page(x_publicador_token)
         await page.goto(LICITACAO_URL, wait_until="domcontentloaded")
         if not await session.refresh_authentication():
             raise HTTPException(status_code=401, detail="A sessão expirou. Entre novamente.")
+        prefix = "ctl00$cphConteudoPagina$"
         fields = {
-            "setor": "ctl00$cphConteudoPagina$ddlSetor",
-            "tipo": "ctl00$cphConteudoPagina$ddlTipo",
-            "status": "ctl00$cphConteudoPagina$ddlStatus2",
-            "ano": "ctl00$cphConteudoPagina$ddlAno",
+            "setor": prefix + "ddlSetor",
+            "tipo": prefix + "ddlTipo",
+            "status": prefix + "ddlStatus2",
+            "ano": prefix + "ddlAno",
         }
-        result = {key: await _options(page, name) for key, name in fields.items()}
-        return result
+        return {key: await _options(page, name) for key, name in fields.items()}
 
 
 @app.post("/api/cadastrar")
-async def cadastrar(metadata_json: str = Form(...)):
+async def cadastrar(
+    metadata_json: str = Form(...),
+    x_publicador_token: str | None = Header(default=None),
+):
     async with session.lock:
-        page = await _require_session()
+        page = await _authorized_page(x_publicador_token)
+        if session.licitacao_id:
+            raise HTTPException(
+                status_code=409,
+                detail=f"A licitação {session.licitacao_id} já foi cadastrada nesta sessão. Anexe o PDF sem cadastrar novamente.",
+            )
+        if session.creation_pending:
+            raise HTTPException(
+                status_code=409,
+                detail="O cadastro anterior foi enviado, mas o identificador não foi confirmado. Confira o navegador antes de tentar novamente.",
+            )
         try:
             data = LicitacaoData.model_validate_json(metadata_json)
             publication_date = _formatar_data(data.data)
@@ -351,36 +526,29 @@ async def cadastrar(metadata_json: str = Form(...)):
             await _fill(page, prefix + "txtProcesso", data.processo)
             await _fill(page, prefix + "txtDotacaoOrcamentaria", data.dotacao)
             await _fill(page, prefix + "txtValorEstimado", data.valor_estimado)
-            await _fill(
-                page,
-                prefix + "txtConteudo",
-                "<p>" + html.escape(data.objeto) + "</p>",
-            )
+            await _fill(page, prefix + "txtConteudo", "<p>" + html.escape(data.objeto) + "</p>")
             await _select(page, prefix + "ddlSetor", data.setor, required=True)
             await _select(page, prefix + "ddlTipo", data.tipo, required=True)
             await _select(page, prefix + "ddlStatus2", data.status, required=True)
             await _select(page, prefix + "ddlAno", data.ano, required=True)
             await _select(page, prefix + "ddlPrioridadePesquisa", "N")
+            session.creation_pending = True
             await _submit(page, prefix + "btnAcao")
             licitacao_id = await _find_licitacao_id(page)
             if not licitacao_id:
                 session.status_message = (
-                    "O formulário foi enviado, mas o eCrie não retornou o identificador da licitação. "
-                    "Confira a tela do navegador antes de tentar cadastrar novamente."
+                    "O formulário foi enviado, mas o eCrie não retornou o identificador. "
+                    "Confira a janela remota antes de repetir o cadastro."
                 )
-                raise HTTPException(status_code=502, detail=session.status_message)
+                raise HTTPException(status_code=409, detail=session.status_message)
             session.licitacao_id = licitacao_id
+            session.creation_pending = False
             await page.goto(f"{LICITACAO_URL}?id={licitacao_id}", wait_until="domcontentloaded")
-            attachment_options = await _options(
-                page, "ctl00$cphConteudoPagina$ddlTipoLicitacaoAnexo"
-            )
+            attachment_options = await _options(page, prefix + "ddlTipoLicitacaoAnexo")
             if not attachment_options:
                 raise HTTPException(
                     status_code=502,
-                    detail=(
-                        f"A licitação {licitacao_id} foi cadastrada, mas não consegui carregar "
-                        "os tipos de anexo. Ela não será cadastrada novamente."
-                    ),
+                    detail=f"A licitação {licitacao_id} foi cadastrada, mas o eCrie não carregou as opções de anexo. Não cadastre novamente.",
                 )
             return {
                 "status": "created",
@@ -399,9 +567,10 @@ async def cadastrar(metadata_json: str = Form(...)):
 async def anexar(
     metadata_json: str = Form(...),
     file: UploadFile = File(...),
+    x_publicador_token: str | None = Header(default=None),
 ):
     async with session.lock:
-        page = await _require_session()
+        page = await _authorized_page(x_publicador_token)
         if not session.licitacao_id:
             raise HTTPException(status_code=409, detail="Cadastre a licitação antes de anexar o PDF.")
         if not (file.filename or "").lower().endswith(".pdf"):
@@ -409,12 +578,8 @@ async def anexar(
         content = await file.read()
         if len(content) > MAX_PDF_BYTES:
             raise HTTPException(status_code=413, detail="O PDF excede o limite de 40 MB.")
-        temp_path: Path | None = None
         try:
             attachment = AttachmentData.model_validate_json(metadata_json)
-            with tempfile.NamedTemporaryFile(prefix="publicador_", suffix=".pdf", delete=False) as temp:
-                temp.write(content)
-                temp_path = Path(temp.name)
             await page.goto(
                 f"{LICITACAO_URL}?id={session.licitacao_id}",
                 wait_until="domcontentloaded",
@@ -424,31 +589,30 @@ async def anexar(
             await _fill(page, prefix + "txtHoraAnexo", attachment.hora_anexo)
             await _fill(page, prefix + "txtTituloAnexo", attachment.titulo_anexo)
             await _fill(page, prefix + "txtObservacaoAnexo", attachment.observacao)
-            await _select(
-                page,
-                prefix + "ddlTipoLicitacaoAnexo",
-                attachment.tipo_anexo,
-                required=True,
-            )
+            await _select(page, prefix + "ddlTipoLicitacaoAnexo", attachment.tipo_anexo, required=True)
             visible = page.locator(f'input[name="{prefix}chkVisivelAnexo"]')
             if await visible.count() and not await visible.is_checked():
                 await visible.check()
             file_input = page.locator(f'input[name="{prefix}fupArquivo"]')
             if await file_input.count() == 0:
-                raise ValueError("O campo de arquivo não foi encontrado no formulário de anexos.")
-            await file_input.set_input_files(str(temp_path))
+                raise ValueError("O campo de arquivo não foi encontrado no formulário do eCrie.")
+            await file_input.set_input_files({
+                "name": file.filename or "edital.pdf",
+                "mimeType": "application/pdf",
+                "buffer": content,
+            })
             await _submit(page, prefix + "btnAcaoAnexo")
             body_text = (await page.locator("body").inner_text()).casefold()
             filename_seen = (file.filename or "").casefold() in body_text
-            success_hint = any(word in body_text for word in ("gravado com sucesso", "arquivo incluído", "anexo incluído"))
+            success_hint = any(
+                word in body_text
+                for word in ("gravado com sucesso", "arquivo incluído", "anexo incluído", "anexo cadastrado")
+            )
             if not filename_seen and not success_hint:
                 return {
                     "status": "check",
                     "licitacao_id": session.licitacao_id,
-                    "message": (
-                        "O formulário foi enviado, mas não consegui confirmar o anexo pela resposta do portal. "
-                        "Confira a lista de anexos na janela do eCrie."
-                    ),
+                    "message": "O formulário foi enviado. Confirme a presença do PDF na lista de anexos exibida no navegador antes de repetir o envio.",
                 }
             return {
                 "status": "attached",
@@ -461,9 +625,15 @@ async def anexar(
             raise
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Falha ao anexar o PDF: {exc}") from exc
-        finally:
-            if temp_path:
-                temp_path.unlink(missing_ok=True)
+
+
+@app.post("/api/encerrar")
+async def encerrar(x_publicador_token: str | None = Header(default=None)):
+    if not session.authorized(x_publicador_token):
+        raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
+    async with session.lock:
+        await session.close()
+    return {"status": "closed"}
 
 
 @app.on_event("shutdown")
