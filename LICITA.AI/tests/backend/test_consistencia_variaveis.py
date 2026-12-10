@@ -44,7 +44,7 @@ class ConsistenciaVariaveisTests(unittest.TestCase):
                 self.assertNotIn("economia de escala", resultado["{{CRITERIOS}}"].casefold())
 
     def test_alias_parcelamento_nao_herda_criterios_genericos(self):
-        self.assertNotIn(("{{PARCELAMENTO}}"), config.ALIASES)
+        self.assertNotIn(("{{PARCELAMENTO}}", "{{CRITERIOS_JUSTIFICATIVA_ETP}}"), config.ALIASES)
 
     def test_alias_solucao_obsoleto_removido(self):
         self.assertNotIn(("{{SOLUCAO}}", "{{ESPECIFICACAO_TECNICA}}"), config.ALIASES)
