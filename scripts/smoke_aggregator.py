@@ -52,6 +52,7 @@ for endpoint in (
     "/email/openapi.json",
     "/geradorextrato/openapi.json",
     "/biblioteca-api/openapi.json",
+    "/publicador-api/openapi.json",
 ):
     response = client.get(endpoint)
     check(endpoint, response.status_code == 200, response.status_code)
@@ -69,6 +70,13 @@ check(
     response.headers.get("access-control-allow-origin") == ORIGIN
     and "POST" in response.headers.get("access-control-allow-methods", ""),
     dict(response.headers),
+)
+
+response = client.get("/publicador-api/api/health", headers={"Origin": ORIGIN})
+check(
+    "/publicador-api/api/health",
+    response.status_code == 200 and response.json().get("service") == "publicador-editais",
+    response.text,
 )
 
 response = client.get("/files", headers={"Origin": ORIGIN})
