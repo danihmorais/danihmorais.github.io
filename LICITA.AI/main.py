@@ -36,7 +36,7 @@ from fila import (
     reservar_reenvio_sqlite, confirmar_reenvio_sqlite, liberar_reenvio_sqlite,
     listar_resumos_jobs_sqlite,
 )
-from fila_pipeline import _dados_para_prompt, limite_prompt_chars
+from fila_pipeline import _dados_para_prompt, _requer_temperature_1_para_raciocinio, limite_prompt_chars
 from fila_pipeline_unificado import iniciar_worker
 from pipeline_prompts import montar_pipeline
 
@@ -282,6 +282,13 @@ async def _upstream_chat(base_url: str, api_key: str, payload: dict) -> tuple[di
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=10)) as client:
             response = await client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
+            if _requer_temperature_1_para_raciocinio(response.status_code, response.text, payload):
+                payload_retry = {**payload, "temperature": 1.0}
+                response = await client.post(
+                    f"{base_url}/chat/completions",
+                    headers=headers,
+                    json=payload_retry,
+                )
     except httpx.TimeoutException:
         return {}, 504
     except httpx.RequestError:

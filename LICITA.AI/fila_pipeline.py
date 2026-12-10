@@ -537,10 +537,36 @@ def _erro_http_provedor(status: int, detalhe: str) -> RuntimeError:
     return ErroPermanente(mensagem)
 
 
+def _requer_temperature_1_para_raciocinio(status: int, detalhe: str, payload: dict) -> bool:
+    if status != 400 or not isinstance(payload, dict) or "temperature" not in payload:
+        return False
+    try:
+        temperatura = float(payload["temperature"])
+    except (TypeError, ValueError):
+        return False
+    if temperatura == 1.0:
+        return False
+    mensagem = str(detalhe or "").casefold()
+    mensagem_compacta = re.sub(r"\s+", "", mensagem)
+    return (
+        "unsupportedparamserror" in mensagem
+        and "temperature=1" in mensagem_compacta
+        and "reasoning" in mensagem
+    )
+
+
 def _post_ia(client, url: str, **kwargs):
     """POST ao provedor de IA convertendo falhas de rede em erros com mensagem legível."""
     try:
-        return client.post(url, **kwargs)
+        response = client.post(url, **kwargs)
+        payload = kwargs.get("json")
+        if _requer_temperature_1_para_raciocinio(response.status_code, response.text, payload):
+            retry_kwargs = {
+                **kwargs,
+                "json": {**payload, "temperature": 1.0},
+            }
+            response = client.post(url, **retry_kwargs)
+        return response
     except httpx.TimeoutException as exc:
         raise RuntimeError(
             f"A IA não respondeu dentro do tempo limite ({AI_TIMEOUT_SECONDS}s; {type(exc).__name__})."

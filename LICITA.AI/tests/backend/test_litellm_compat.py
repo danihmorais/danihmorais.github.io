@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import fila_pipeline
 import main
@@ -39,6 +39,49 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertNotIn("rag_scope", payload)
         self.assertNotIn("enable_tools", payload)
         self.assertNotIn("enable_thinking", payload)
+
+    def test_reenvia_com_temperature_1_quando_litellm_exige_raciocinio(self):
+        erro = MagicMock()
+        erro.status_code = 400
+        erro.text = (
+            '{"error":{"message":"litellm.UnsupportedParamsError: gpt-6-luna não suporta '
+            'temperature=0.0 enquanto o raciocínio estiver ativo. Somente temperature=1 '
+            'é suportado, a menos que reasoning_effort seja none."}}'
+        )
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+        ):
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.post.side_effect = [erro, self._resposta()]
+            fila_pipeline._chamar_ia(
+                "prompt de teste",
+                "gpt-6-luna",
+                temperature=0.0,
+                reasoning_effort="high",
+            )
+
+        chamadas = cliente.post.call_args_list
+        self.assertEqual(len(chamadas), 2)
+        self.assertEqual(chamadas[0].kwargs["json"]["temperature"], 0.0)
+        self.assertEqual(chamadas[1].kwargs["json"]["temperature"], 1.0)
+        self.assertEqual(chamadas[1].kwargs["json"]["reasoning_effort"], "high")
+        self.assertEqual(chamadas[1].kwargs["json"]["model"], "gpt-6-luna")
+
+    def test_nao_repete_http_400_sem_erro_de_temperature_e_raciocinio(self):
+        resposta = MagicMock()
+        resposta.status_code = 400
+        resposta.text = '{"error":{"message":"Parâmetro inválido."}}'
+        with (
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+            self.assertRaisesRegex(fila_pipeline.ErroPermanente, "IA HTTP 400"),
+        ):
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.post.return_value = resposta
+            fila_pipeline._chamar_ia("prompt de teste", "modelo-configurado")
+
+        self.assertEqual(cliente.post.call_count, 1)
 
     def test_pesquisa_unsloth_usa_somente_ferramenta_nativa_web_search(self):
         resposta_stream = MagicMock()
@@ -224,6 +267,38 @@ class TestLiteLLMFila(unittest.TestCase):
 
 
 class TestLiteLLMApi(unittest.IsolatedAsyncioTestCase):
+    async def test_api_reenvia_com_temperature_1_quando_litellm_exige_raciocinio(self):
+        erro = MagicMock()
+        erro.status_code = 400
+        erro.text = (
+            '{"error":{"message":"litellm.UnsupportedParamsError: gpt-6-luna does not support '
+            'temperature=0.0 while reasoning is active. Only temperature=1 is supported."}}'
+        )
+        sucesso = MagicMock()
+        sucesso.status_code = 200
+        sucesso.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
+        payload = {
+            "model": "gpt-6-luna",
+            "temperature": 0.0,
+            "messages": [{"role": "user", "content": "prompt de teste"}],
+        }
+
+        with patch.object(main.httpx, "AsyncClient") as cliente_http:
+            cliente = cliente_http.return_value.__aenter__.return_value
+            cliente.post = AsyncMock(side_effect=[erro, sucesso])
+            resposta, status = await main._upstream_chat(
+                "https://servidor.test/litellm/v1",
+                "chave-virtual",
+                payload,
+            )
+
+        chamadas = cliente.post.call_args_list
+        self.assertEqual(status, 200)
+        self.assertEqual(len(chamadas), 2)
+        self.assertEqual(chamadas[0].kwargs["json"]["temperature"], 0.0)
+        self.assertEqual(chamadas[1].kwargs["json"]["temperature"], 1.0)
+        self.assertEqual(chamadas[1].kwargs["json"]["model"], "gpt-6-luna")
+
     async def test_api_pontual_resolve_auto_e_envia_payload_openai_compativel(self):
         captura = {}
 
