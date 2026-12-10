@@ -65,6 +65,7 @@ class BrowserSession:
         self.token = None
         self.licitacao_id = None
         self.creation_pending = False
+        self.attachment_pending = False
         if self.browser:
             try:
                 await self.browser.close()
