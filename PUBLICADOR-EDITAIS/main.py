@@ -216,9 +216,9 @@ class BrowserSession:
         self.authenticated = "/sistema/autenticado/" in path
         if self.authenticated:
             self.status_message = "Sessão autenticada no eCrie."
+            self.touch()
         elif self.status_message.startswith("Sessão autenticada"):
             self.status_message = "A sessão do eCrie não está mais ativa."
-        self.touch()
         return self.authenticated
 
 
@@ -431,6 +431,7 @@ async def remote_view(websocket: WebSocket, token: str):
         await websocket.close(code=1008)
         return
     await websocket.accept()
+    session.touch()
     reader = None
     writer = None
     try:
@@ -443,6 +444,7 @@ async def remote_view(websocket: WebSocket, token: str):
                     return
                 data = message.get("bytes")
                 if data:
+                    session.touch()
                     writer.write(data)
                     await writer.drain()
 
