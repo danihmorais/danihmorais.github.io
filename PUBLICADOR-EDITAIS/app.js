@@ -263,8 +263,8 @@ $("attach-button").addEventListener("click", async () => {
       $("attach-button").textContent = "PDF enviado";
     } else {
       notice("attachment-notice", result.message, "info");
-      $("attach-button").disabled = false;
-      $("attach-button").textContent = "Verificar resultado no eCrie";
+      $("attach-button").disabled = true;
+      $("attach-button").textContent = "Envio submetido · confira no eCrie";
     }
   } catch (error) {
     notice("attachment-notice", error.message, "error");
