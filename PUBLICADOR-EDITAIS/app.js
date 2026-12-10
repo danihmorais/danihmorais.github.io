@@ -75,7 +75,7 @@ function createRemoteViewer(token) {
 async function pollStatus() {
   if (!state.token) return;
   try {
-    const result = await api("/api/status?token=" + encodeURIComponent(state.token));
+    const result = await api("/api/status");
     if (result.authenticated && !state.authenticated) {
       enableFileStep(true);
       $("remote-state").textContent = "Sessão autenticada";
@@ -279,12 +279,38 @@ async function endSession() {
     try { await api("/api/encerrar", { method: "POST" }); } catch {}
   }
   state.rfb?.disconnect();
+  state.rfb = null;
   state.token = null;
+  state.file = null;
+  state.licitacaoId = null;
+  $("senha").value = "";
+  $("login-button").disabled = false;
+  $("login-button").textContent = "Abrir janela do eCrie";
+  $("remote-wrap").hidden = true;
+  $("file-name").textContent = "";
+  $("pdf-file").value = "";
+  $("created-summary").hidden = true;
+  $("attachment-card").classList.add("locked");
+  $("attachment-state").textContent = "Aguardando cadastro";
+  $("attachment-state").classList.remove("ok");
+  $("attach-button").disabled = true;
+  $("attach-button").textContent = "Anexar PDF à licitação";
+  enableFileStep(false);
+  notice("login-notice", "Sessão encerrada. O navegador remoto foi fechado.", "info");
 }
+
+$("logout-button").addEventListener("click", endSession);
 
 window.addEventListener("pagehide", () => {
   stopPolling();
   state.rfb?.disconnect();
+  if (state.token && API_BASE) {
+    fetch(API_BASE + "/api/encerrar", {
+      method: "POST",
+      headers: { "X-Publicador-Token": state.token },
+      keepalive: true
+    }).catch(() => {});
+  }
 });
 
 $("data").value = todayISO();
