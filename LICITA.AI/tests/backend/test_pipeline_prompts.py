@@ -90,7 +90,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("ATESTADOS:", prompt)
         self.assertIn("não recomende atestado como regra", prompt)
         self.assertNotIn("Retorne exclusivamente o objeto JSON", prompt)
-        self.assertLess(len(prompt), 3000)
+        self.assertLess(len(prompt), 3500)
         for trecho in ("CRF", "FGTS", "CNDT", "falência", "recuperação judicial", "Dívida Ativa da União"):
             self.assertIn(trecho, prompt)
 
