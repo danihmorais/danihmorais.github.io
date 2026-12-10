@@ -168,8 +168,45 @@ class BrowserSession:
         self.page = await self.context.new_page()
         self.page.set_default_timeout(20000)
         await self.page.goto(LOGIN_URL, wait_until="domcontentloaded")
-        await self.page.locator('input[name="txtUsuario"]').fill(username)
-        await self.page.locator('input[name="txtPalavra"]').fill(password)
+        await self.page.wait_for_timeout(2500)
+
+        diagnostico = await self.page.evaluate("""() => ({
+            url: location.href,
+            titulo: document.title,
+            inputs: Array.from(document.querySelectorAll('input')).map(el => ({
+                type: el.type,
+                id: el.id,
+                name: el.name,
+                placeholder: el.placeholder,
+                visivel: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+            })),
+            iframes: Array.from(document.querySelectorAll('iframe')).map(el => ({
+                src: el.src,
+                title: el.title
+            }))
+        })""")
+
+        print(f"[PUBLICADOR] Diagnóstico da página de login: {diagnostico}", flush=True)
+
+        usuario = self.page.locator(
+            'input[id$="txtUsuario"], input[name$="txtUsuario"]'
+        ).first
+        senha = self.page.locator(
+            'input[id$="txtPalavra"], input[name$="txtPalavra"]'
+        ).first
+
+        if await usuario.count() == 0:
+            raise RuntimeError(
+                "Campo de usuário não encontrado. Consulte o diagnóstico da página nos logs."
+            )
+
+        if await senha.count() == 0:
+            raise RuntimeError(
+                "Campo de senha não encontrado. Consulte o diagnóstico da página nos logs."
+            )
+
+        await usuario.fill(username)
+        await senha.fill(password)
         self.status_message = (
             "Janela do eCrie aberta. Conclua a verificação do Cloudflare, se aparecer, "
             "e clique em Acessar dentro da janela exibida."
