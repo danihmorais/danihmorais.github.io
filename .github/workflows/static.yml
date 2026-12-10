@@ -90,6 +90,8 @@ jobs:
           cp -r EMAIL-ATAS-CONTRATOS/dist site/EMAIL-ATAS-CONTRATOS
           cp -r GERADOREXTRATO/dist site/GERADOREXTRATO
           cp -r BIBLIOTECA-MUNICIPAL/dist site/BIBLIOTECA-MUNICIPAL
+          mkdir -p site/PUBLICADOR-EDITAIS
+          cp PUBLICADOR-EDITAIS/index.html PUBLICADOR-EDITAIS/styles.css PUBLICADOR-EDITAIS/app.js PUBLICADOR-EDITAIS/config.js site/PUBLICADOR-EDITAIS/
           cp -r FIORIILICSVTOWORD/. site/FIORIILICSVTOWORD/
           cp documentos.html site/documentos.html
           cp estudos.html site/estudos.html
@@ -107,10 +109,15 @@ jobs:
               text=page.read_text(encoding="utf-8")
               if "__API_URL_JSON__" not in text: raise SystemExit(f"Placeholder __API_URL_JSON__ não encontrado em {name}.")
               page.write_text(text.replace("__API_URL_JSON__",json.dumps(api_url,ensure_ascii=False)),encoding="utf-8")
+          publicador_config=Path("site/PUBLICADOR-EDITAIS/config.js")
+          config_text=publicador_config.read_text(encoding="utf-8")
+          if "__API_BASE_URL__" not in config_text: raise SystemExit("Placeholder __API_BASE_URL__ não encontrado em PUBLICADOR-EDITAIS/config.js.")
+          config_text=config_text.replace("__API_BASE_URL__",json.dumps(api_url+"/publicador-api",ensure_ascii=False)[1:-1])
+          publicador_config.write_text(config_text,encoding="utf-8")
           index=Path("site/index.html")
           text=index.read_text(encoding="utf-8").replace("__PAGES_VERSION__",version)
           index.write_text(text,encoding="utf-8")
-          if any("__API_URL_JSON__" in (Path("site")/name).read_text(encoding="utf-8") for name in ("documentos.html","estudos.html")) or "__PAGES_VERSION__" in text: raise SystemExit("Placeholder não substituído.")
+          if any("__API_URL_JSON__" in (Path("site")/name).read_text(encoding="utf-8") for name in ("documentos.html","estudos.html")) or "__PAGES_VERSION__" in text or "__API_BASE_URL__" in publicador_config.read_text(encoding="utf-8"): raise SystemExit("Placeholder não substituído.")
           PY
       - name: Setup Pages
         uses: actions/configure-pages@v6
