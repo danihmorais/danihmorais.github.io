@@ -1,4 +1,5 @@
-import json\nimport unittest
+import json
+import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import fila_pipeline
