@@ -12,6 +12,7 @@ https://danihmorais.github.io/PUBLICADOR-EDITAIS/
 - API montada no backend agregador em /publicador-api.
 - Chromium headful em display virtual Xvfb.
 - x11vnc ligado somente em 127.0.0.1; tráfego VNC encaminhado por WebSocket autenticado.
+- Cliente noVNC 1.5.0 incluído em `vendor/novnc/` e servido pelo próprio GitHub Pages; a conexão VNC não depende de CDN externo.
 - O usuário visualiza e controla a janela remota no próprio site para concluir o Cloudflare Turnstile e o login.
 
 O GitHub Pages não executa Python ou Chrome. O backend da API precisa estar ativo no servidor Ubuntu.

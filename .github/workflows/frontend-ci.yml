@@ -50,8 +50,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Validate frontend JavaScript
-        run: node --check PUBLICADOR-EDITAIS/app.js
+      - name: Validate frontend JavaScript and local noVNC modules
+        run: |
+          node --check PUBLICADOR-EDITAIS/app.js
+          node PUBLICADOR-EDITAIS/tests/check-local-novnc.mjs
 
   montaedital:
     name: MontaEdital — frontend
