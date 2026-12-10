@@ -168,7 +168,79 @@ class BrowserSession:
         self.page = await self.context.new_page()
         self.page.set_default_timeout(20000)
         await self.page.goto(LOGIN_URL, wait_until="domcontentloaded")
-        await self.page.wait_for_timeout(2500)
+
+        estado = self.page.locator("#ddlEstados")
+        await estado.wait_for(state="visible")
+        async with self.page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
+            await estado.select_option(value="25")
+
+        cidade = self.page.locator("#ddlCidades")
+        try:
+            await self.page.wait_for_function(
+                """() => {
+                    const select = document.querySelector("#ddlCidades");
+                    return select && Array.from(select.options).some(
+                        option => option.value === "saofrancisco"
+                    );
+                }""",
+                timeout=30000,
+            )
+        except PlaywrightTimeoutError as exc:
+            opcoes_cidade = await cidade.locator("option").evaluate_all(
+                "els => els.map(el => ({value: el.value, label: el.textContent.trim()}))"
+            )
+            print(
+                f"[PUBLICADOR] São Francisco não foi carregado após selecionar São Paulo. "
+                f"Opções retornadas: {opcoes_cidade}",
+                flush=True,
+            )
+            raise RuntimeError(
+                "O eCrie não carregou São Francisco na lista de cidades após selecionar São Paulo."
+            ) from exc
+
+        async with self.page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
+            await cidade.select_option(value="saofrancisco")
+
+        usuario = self.page.locator(
+            'input[id$="txtUsuario"], input[name$="txtUsuario"]'
+        ).first
+        senha = self.page.locator(
+            'input[id$="txtPalavra"], input[name$="txtPalavra"]'
+        ).first
+
+        try:
+            await usuario.wait_for(state="visible", timeout=30000)
+            await senha.wait_for(state="visible", timeout=30000)
+        except PlaywrightTimeoutError as exc:
+            diagnostico = await self.page.evaluate("""() => ({
+                url: location.href,
+                titulo: document.title,
+                inputs: Array.from(document.querySelectorAll('input')).map(el => ({
+                    type: el.type,
+                    id: el.id,
+                    name: el.name,
+                    placeholder: el.placeholder,
+                    visivel: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+                })),
+                selects: Array.from(document.querySelectorAll('select')).map(el => ({
+                    id: el.id,
+                    name: el.name,
+                    value: el.value,
+                    texto: el.selectedOptions[0]?.textContent?.trim() || ""
+                })),
+                iframes: Array.from(document.querySelectorAll('iframe')).map(el => ({
+                    src: el.src,
+                    title: el.title
+                }))
+            })""")
+            print(
+                f"[PUBLICADOR] Diagnóstico após selecionar São Paulo e São Francisco: {diagnostico}",
+                flush=True,
+            )
+            raise RuntimeError(
+                "Os campos de usuário e senha não apareceram após selecionar São Paulo e São Francisco. "
+                "Consulte o diagnóstico da página nos logs."
+            ) from exc
 
         diagnostico = await self.page.evaluate("""() => ({
             url: location.href,
@@ -180,30 +252,18 @@ class BrowserSession:
                 placeholder: el.placeholder,
                 visivel: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
             })),
+            selects: Array.from(document.querySelectorAll('select')).map(el => ({
+                id: el.id,
+                name: el.name,
+                value: el.value,
+                texto: el.selectedOptions[0]?.textContent?.trim() || ""
+            })),
             iframes: Array.from(document.querySelectorAll('iframe')).map(el => ({
                 src: el.src,
                 title: el.title
             }))
         })""")
-
         print(f"[PUBLICADOR] Diagnóstico da página de login: {diagnostico}", flush=True)
-
-        usuario = self.page.locator(
-            'input[id$="txtUsuario"], input[name$="txtUsuario"]'
-        ).first
-        senha = self.page.locator(
-            'input[id$="txtPalavra"], input[name$="txtPalavra"]'
-        ).first
-
-        if await usuario.count() == 0:
-            raise RuntimeError(
-                "Campo de usuário não encontrado. Consulte o diagnóstico da página nos logs."
-            )
-
-        if await senha.count() == 0:
-            raise RuntimeError(
-                "Campo de senha não encontrado. Consulte o diagnóstico da página nos logs."
-            )
 
         await usuario.fill(username)
         await senha.fill(password)
