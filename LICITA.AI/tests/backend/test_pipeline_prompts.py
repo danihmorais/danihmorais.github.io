@@ -2,7 +2,7 @@ import json
 import unittest
 
 from pipeline_prompts import montar_pipeline, _prompt_auditoria, _prompt_consulta, _prompt_pagamento
-from fila_pipeline import _dados_para_prompt
+from fila_pipeline import PESQUISA_WEB_SYSTEM_PROMPT, _dados_para_prompt
 from fila_pipeline_unificado import _FASE_PREPARATORIA_SYSTEM_PROMPT, _opcoes_chamada_ia_etapa
 from main import IAItemRequest, _preparar_ia_item
 from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, MELHORIA_DESCRICAO_SYSTEM_PROMPT, REGRAS_GERAIS_SYSTEM_PROMPT
@@ -62,6 +62,14 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("Preserve os dados factuais fornecidos", _FASE_PREPARATORIA_SYSTEM_PROMPT)
         consulta = _opcoes_chamada_ia_etapa("consulta_habilitacao")
         self.assertTrue(consulta["mcp_knowledge_base"])
+        self.assertIn("TC-007748.989.25-8", consulta["system_prompt"])
+        self.assertIn("não adote proibição nem exigência automática", consulta["system_prompt"])
+        self.assertIn("TC-013361.989.26-2", _FASE_PREPARATORIA_SYSTEM_PROMPT)
+        self.assertIn("complexidade tecnológica, operacional ou logística", _FASE_PREPARATORIA_SYSTEM_PROMPT)
+        self.assertIn("TC-007748.989.25-8", PESQUISA_WEB_SYSTEM_PROMPT)
+        self.assertNotIn("uma lista vazia significa que o documento está adequado", _FASE_PREPARATORIA_SYSTEM_PROMPT)
+        self.assertIn("com exatamente todas as propriedades permitidas", _FASE_PREPARATORIA_SYSTEM_PROMPT)
+        self.assertIn("use null para cada campo sem alteração", _FASE_PREPARATORIA_SYSTEM_PROMPT)
         self.assertIn("unsloth_kb", consulta["system_prompt"])
         self.assertIn("list_unsloth_knowledge_bases", consulta["system_prompt"])
         self.assertIn("search_unsloth_kb", consulta["system_prompt"])
@@ -79,8 +87,10 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         prompt = _prompt_consulta()
         self.assertIn("Retorne texto estruturado, não JSON", prompt)
         self.assertIn("FONTES OFICIAIS CONSULTADAS", prompt)
+        self.assertIn("ATESTADOS:", prompt)
+        self.assertIn("não recomende atestado como regra", prompt)
         self.assertNotIn("Retorne exclusivamente o objeto JSON", prompt)
-        self.assertLess(len(prompt), 3000)
+        self.assertLess(len(prompt), 3500)
         for trecho in ("CRF", "FGTS", "CNDT", "falência", "recuperação judicial", "Dívida Ativa da União"):
             self.assertIn(trecho, prompt)
 
@@ -139,6 +149,8 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("Profundidade mínima do ETP", por_id["GERACAO_ETP"])
         self.assertIn("alternativas e soluções viáveis", por_id["GERACAO_ETP"])
         self.assertIn("Profundidade mínima do TR", por_id["GERACAO_TR"])
+        self.assertIn("não exija atestado como regra", por_id["GERACAO_ETP"])
+        self.assertIn("reproduza a conclusão fundamentada no REQUISITOS_ETP", por_id["GERACAO_TR"])
         self.assertIn("deveres concretos e fiscalizáveis", por_id["GERACAO_TR"])
         self.assertIn("JUSTIFICATIVA: 4 a 10", por_id["GERACAO_DFD"])
         self.assertIn("ESTIMATIVA_QUANTIDADES: 1 a 2", por_id["GERACAO_DFD"])

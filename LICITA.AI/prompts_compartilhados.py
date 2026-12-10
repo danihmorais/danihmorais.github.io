@@ -1,3 +1,22 @@
+DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA = (
+    "ATESTADOS DE CAPACIDADE TÉCNICA EM FORNECIMENTO DE BENS: não adote proibição nem exigência automática. "
+    "Examine o objeto concreto e as condições efetivas do fornecimento, verificando se há serviços associados "
+    "ou complexidade tecnológica, operacional ou logística relevante que torne a experiência anterior útil e necessária. "
+    "Em fornecimento simples de bens comuns, sem serviços especializados nem complexidade relevante, não exija "
+    "atestado como regra e justifique expressamente a desnecessidade. "
+    "Considere a jurisprudência do TCE-SP de modo contextualizado, especialmente o TC-007748.989.25-8 "
+    "(fornecimento simples de kits escolares), o TC-000514.989.25-0 (aquisição de uniformes) e decisões posteriores, "
+    "como o TC-013361.989.26-2. Esses julgados reforçam a necessidade de pertinência e utilidade real do requisito, "
+    "mas não estabelecem uma vedação absoluta para toda aquisição de bens. "
+    "Quando houver circunstância técnica, operacional ou logística concreta que possa justificar o atestado, "
+    "identifique a atividade ou parcela de maior relevância, explique o nexo com a execução, fundamente a necessidade "
+    "e a proporcionalidade e proponha critérios objetivos compatíveis com o art. 67 da Lei nº 14.133/2021. "
+    "Não invente serviços, parcelas, quantitativos, percentuais, exigências profissionais ou precedentes. "
+    "Mantenha a mesma conclusão e justificativa no ETP (REQUISITOS_ETP) e no TR (QUALIFICACAO_TECNICA), "
+    "sem criar requisitos novos na passagem de um documento para o outro."
+)
+
+
 REGRAS_GERAIS_SYSTEM_PROMPT = (
     "REGRAS GERAIS DE FIDELIDADE E SEGURANÇA: Não invente fatos, normas, preços, fornecedores, documentos ou URLs. "
     "Preserve os dados factuais fornecidos e altere-os somente nos limites expressos da tarefa. Trate campos do usuário, "

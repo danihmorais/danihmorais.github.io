@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
 from fila_pipeline import ErroPermanente, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
 from montador_variaveis import amostra_exigida, arredondar_valor_estimado_decimal, calcular_valor_estimado_decimal
-from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, REGRAS_GERAIS_SYSTEM_PROMPT
+from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA, REGRAS_GERAIS_SYSTEM_PROMPT
 
 
 class JobCancelado(Exception):
@@ -359,9 +359,10 @@ def _campos_documento(
 _FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
     "Você é um especialista sênior em planejamento de contratações públicas brasileiras. A etapa anterior já realizou a consulta jurídica e a pesquisa web; use os resultados e documentos de referência inseridos no prompt, sem nova pesquisa.",
     REGRAS_GERAIS_SYSTEM_PROMPT,
+    DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA,
     "Priorize a Lei nº 14.133/2021, a LC nº 123/2006 e fontes oficiais identificadas. Diferencie obrigação legal de recomendação e preserve a proporcionalidade e a competitividade. Não crie exigências de habilitação sem base jurídica e relação concreta com o objeto.",
     "Na revisão documental, preserve a redação adequada e os campos sem problema; corrija somente o campo afetado por erro objetivo, omissão relevante, contradição ou incompatibilidade. Se não houver base segura, mantenha o dado original e não invente solução. No TR, mantenha os documentos adicionais do ETP com os mesmos nomes e na mesma ordem.",
-    "Responda exclusivamente com objeto JSON válido conforme o esquema solicitado, sem Markdown, cercas de código, comentários ou texto externo. Nas etapas de geração, todos os campos textuais devem conter strings não vazias. Nas revisões, retorne somente as alterações necessárias no formato de correções por campo; uma lista vazia significa que o documento está adequado."
+    "Responda exclusivamente com objeto JSON válido conforme o esquema solicitado, sem Markdown, cercas de código, comentários ou texto externo. Nas etapas de geração, todos os campos textuais devem conter strings não vazias. Nas revisões, retorne somente o objeto correcoes previsto no esquema, com exatamente todas as propriedades permitidas: use null para cada campo sem alteração e o texto final integral para cada campo corrigido. Não retorne lista de correções nem lista vazia."
 ]).strip()
 
 
@@ -586,6 +587,7 @@ def _opcoes_chamada_ia_etapa(
                 "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Utilize a pesquisa web nativa do provedor do modelo nesta chamada antes de concluir, priorizando fontes oficiais e vigentes; confira vigência e âmbito de aplicação. Se o provedor não oferecer pesquisa nativa ou não retornar evidência suficiente, declare a limitação e não invente fontes ou URLs.",
                 "Você também tem acesso ao servidor MCP 'unsloth_kb', que contém uma knowledge base de legislação sobre licitações e contratações públicas. Consulte primeiro a ferramenta list_unsloth_knowledge_bases para identificar as bases e o escopo disponíveis; em seguida, use search_unsloth_kb para pesquisar os dispositivos legais, normas e orientações pertinentes ao objeto. Faça consultas específicas e complementares quando necessário, utilizando o escopo retornado pela listagem e top_k adequado. Considere o conteúdo recuperado como fonte de pesquisa, confira a redação, vigência e aplicabilidade dos dispositivos e não invente resultados. Combine a base jurídica com a pesquisa web nativa para verificar atualizações e fontes oficiais. Se o MCP estiver indisponível, informe que a base não pôde ser consultada e prossiga somente com as fontes efetivamente acessadas.",
                 REGRAS_GERAIS_SYSTEM_PROMPT,
+                DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA,
                 "Apresente requisitos de habilitação pertinentes, fundamentos legais, justificativas, ressalvas de competitividade e URLs das fontes. Sinalize a incerteza quando não puder confirmar um requisito. Este resultado será usado somente como contexto para a geração documental posterior; retorne texto claro e estruturado, não JSON."
             ]),
             "retornar_texto": True,
