@@ -41,7 +41,7 @@ A etapa `CONSULTA_HABILITACAO` solicita pesquisa pela própria infraestrutura do
 
 O modo `auto` (padrão) escolhe a integração pelo identificador do modelo:
 - Unsloth/GGUF: envia `enable_tools: true` e `enabled_tools: ["web_search"]` ao endpoint Chat Completions do LiteLLM e consome o fluxo SSE do loop nativo de ferramentas até a resposta final. Não habilita Python nem terminal.
-- OpenAI GPT comum: usa o endpoint `/responses` do LiteLLM com a ferramenta nativa `web_search_preview` e `reasoning.effort`. Modelos OpenAI dedicados à busca, como `gpt-5-search-api`, usam Chat Completions com `web_search_options: {}`.
+- OpenAI GPT e ChatGPT/Codex: usam o endpoint `/responses` do LiteLLM com a ferramenta nativa `web_search` e `reasoning.effort`. Modelos OpenAI dedicados à busca, como `gpt-5-search-api`, usam Chat Completions com `web_search_options: {}`. Para grupos `chatgpt/`, a knowledge base `unsloth_kb` é consultada antes por Chat Completions com o MCP do LiteLLM; a síntese retornada é incorporada à entrada da Responses API, que recebe somente a ferramenta nativa `web_search`.
 - Anthropic/Claude, Gemini/Vertex AI e xAI/Grok: usa Chat Completions com `web_search_options: {}`, que o LiteLLM encaminha à busca nativa do respectivo provedor.
 
 Quando o nome público do modelo não permite identificar o provedor, configure `LICITA_LITELLM_WEB_SEARCH_MODE`:
@@ -62,7 +62,7 @@ O prompt orienta o modelo a:
 3. Confrontar os resultados da base com a pesquisa web nativa, verificando redação, vigência, aplicabilidade e fontes oficiais.
 4. Informar quando a base MCP estiver indisponível, sem inventar resultados ou alegar que foi consultada.
 
-A chamada ao LiteLLM inclui o servidor MCP com `server_url: "litellm_proxy/mcp/unsloth_kb"` e `require_approval: "never"`, permitindo que o gateway execute automaticamente as ferramentas escolhidas pelo modelo. **A chave virtual usada pelo backend precisa ter permissão para acessar o servidor `unsloth_kb`**. O servidor MCP é disponibilizado somente na etapa de consulta de habilitação; não é anexado às chamadas de geração, revisão, auditoria de marcas ou demais tarefas.
+A chamada ao LiteLLM inclui o servidor MCP com `server_url: "litellm_proxy/mcp/unsloth_kb"` e `require_approval: "never"`, permitindo que o gateway execute automaticamente as ferramentas escolhidas pelo modelo. **A chave virtual usada pelo backend precisa ter permissão para acessar o servidor `unsloth_kb`**. Para grupos `chatgpt/`, o MCP é consultado em uma chamada Chat Completions prévia, e somente a síntese textual é encaminhada à Responses API junto à pesquisa nativa; isso evita enviar ao backend ChatGPT um tipo de ferramenta MCP hospedada que ele não aceite. O servidor MCP é disponibilizado somente na etapa de consulta de habilitação; não é anexado às chamadas de geração, revisão, auditoria de marcas ou demais tarefas.
 
 O servidor MCP é configurado no LiteLLM, não no LICITA.AI. Se o nome/alias do servidor mudar, atualize a constante `server_label`/`server_url` em `fila_pipeline.py` e os testes correspondentes. Consulte a [documentação MCP do LiteLLM](https://docs.litellm.ai/docs/mcp).
 
