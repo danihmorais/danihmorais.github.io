@@ -28,6 +28,8 @@ No servidor que executa a API, instale os componentes gráficos e o navegador do
 
 Depois reinicie o serviço FastAPI. Os binários Xvfb e x11vnc são iniciados por sessão e escutam apenas em loopback; não abra as portas VNC na firewall.
 
+Se a API passa por Nginx ou outro proxy reverso, a rota HTTPS da API precisa encaminhar conexões WebSocket (HTTP/1.1, cabeçalhos Upgrade e Connection). Sem o upgrade de WebSocket, a interface e a API HTTP abrem, mas a janela remota não aparece.
+
 ## Variáveis e deploy
 
 O workflow do GitHub Pages injeta o secret API_URL como API_BASE_URL, acrescentando /publicador-api. O secret deve apontar para a URL HTTPS pública do backend já usado pelos demais aplicativos.
