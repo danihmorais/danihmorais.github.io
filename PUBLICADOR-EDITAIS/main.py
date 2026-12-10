@@ -47,6 +47,7 @@ class BrowserSession:
         self.status_message = "Aguardando autenticação."
         self.last_activity = time.monotonic()
         self.lock = asyncio.Lock()
+        self.cleanup_task: asyncio.Task | None = None
 
     def authorized(self, token: str | None) -> bool:
         return bool(self.token and token and secrets.compare_digest(self.token, token))
@@ -55,6 +56,10 @@ class BrowserSession:
         self.last_activity = time.monotonic()
 
     async def close(self) -> None:
+        cleanup_task = self.cleanup_task
+        self.cleanup_task = None
+        if cleanup_task and cleanup_task is not asyncio.current_task():
+            cleanup_task.cancel()
         self.authenticated = False
         self.token = None
         self.licitacao_id = None
@@ -99,6 +104,10 @@ class BrowserSession:
             return int(sock.getsockname()[1])
 
     async def _wait_for_process(self, process: subprocess.Popen, display: str | None = None) -> None:
+        if display is None:
+            if process.poll() is not None:
+                raise RuntimeError("Falha ao iniciar o servidor VNC.")
+            return
         for _ in range(60):
             if process.poll() is not None:
                 raise RuntimeError("Falha ao iniciar a área gráfica do navegador remoto.")
@@ -167,7 +176,21 @@ class BrowserSession:
         self.licitacao_id = None
         self.creation_pending = False
         self.touch()
+        self.cleanup_task = asyncio.create_task(self._watch_idle(self.token))
         return self.token
+
+    async def _watch_idle(self, session_token: str) -> None:
+        try:
+            while self.token == session_token:
+                await asyncio.sleep(30)
+                if time.monotonic() - self.last_activity <= SESSION_IDLE_SECONDS:
+                    continue
+                async with self.lock:
+                    if self.token == session_token and time.monotonic() - self.last_activity > SESSION_IDLE_SECONDS:
+                        await self.close()
+                        return
+        except asyncio.CancelledError:
+            return
 
     @staticmethod
     async def _wait_for_tcp(port: int) -> None:
