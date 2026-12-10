@@ -144,7 +144,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "PARCELAMENTO: analise parcelamento por item, lote ou global considerando economicidade, eficiência, competitividade, planejamento e dados fornecidos. " + diretriz_criterio,
         "CONCLUSAO: conclua sobre viabilidade, adequação da solução e providências pendentes, sem suprir lacunas com fatos inventados.",
         "ME/EPP observar LC 123/2006; sustentabilidade abordar impactos ambientais, logística reversa, descarte, durabilidade e eficiência quando pertinentes.",
-        "QUANTIDADE DE PARÁGRAFOS: SUBCONTRATACAO_ETP: no mínimo 1; ME_EPP_ETP: 3 a 4; JUSTIFICATIVA_PAC: no mínimo 1; MERCADO: 5 a 10; SOLUCAO: 5 a 8; CRITERIOS_SUSTENTABILIDADE: 3 a 4;PROVIDENCIAS_CONT: 2 a 4; CORRELATAS_INTER: no mínimo 1; JUSTIFICATIVA_ESTIMATIVA: no mínimo 1; GARANTIAS_ETP: 3 a 5" +
+        "QUANTIDADE DE PARÁGRAFOS: SUBCONTRATACAO_ETP: no mínimo 1; ME_EPP_ETP: 3 a 4; JUSTIFICATIVA_PAC: no mínimo 1; MERCADO: 5 a 10; SOLUCAO: 5 a 8; CRITERIOS_SUSTENTABILIDADE: 3 a 4; PROVIDENCIAS_CONT: 2 a 4; CORRELATAS_INTER: no mínimo 1; JUSTIFICATIVA_ESTIMATIVA: no mínimo 1; GARANTIAS_ETP: 3 a 5" +
         ("; VISTORIA_ETP: no mínimo 1" if exige_vistoria else "") +
         ("; AMOSTRA_ETP: no mínimo 1" if exige_amostra else "") +
         " parágrafos conforme aplicabilidade.",
@@ -167,9 +167,10 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
             if pagamento_tipo == "POR_ETAPAS"
             else []
         ),
-        amostra_tr,
+        "QUANTIDADE DE PARÁGRAFOS: GARANTIAS_TR: 2 a 3; PARCELAMENTO: 1 a 3; EXECUCAO: 4 a 6; LOCAL: 1 a 2" +
         ("; AMOSTRA_TR: 4 a 5" if exige_amostra else "") +
         " parágrafos conforme aplicabilidade.",
+        amostra_tr,
         "QUANTIDADE DE OBRIGAÇÕES: OBRIGACOES_CONTRATADA: 10 a 30, uma por linha, sem enumerar.",
         "Profundidade mínima do TR: OBRIGACOES_CONTRATADA devem separar deveres concretos e fiscalizáveis, adequados ao objeto; EXECUCAO deve descrever sequência operacional, ordens de fornecimento/serviço, prazos informados, recebimento, aceite e correção de falhas; AMOSTRA_TR, quando exigida, deve indicar critérios objetivos e procedimento de avaliação. Não invente quantitativos de obrigações, prazos, endereços ou condições."
     ])

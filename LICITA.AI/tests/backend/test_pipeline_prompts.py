@@ -150,7 +150,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("alternativas e soluções viáveis", por_id["GERACAO_ETP"])
         self.assertIn("Profundidade mínima do TR", por_id["GERACAO_TR"])
         self.assertIn("não exija atestado como regra", por_id["GERACAO_ETP"])
-        self.assertIn("reproduza a conclusão fundamentada no REQUISITOS_ETP", por_id["GERACAO_TR"])
+        self.assertNotIn("QUALIFICACAO_TECNICA", por_id["GERACAO_TR"])
         self.assertIn("deveres concretos e fiscalizáveis", por_id["GERACAO_TR"])
         self.assertIn("JUSTIFICATIVA: 4 a 10", por_id["GERACAO_DFD"])
         self.assertIn("ESTIMATIVA_QUANTIDADES: 1 a 2", por_id["GERACAO_DFD"])
