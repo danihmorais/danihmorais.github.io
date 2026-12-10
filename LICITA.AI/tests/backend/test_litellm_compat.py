@@ -73,7 +73,10 @@ class TestLiteLLMFila(unittest.TestCase):
         resposta = MagicMock()
         resposta.status_code = 400
         resposta.text = '{"error":{"message":"Parâmetro inválido."}}'
-        with patch.object(fila_pipeline.httpx, "Client") as cliente_http:
+        with (
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+            self.assertRaisesRegex(fila_pipeline.ErroPermanente, "IA HTTP 400"),
+        ):
             cliente = cliente_http.return_value.__enter__.return_value
             cliente.post.return_value = resposta
             fila_pipeline._chamar_ia("prompt de teste", "modelo-configurado")
