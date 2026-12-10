@@ -135,6 +135,8 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "JUSTIFICATIVA_PAC: se não previsto no PAC, justifique excepcionalidade com base nos dados.",
         "MERCADO: compare alternativas e práticas de mercado; não invente fornecedores, consultas ou preços.",
         "SOLUCAO: concentre-se na contratação como um todo, modalidade, julgamento, execução, necessidade, assistência e garantias; não antecipe especificações dos itens.",
+        "CRITERIOS_JUSTIFICATIVA_ETP e CRITERIOS_SUSTENTABILIDADE: desenvolva fundamentação concreta, proporcional e pertinente.",
+        "MODALIDADE_JUSTIFICATIVA_ETP: fundamente modalidade e forma de seleção com base nos dados e na lei, sem inventar fatos ou limites financeiros.",
         "PROVIDENCIAS_CONT: aborde instrução de fiscais, planejamento de fiscalização, controle da execução, mitigação de riscos e providências administrativas proporcionais.",
         "CORRELATAS_INTER: identifique contratações correlatas/interdependentes a partir dos dados; não presuma inexistência sem fundamento.",
         "JUSTIFICATIVA_ESTIMATIVA: explique metodologia sem reproduzir preços unitários, subtotais ou total numérico; o valor global será inserido pelo sistema.",
@@ -144,11 +146,11 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "PARCELAMENTO: analise parcelamento por item, lote ou global considerando economicidade, eficiência, competitividade, planejamento e dados fornecidos. " + diretriz_criterio,
         "CONCLUSAO: conclua sobre viabilidade, adequação da solução e providências pendentes, sem suprir lacunas com fatos inventados.",
         "ME/EPP observar LC 123/2006; sustentabilidade abordar impactos ambientais, logística reversa, descarte, durabilidade e eficiência quando pertinentes.",
-        "QUANTIDADE DE PARÁGRAFOS: SUBCONTRATACAO_ETP: no mínimo 1; ME_EPP_ETP: 3 a 4; JUSTIFICATIVA_PAC: no mínimo 1; MERCADO: 5 a 10; SOLUCAO: 5 a 8; CRITERIOS_SUSTENTABILIDADE: 3 a 4; PROVIDENCIAS_CONT: 2 a 4; CORRELATAS_INTER: no mínimo 1; JUSTIFICATIVA_ESTIMATIVA: no mínimo 1; GARANTIAS_ETP: 3 a 5" +
+        "QUANTIDADE DE PARÁGRAFOS: SUBCONTRATACAO_ETP: no mínimo 1; ME_EPP_ETP: 3 a 4; JUSTIFICATIVA_PAC: no mínimo 1; MERCADO: 5 a 10; SOLUCAO: 5 a 8; CRITERIOS_JUSTIFICATIVA_ETP e CRITERIOS_SUSTENTABILIDADE: 3 a 4; MODALIDADE_JUSTIFICATIVA_ETP: 4 a 5; PROVIDENCIAS_CONT: 2 a 4; CORRELATAS_INTER: no mínimo 1; JUSTIFICATIVA_ESTIMATIVA: no mínimo 1; GARANTIAS_ETP: 3 a 5" +
         ("; VISTORIA_ETP: no mínimo 1" if exige_vistoria else "") +
         ("; AMOSTRA_ETP: no mínimo 1" if exige_amostra else "") +
         " parágrafos conforme aplicabilidade.",
-        "Profundidade mínima do ETP: MERCADO deve comparar alternativas e soluções viáveis por critérios técnicos, econômicos, operacionais e de risco, distinguindo evidências disponíveis de hipóteses; SOLUCAO deve justificar a solução integral e seu ciclo de vida, implantação, suporte, manutenção, compatibilidade e destinação final quando pertinentes; ME_EPP_ETP, GARANTIAS_ETP e CONCLUSAO devem conter motivação individual ligada aos dados e às consequências práticas, sem parágrafos genéricos ou repetição de fórmulas."
+        "Profundidade mínima do ETP: MERCADO deve comparar alternativas e soluções viáveis por critérios técnicos, econômicos, operacionais e de risco, distinguindo evidências disponíveis de hipóteses; SOLUCAO deve justificar a solução integral e seu ciclo de vida, implantação, suporte, manutenção, compatibilidade e destinação final quando pertinentes; ME_EPP_ETP, GARANTIAS_ETP, MODALIDADE_JUSTIFICATIVA_ETP e CONCLUSAO devem conter motivação individual ligada aos dados e às consequências práticas, sem parágrafos genéricos ou repetição de fórmulas."
     ])
 
     regras_tr = "\n".join([
@@ -156,6 +158,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "O texto deve possuir caráter normativo e operacional; requisitos objetivos, proporcionais e compatíveis com o objeto. Não estabeleça exigência excessiva de qualificação técnica.",
         "REQUISITOS_TR: reproduza exclusivamente os nomes dos documentos adicionais indicados em REQUISITOS_ETP, na mesma ordem e com uma denominação por linha. Retorne somente os nomes, sem numeração, prefixo “Documento”, parênteses, marcadores ou enumeração. Se não houver adicionais, escreva exatamente 'Não há documentos adicionais'. A numeração no formato (Documento XX) será aplicada pelo backend, começando em Documento 11. Use o contexto resumido do ETP que aparece antes das regras desta etapa.",
         "OBRIGACOES_CONTRATADA: apresente obrigações específicas, completas, operacionais e compatíveis com o objeto, sem exigir condições sem fundamento.",
+        "QUALIFICACAO_TECNICA: reproduza a conclusão fundamentada no REQUISITOS_ETP, sem criar exigências novas. Para fornecimento simples de bens comuns, sem serviços especializados ou complexidade relevante, registre a não exigência de atestado e sua justificativa. Só preveja comprovação de capacidade técnica quando houver nexo concreto, utilidade real e proporcionalidade em relação a atividade ou parcela relevante do objeto.",
         "GARANTIAS_TR: resuma as garantias justificadas no ETP, sem criar garantias adicionais.",
         diretriz_execucao,
         "PRAZO_EXEC: redija prazo completo, por extenso e em algarismos, somente quando houver prazo informado.",
@@ -168,11 +171,11 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
             else []
         ),
         amostra_tr,
-        "QUANTIDADE DE PARÁGRAFOS: GARANTIAS_TR: 2 a 3; PARCELAMENTO: 1 a 3; EXECUCAO: 4 a 6; LOCAL: 1 a 2" +
+        "QUANTIDADE DE PARÁGRAFOS: QUALIFICACAO_TECNICA: 3 a 4; GARANTIAS_TR: 2 a 3; PARCELAMENTO: 1 a 3; EXECUCAO: 4 a 6; LOCAL: 1 a 2" +
         ("; AMOSTRA_TR: 4 a 5" if exige_amostra else "") +
         " parágrafos conforme aplicabilidade.",
         "QUANTIDADE DE OBRIGAÇÕES: OBRIGACOES_CONTRATADA: 10 a 30, uma por linha, sem enumerar.",
-        "Profundidade mínima do TR: OBRIGACOES_CONTRATADA devem separar deveres concretos e fiscalizáveis, adequados ao objeto; EXECUCAO deve descrever sequência operacional, ordens de fornecimento/serviço, prazos informados, recebimento, aceite e correção de falhas; AMOSTRA_TR, quando exigida, deve indicar critérios objetivos e procedimento de avaliação. Não invente quantitativos de obrigações, prazos, endereços ou condições."
+        "Profundidade mínima do TR: OBRIGACOES_CONTRATADA devem separar deveres concretos e fiscalizáveis, adequados ao objeto; EXECUCAO deve descrever sequência operacional, ordens de fornecimento/serviço, prazos informados, recebimento, aceite e correção de falhas; QUALIFICACAO_TECNICA deve exigir somente prova indispensável e proporcional; AMOSTRA_TR, quando exigida, deve indicar critérios objetivos e procedimento de avaliação. Não invente quantitativos de obrigações, prazos, endereços ou condições."
     ])
 
     return "\n\n".join([
