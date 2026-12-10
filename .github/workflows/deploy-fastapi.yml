@@ -28,7 +28,7 @@ jobs:
       - name: Install OCR engine
         run: |
           sudo apt-get update
-          sudo apt-get install -y tesseract-ocr tesseract-ocr-por
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-por xvfb x11vnc
 
       - uses: actions/setup-python@v7
         with:
@@ -51,6 +51,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip check
+          python -m playwright install chromium
 
       - name: LICITA.AI backend tests
         working-directory: LICITA.AI
