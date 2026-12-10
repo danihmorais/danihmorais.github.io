@@ -94,8 +94,14 @@ async function pollStatus() {
       notice("login-notice", result.message, "info");
     }
   } catch (error) {
-    if (error.message.includes("inválida") || error.message.includes("expirada")) {
+    if (error.message.includes("inválida") || error.message.includes("expirada") || error.message.includes("inatividade")) {
       stopPolling();
+      state.rfb?.disconnect();
+      state.rfb = null;
+      state.token = null;
+      enableFileStep(false);
+      $("login-button").disabled = false;
+      $("login-button").textContent = "Abrir nova sessão do eCrie";
       notice("login-notice", "A sessão do Publicador expirou. Inicie outra sessão.", "error");
     }
   }
