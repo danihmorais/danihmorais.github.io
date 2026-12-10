@@ -2,7 +2,7 @@ import RFB from "./vendor/novnc/core/rfb.js";
 
 const API_BASE = String(window.PUBLICADOR_CONFIG?.API_BASE_URL || "").replace(/\/+$/, "");
 const $ = (id) => document.getElementById(id);
-const state = { token: null, authenticated: false, file: null, licitacaoId: null, rfb: null, polling: null };
+const state = { token: null, authenticated: false, file: null, licitacaoId: null, rfb: null, polling: null, remoteZoom: 100 };
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -57,9 +57,41 @@ function enableFileStep(connected) {
   $("create-button").disabled = !connected || !state.file;
 }
 
+function setRemoteZoomControls(connected) {
+  for (const id of ["remote-zoom-out", "remote-zoom-in", "remote-zoom-reset"]) {
+    $(id).disabled = !connected;
+  }
+}
+
+function sendRemoteZoomShortcut(keysym) {
+  if (!state.rfb) return;
+  state.rfb.sendKey(0xffe3, undefined, true);
+  state.rfb.sendKey(keysym);
+  state.rfb.sendKey(0xffe3, undefined, false);
+}
+
+function changeRemoteZoom(step) {
+  if (!state.rfb) return;
+  const next = Math.max(70, Math.min(180, state.remoteZoom + step));
+  if (next === state.remoteZoom) return;
+  sendRemoteZoomShortcut(step > 0 ? 0x002b : 0x002d);
+  state.remoteZoom = next;
+  $("remote-zoom-level").textContent = next + "%";
+}
+
+function resetRemoteZoom() {
+  if (!state.rfb) return;
+  sendRemoteZoomShortcut(0x0030);
+  state.remoteZoom = 100;
+  $("remote-zoom-level").textContent = "100%";
+}
+
 function createRemoteViewer(token) {
   $("remote-wrap").hidden = false;
   $("remote-state").textContent = "Conectando…";
+  state.remoteZoom = 100;
+  $("remote-zoom-level").textContent = "100%";
+  setRemoteZoomControls(false);
   const endpoint = new URL(API_BASE + "/api/remote/" + encodeURIComponent(token));
   endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
   state.rfb?.disconnect();
@@ -67,10 +99,23 @@ function createRemoteViewer(token) {
   state.rfb.scaleViewport = true;
   state.rfb.resizeSession = false;
   state.rfb.showDotCursor = true;
-  state.rfb.addEventListener("connect", () => $("remote-state").textContent = "Janela conectada · interaja abaixo");
-  state.rfb.addEventListener("disconnect", () => $("remote-state").textContent = "Janela desconectada");
-  state.rfb.addEventListener("securityfailure", () => $("remote-state").textContent = "Falha na conexão da janela");
+  state.rfb.addEventListener("connect", () => {
+    $("remote-state").textContent = "Janela conectada · interaja abaixo";
+    setRemoteZoomControls(true);
+  });
+  state.rfb.addEventListener("disconnect", () => {
+    $("remote-state").textContent = "Janela desconectada";
+    setRemoteZoomControls(false);
+  });
+  state.rfb.addEventListener("securityfailure", () => {
+    $("remote-state").textContent = "Falha na conexão da janela";
+    setRemoteZoomControls(false);
+  });
 }
+
+$("remote-zoom-out").addEventListener("click", () => changeRemoteZoom(-10));
+$("remote-zoom-in").addEventListener("click", () => changeRemoteZoom(10));
+$("remote-zoom-reset").addEventListener("click", resetRemoteZoom);
 
 async function pollStatus() {
   if (!state.token) return;
