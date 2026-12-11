@@ -659,46 +659,62 @@ def _formatar_data(value: str) -> str:
 def _normalizar_texto_modalidade(text: str) -> str:
     normalized = unicodedata.normalize("NFKD", text)
     normalized = normalized.encode("ascii", "ignore").decode("ascii").casefold()
-    return re.sub(r"\s+", " ", normalized)
+    return re.sub(r"[ \t]+", " ", normalized)
 
 
 def _detectar_tipo_licitacao(text: str) -> str:
     normalized = _normalizar_texto_modalidade(text)
+    candidates: list[tuple[int, int, str]] = []
 
-    if re.search(r"\bchamada\s+publica\b", normalized):
-        return "Chamada Pública"
+    for match in re.finditer(
+        r"\b(chamada\s+publica|concorrencia|dispensa|inexigibilidade|"
+        r"leilao|pregao)\b",
+        normalized,
+    ):
+        start, end = match.span()
+        context = normalized[max(0, start - 55):min(len(normalized), end + 220)]
+        term = match.group(1)
+        detected = ""
 
-    if re.search(r"\bconcorrencia\b", normalized):
-        if re.search(r"\bconcorrencia\b.{0,80}\bpresencial\b|\bpresencial\b.{0,80}\bconcorrencia\b", normalized):
-            return "Concorrência Presencial"
-        if re.search(r"\bconcorrencia\b.{0,80}\beletronica\b|\beletronica\b.{0,80}\bconcorrencia\b", normalized):
-            return "Concorrência Eletrônica"
+        if term.startswith("chamada"):
+            detected = "Chamada Pública"
+        elif term == "concorrencia":
+            if re.search(r"\bconcorrencia\b.{0,80}\bpresencial\b|\bpresencial\b.{0,80}\bconcorrencia\b", context):
+                detected = "Concorrência Presencial"
+            elif re.search(r"\bconcorrencia\b.{0,80}\beletronica\b|\beletronica\b.{0,80}\bconcorrencia\b", context):
+                detected = "Concorrência Eletrônica"
+        elif term == "dispensa":
+            if re.search(r"\bdispensa\b.{0,80}\beletronica\b|\beletronica\b.{0,80}\bdispensa\b", context) or re.search(r"\bbll\b", context):
+                detected = "Dispensa Eletrônica"
+            else:
+                detected = "Dispensa"
+        elif term == "inexigibilidade":
+            detected = "Inexigibilidade"
+        elif term == "leilao":
+            if re.search(r"\bleilao\b.{0,80}\bpresencial\b|\bpresencial\b.{0,80}\bleilao\b", context):
+                detected = "Leilão Presencial"
+            elif re.search(r"\bleilao\b.{0,80}\beletronico\b|\beletronico\b.{0,80}\bleilao\b", context):
+                detected = "Leilão Eletrônico"
+        elif term == "pregao":
+            if re.search(r"\bpregao\b.{0,80}\bpresencial\b|\bpresencial\b.{0,80}\bpregao\b", context):
+                detected = "Pregão Presencial"
+            elif re.search(r"\bpregao\b.{0,80}\beletronico\b|\beletronico\b.{0,80}\bpregao\b", context):
+                detected = "Pregão Eletrônico"
 
-    if re.search(r"\bdispensa\b", normalized):
-        if re.search(r"\bbll\b", normalized) or re.search(
-            r"\bdispensa\b.{0,80}\beletronica\b|\beletronica\b.{0,80}\bdispensa\b",
-            normalized,
-        ):
-            return "Dispensa Eletrônica"
-        return "Dispensa"
+        if not detected:
+            continue
 
-    if re.search(r"\binexigibilidade\b", normalized):
-        return "Inexigibilidade"
+        following = normalized[end:end + 160]
+        has_number = bool(re.search(r"\b(?:n[ºo.]?\s*)?\d{1,6}\s*/\s*\d{4}\b", following))
+        before = normalized[max(0, start - 55):start]
+        has_modality_label = bool(re.search(r"\bmodalidade\s*[:\-]?\s*$", before))
+        score = (3 if has_number else 0) + (5 if has_modality_label else 0)
+        candidates.append((-score, start, detected))
 
-    if re.search(r"\bleilao\b", normalized):
-        if re.search(r"\bleilao\b.{0,80}\bpresencial\b|\bpresencial\b.{0,80}\bleilao\b", normalized):
-            return "Leilão Presencial"
-        if re.search(r"\bleilao\b.{0,80}\beletronico\b|\beletronico\b.{0,80}\bleilao\b", normalized):
-            return "Leilão Eletrônico"
+    if not candidates:
+        return ""
 
-    if re.search(r"\bpregao\b", normalized):
-        if re.search(r"\bpregao\b.{0,80}\bpresencial\b|\bpresencial\b.{0,80}\bpregao\b", normalized):
-            return "Pregão Presencial"
-        if re.search(r"\bpregao\b.{0,80}\beletronico\b|\beletronico\b.{0,80}\bpregao\b", normalized):
-            return "Pregão Eletrônico"
-
-    return ""
-
+    return min(candidates)[2]
 
 def extrair_campos_pdf(
     text: str,
@@ -742,7 +758,7 @@ def extrair_campos_pdf(
         r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
     )
     numero = normalize_number(last(modalidade_pattern))
-    tipo = _detectar_tipo_licitacao(compact)
+    tipo = _detectar_tipo_licitacao(first_page) or _detectar_tipo_licitacao(compact)
 
     valor = last(
         r"VALOR\s+(?:TOTAL\s+)?ESTIMADO(?:\s+TOTAL)?"
@@ -771,9 +787,10 @@ def extrair_campos_pdf(
         except ValueError:
             pass
 
+    tipo_titulo = "Dispensa" if tipo == "Dispensa Eletrônica" else tipo
     titulo = (
         f"Processo Administrativo nº {processo or 'XX/XXXX'} - "
-        f"{tipo or 'XX'} nº {numero or 'XX/XXXX'}"
+        f"{tipo_titulo or 'XX'} nº {numero or 'XX/XXXX'}"
     )
     return {
         "titulo": titulo[:250],
@@ -950,29 +967,113 @@ async def _submit(page: Page, button_name: str) -> None:
     button = page.locator(f'[name="{button_name}"]')
     if await button.count() == 0:
         raise ValueError(f"O botão {button_name} não foi encontrado no eCrie.")
+
+    current_path = urlparse(page.url).path.casefold()
+    click_completed = False
     try:
-        async with page.expect_navigation(wait_until="domcontentloaded", timeout=15000):
-            await button.first.click()
+        async with page.expect_response(
+            lambda response: (
+                response.request.method == "POST"
+                and urlparse(response.url).path.casefold() == current_path
+            ),
+            timeout=25000,
+        ) as response_info:
+            await button.first.click(timeout=20000)
+            click_completed = True
+        response = await response_info.value
+        await response.finished()
     except PlaywrightTimeoutError:
-        # O clique já foi executado. Nunca repete o POST automaticamente.
-        pass
-    await page.wait_for_timeout(700)
+        if not click_completed:
+            raise
+
+    await page.wait_for_timeout(1200)
 
 
-async def _find_licitacao_id(page: Page) -> str | None:
-    query_id = parse_qs(urlparse(page.url).query).get("id", [])
-    if query_id and query_id[0].isdigit():
-        return query_id[0]
-    links = await page.locator('a[href*="Gerenciar.aspx?id="]').evaluate_all(
-        "(els) => els.map((el) => el.href)"
+def _extrair_id_licitacao_url(url: str) -> str | None:
+    for key, values in parse_qs(urlparse(url).query).items():
+        if key.casefold() in {"id", "idlicitacao", "licitacaoid", "id_licitacao"}:
+            if values and values[0].isdigit():
+                return values[0]
+    return None
+
+
+async def _find_licitacao_id(
+    page: Page,
+    titulo: str = "",
+    numero: str = "",
+    processo: str = "",
+) -> str | None:
+    current_path = urlparse(page.url).path.casefold()
+    if "licitacoes" in current_path or "licitacao" in current_path:
+        current_id = _extrair_id_licitacao_url(page.url)
+        if current_id:
+            return current_id
+
+    expected = [
+        _normalizar_texto_modalidade(value).strip()
+        for value in (titulo, numero, processo)
+        if value and len(value.strip()) >= 4
+    ]
+    links = await page.locator("a[href]").evaluate_all(
+        """(els) => els.map((el) => ({
+            href: el.href,
+            text: (el.innerText || el.textContent || "").trim(),
+            rowText: (el.closest("tr")?.innerText ||
+                el.closest("[data-licitacao-id]")?.innerText || "").trim()
+        }))"""
     )
-    for href in reversed(links):
-        value = parse_qs(urlparse(href).query).get("id", [])
-        if value and value[0].isdigit():
-            return value[0]
-    match = re.search(r"Gerenciar\.aspx\?id=(\d+)", await page.content(), re.IGNORECASE)
-    return match.group(1) if match else None
+    candidates: list[tuple[int, int, str]] = []
+    for index, link in enumerate(links):
+        parsed = urlparse(link.get("href", ""))
+        if "gerenciar.aspx" not in parsed.path.casefold() and "licitacao" not in parsed.path.casefold():
+            continue
+        candidate_id = _extrair_id_licitacao_url(link.get("href", ""))
+        if not candidate_id:
+            continue
+        row_text = _normalizar_texto_modalidade(
+            (link.get("rowText") or "") + " " + (link.get("text") or "")
+        )
+        score = sum(1 for value in expected if value in row_text)
+        candidates.append((score, index, candidate_id))
 
+    matching = [item for item in candidates if item[0] > 0]
+    if matching:
+        return max(matching)[2]
+    if candidates:
+        return max(candidates)[2]
+
+    controls = await page.locator(
+        'input[type="hidden"], [data-licitacao-id], [data-id]'
+    ).evaluate_all(
+        """(els) => els.map((el) => ({
+            name: (el.name || "") + " " + (el.id || ""),
+            value: el.value || el.getAttribute("data-licitacao-id") ||
+                el.getAttribute("data-id") || "",
+            rowText: (el.closest("tr")?.innerText || "").trim()
+        }))"""
+    )
+    for control in controls:
+        identity = (control.get("name") or "").casefold()
+        value = str(control.get("value") or "").strip()
+        row_text = _normalizar_texto_modalidade(control.get("rowText") or "")
+        row_matches = any(item in row_text for item in expected)
+        if (
+            value.isdigit()
+            and re.search(r"licit|id", identity)
+            and (row_matches or "licitacao" in identity)
+        ):
+            return value
+
+    content = html.unescape(await page.content())
+    patterns = (
+        r"Gerenciar\.aspx[^\"'<>\\s]*?[?&](?:id|idlicitacao|licitacaoid)=([0-9]+)",
+        r"(?:idlicitacao|licitacaoid|id_licitacao)\\s*[:=]\\s*[\"']?([0-9]+)",
+    )
+    for pattern in patterns:
+        matches = re.findall(pattern, content, re.IGNORECASE)
+        if matches:
+            return matches[-1]
+    return None
 
 @app.get("/api/health")
 async def health():
@@ -1182,13 +1283,32 @@ async def cadastrar(
             await _select(page, prefix + "ddlPrioridadePesquisa", "N")
             session.creation_pending = True
             await _submit(page, prefix + "btnAcao")
-            licitacao_id = await _find_licitacao_id(page)
+            licitacao_id = None
+            for _ in range(8):
+                licitacao_id = await _find_licitacao_id(
+                    page,
+                    data.titulo,
+                    data.numero,
+                    data.processo,
+                )
+                if licitacao_id:
+                    break
+                await page.wait_for_timeout(500)
+
             if not licitacao_id:
                 session.status_message = (
-                    "O formulário foi enviado, mas o eCrie não retornou o identificador. "
-                    "Confira a janela remota antes de repetir o cadastro."
+                    "O formulário foi enviado ao eCrie, mas o identificador ainda não pôde "
+                    "ser localizado automaticamente. Como o cadastro pode já ter sido criado, "
+                    "uma nova tentativa foi bloqueada para evitar duplicidade. Confira o registro "
+                    "no portal antes de qualquer novo envio."
                 )
-                raise HTTPException(status_code=409, detail=session.status_message)
+                return {
+                    "status": "pending_id",
+                    "message": session.status_message,
+                    "licitacao_id": None,
+                    "attachment_options": [],
+                }
+
             session.licitacao_id = licitacao_id
             session.creation_pending = False
             await page.goto(f"{LICITACAO_URL}?id={licitacao_id}", wait_until="domcontentloaded")
