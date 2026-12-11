@@ -25,8 +25,11 @@ from pydantic import BaseModel, Field, ValidationError
 from pypdf import PdfReader
 from docx import Document as WordDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml.ns import qn
 from docx.table import Table as WordTable
+from docx.text.hyperlink import Hyperlink as WordHyperlink
 from docx.text.paragraph import Paragraph as WordParagraph
+from docx.text.run import Run as WordRun
 from playwright.async_api import Browser, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError, async_playwright
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -690,26 +693,50 @@ def _formatar_hora(value: str) -> str:
     return hora
 
 
+def _style_chain(style):
+    while style is not None:
+        yield style
+        style = style.base_style
+
+
 def _valor_estilo_word(run, paragraph, attribute: str):
-    run_source = run if hasattr(run, attribute) else run.font
-    value = getattr(run_source, attribute)
+    value = getattr(run, attribute, None)
     if value is not None:
         return value
-    try:
-        value = getattr(run.style.font, attribute)
-    except Exception:
-        value = None
+
+    value = getattr(run.font, attribute, None)
     if value is not None:
         return value
-    try:
-        return getattr(paragraph.style.font, attribute)
-    except Exception:
-        return None
+
+    for style in _style_chain(run.style):
+        value = getattr(style.font, attribute, None)
+        if value is not None:
+            return value
+
+    for style in _style_chain(paragraph.style):
+        value = getattr(style.font, attribute, None)
+        if value is not None:
+            return value
+
+    return None
+
+
+def _valor_formatacao_paragrafo(paragraph, attribute: str):
+    value = getattr(paragraph.paragraph_format, attribute, None)
+    if value is not None:
+        return value
+
+    for style in _style_chain(paragraph.style):
+        value = getattr(style.paragraph_format, attribute, None)
+        if value is not None:
+            return value
+
+    return None
 
 
 def _formatar_run_word(run, paragraph) -> str:
     text = html.escape(run.text, quote=False)
-    text = text.replace("\t", "&emsp;").replace("\n", "<br>")
+    text = text.replace("\\t", "&emsp;").replace("\\n", "<br>")
     if not text:
         return ""
 
@@ -744,7 +771,21 @@ def _formatar_run_word(run, paragraph) -> str:
     if small_caps:
         styles.append("font-variant:small-caps")
 
-    for font in (run.font, run.style.font, paragraph.style.font):
+    run_properties = run._r.rPr
+    if run_properties is not None:
+        character_spacing = run_properties.find(qn("w:spacing"))
+        if character_spacing is not None:
+            spacing_value = character_spacing.get(qn("w:val"))
+            if spacing_value is not None:
+                try:
+                    styles.append(f"letter-spacing:{int(spacing_value) / 20:g}pt")
+                except ValueError:
+                    pass
+
+    style_fonts = [run.font]
+    style_fonts.extend(style.font for style in _style_chain(run.style))
+    style_fonts.extend(style.font for style in _style_chain(paragraph.style))
+    for font in style_fonts:
         try:
             rgb = font.color.rgb
         except Exception:
@@ -760,16 +801,33 @@ def _formatar_run_word(run, paragraph) -> str:
     return text
 
 
-def _formatar_paragrafo_word(paragraph) -> str:
+def _formatar_hyperlink_word(hyperlink: WordHyperlink, paragraph) -> str:
     contents = "".join(
         _formatar_run_word(run, paragraph)
-        for run in paragraph.runs
+        for run in hyperlink.runs
     )
+    target = (hyperlink.url or "").strip()
+    if not target:
+        return contents
+    parsed = urlparse(target)
+    if parsed.scheme.casefold() not in {"http", "https", "mailto"}:
+        return contents
+    return '<a href="' + html.escape(target, quote=True) + '">' + contents + "</a>"
+
+
+def _formatar_paragrafo_word(paragraph) -> str:
+    contents_parts = []
+    for item in paragraph.iter_inner_content():
+        if isinstance(item, WordRun):
+            contents_parts.append(_formatar_run_word(item, paragraph))
+        elif isinstance(item, WordHyperlink):
+            contents_parts.append(_formatar_hyperlink_word(item, paragraph))
+    contents = "".join(contents_parts)
     if not contents:
         contents = "&nbsp;"
 
     style_name = (paragraph.style.name or "").strip().casefold()
-    heading = re.match(r"heading\s+([1-6])", style_name)
+    heading = re.match(r"heading\\s+([1-6])", style_name)
     if heading:
         tag = "h" + heading.group(1)
     elif style_name == "title":
@@ -780,15 +838,16 @@ def _formatar_paragrafo_word(paragraph) -> str:
         tag = "p"
 
     styles = []
-    alignment = paragraph.alignment
+    alignment = _valor_formatacao_paragrafo(paragraph, "alignment")
     if alignment == WD_ALIGN_PARAGRAPH.CENTER:
         styles.append("text-align:center")
     elif alignment == WD_ALIGN_PARAGRAPH.RIGHT:
         styles.append("text-align:right")
     elif alignment == WD_ALIGN_PARAGRAPH.JUSTIFY:
         styles.append("text-align:justify")
+    elif alignment == WD_ALIGN_PARAGRAPH.LEFT:
+        styles.append("text-align:left")
 
-    paragraph_format = paragraph.paragraph_format
     for attribute, css_name in (
         ("left_indent", "margin-left"),
         ("right_indent", "margin-right"),
@@ -796,14 +855,24 @@ def _formatar_paragrafo_word(paragraph) -> str:
         ("space_before", "margin-top"),
         ("space_after", "margin-bottom"),
     ):
-        value = getattr(paragraph_format, attribute)
+        value = _valor_formatacao_paragrafo(paragraph, attribute)
         if value is not None:
             styles.append(f"{css_name}:{value.pt:g}pt")
-    line_spacing = paragraph_format.line_spacing
+        elif attribute == "space_before":
+            styles.append("margin-top:0pt")
+        elif attribute == "space_after":
+            styles.append("margin-bottom:0pt")
+
+    line_spacing = _valor_formatacao_paragrafo(paragraph, "line_spacing")
     if isinstance(line_spacing, (int, float)):
         styles.append(f"line-height:{line_spacing:g}")
     elif line_spacing is not None:
         styles.append(f"line-height:{line_spacing.pt:g}pt")
+
+    if _valor_formatacao_paragrafo(paragraph, "page_break_before"):
+        styles.append("page-break-before:always")
+    if _valor_formatacao_paragrafo(paragraph, "keep_together"):
+        styles.append("page-break-inside:avoid")
 
     style_attribute = ' style="' + ";".join(styles) + '"' if styles else ""
     return f"<{tag}{style_attribute}>{contents}</{tag}>"
