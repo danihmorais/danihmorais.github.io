@@ -524,7 +524,19 @@ class BrowserSession:
                     const top = Math.min(...rects.map((r) => r.top));
                     const bottom = Math.max(...rects.map((r) => r.bottom));
 
-                    const whiteColumnRight = 475;
+                    const loginInput = fields[0];
+                    let whiteContainer = loginInput.parentElement;
+                    while (whiteContainer && whiteContainer !== document.body) {
+                        const rect = whiteContainer.getBoundingClientRect();
+                        if (rect.width >= 380 && rect.width <= 600) {
+                            break;
+                        }
+                        whiteContainer = whiteContainer.parentElement;
+                    }
+                    const whiteColumnRight = whiteContainer && whiteContainer !== document.body
+                        ? Math.floor(whiteContainer.getBoundingClientRect().right) - 4
+                        : 470;
+
                     const chromeBarHeight = window.outerHeight - window.innerHeight;
                     const offsetY = chromeBarHeight > 0 ? chromeBarHeight : 82;
 

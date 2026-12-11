@@ -120,7 +120,7 @@ function updateRemoteFocusZoom() {
   const measuredFocus = state.remoteFocus || {
     x: 0,
     y: 165,
-    width: 475,
+    width: 470,
     height: 690
   };
   if (!display || !display.width || !display.height) return false;
@@ -131,7 +131,7 @@ function updateRemoteFocusZoom() {
 
   const focusX = Math.max(0, Number(measuredFocus.x) || 0);
   const focusY = Math.max(0, Number(measuredFocus.y) || 0);
-  const focusWidth = Math.max(1, Math.min(display.width - focusX, Number(measuredFocus.width) || 475));
+  const focusWidth = Math.max(1, Math.min(display.width - focusX, Number(measuredFocus.width) || 470));
   const focusHeight = Math.max(1, Math.min(display.height - focusY, Number(measuredFocus.height) || 690));
 
   const scale = Math.min(
@@ -146,6 +146,7 @@ function updateRemoteFocusZoom() {
   state.rfb.scaleViewport = false;
   state.rfb.clipViewport = true;
   state.rfb.dragViewport = false;
+
   display.viewportChangeSize(viewportWidth, viewportHeight);
   display.scale = scale;
 
@@ -159,6 +160,14 @@ function updateRemoteFocusZoom() {
   ));
   const current = display._viewportLoc || { x: 0, y: 0 };
   display.viewportChangePos(targetX - current.x, targetY - current.y);
+
+  const canvas = screen.querySelector("canvas");
+  if (canvas) {
+    canvas.style.width = Math.round(viewportWidth * scale) + "px";
+    canvas.style.height = Math.round(viewportHeight * scale) + "px";
+    canvas.style.margin = "0 auto";
+    canvas.style.display = "block";
+  }
 
   state.remoteViewMode = "fixed-focus";
   return true;
@@ -199,8 +208,14 @@ function createRemoteViewer(token, focus) {
   state.rfb.addEventListener("connect", async () => {
     if (updateRemoteFocusZoom()) {
       $("remote-state").textContent = "Janela conectada · enquadramento fixo";
+      setTimeout(updateRemoteFocusZoom, 150);
     } else {
       showRemoteFullScreen();
+    }
+  });
+  state.rfb.addEventListener("desktopname", () => {
+    if (state.remoteViewMode === "fixed-focus") {
+      updateRemoteFocusZoom();
     }
   });
   state.rfb.addEventListener("disconnect", () => {
