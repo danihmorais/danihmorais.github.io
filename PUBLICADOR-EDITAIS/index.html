@@ -30,25 +30,17 @@
         <span class="state" id="login-state">Desconectado</span>
       </div>
       <form id="login-form" class="login-form">
-        <p class="login-instructions">O Chromium será aberto sem preenchimento automático. Na janela remota, selecione São Paulo e São Francisco, informe seu usuário e sua senha, conclua a verificação do Cloudflare e clique em Acessar.</p>
+        <p class="login-instructions">O Publicador selecionará automaticamente São Paulo e São Francisco. Na janela remota, informe seu usuário e sua senha, conclua a verificação do Cloudflare e clique em Acessar.</p>
         <button class="primary" type="submit" id="login-button">Abrir Chromium convencional</button>
       </form>
       <div class="notice info" id="login-notice">O Publicador só conectará a automação ao navegador depois que detectar a área autenticada do eCrie.</div>
       <div class="remote-wrap" id="remote-wrap" hidden>
         <div class="remote-heading"><span><i class="live-dot"></i> Janela do eCrie</span><span id="remote-state">Aguardando login…</span><button type="button" id="logout-button" class="ghost">Encerrar sessão</button></div>
         <div class="remote-tools">
-          <span>Zoom da janela remota</span>
-          <div class="remote-zoom-actions">
-            <button type="button" id="remote-zoom-out" class="zoom-button" aria-label="Diminuir zoom" title="Diminuir zoom" disabled>−</button>
-            <span id="remote-zoom-level" aria-live="polite">100%</span>
-            <button type="button" id="remote-zoom-in" class="zoom-button" aria-label="Aumentar zoom" title="Aumentar zoom" disabled>+</button>
-            <button type="button" id="remote-zoom-reset" class="ghost" disabled>Restaurar zoom</button>
-            <button type="button" id="remote-focus" class="ghost" disabled>Centralizar visualização</button>
-            <button type="button" id="remote-view-full" class="ghost" disabled>Tela inteira</button>
-          </div>
+          <span>Enquadramento fixo nos campos de login e na verificação.</span>
         </div>
         <div class="remote-screen" id="remote-screen"></div>
-        <div class="remote-footer">Faça todo o login manualmente nesta janela. Use o zoom e arraste a visualização se necessário. O Playwright só será conectado depois que o eCrie abrir uma página autenticada. A sessão e o perfil temporário serão encerrados junto com o Publicador.</div>
+        <div class="remote-footer">São Paulo e São Francisco são selecionados automaticamente. Informe suas credenciais e resolva o Cloudflare manualmente. O enquadramento é fixo, sem zoom ou arraste.</div>
       </div>
     </section>
     <section class="step-card locked" id="file-card">
