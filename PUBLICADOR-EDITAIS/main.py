@@ -38,7 +38,6 @@ LISTAGEM_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Listagem.asp
 ALLOWED_ORIGIN = "https://danihmorais.github.io"
 MAX_PDF_BYTES = 40 * 1024 * 1024
 MAX_DOCX_BYTES = 40 * 1024 * 1024
-ANEXO_TITULO_PADRAO = "Edital"
 SESSION_IDLE_SECONDS = 30 * 60
 
 app = FastAPI(title="Publicador de Editais", docs_url=None, redoc_url=None)
@@ -2083,7 +2082,7 @@ async def anexar(
             prefix = "ctl00$cphConteudoPagina$"
             await _fill(page, prefix + "txtDataAnexo", _formatar_data(attachment.data_anexo))
             await _fill(page, prefix + "txtHoraAnexo", attachment.hora_anexo)
-            await _fill(page, prefix + "txtTituloAnexo", ANEXO_TITULO_PADRAO)
+            await _fill(page, prefix + "txtTituloAnexo", attachment.titulo_anexo)
             await _fill(page, prefix + "txtObservacaoAnexo", attachment.observacao)
             await _select(page, prefix + "ddlTipoLicitacaoAnexo", attachment.tipo_anexo, required=True)
             visible = page.locator(f'input[name="{prefix}chkVisivelAnexo"]')
