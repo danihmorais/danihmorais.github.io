@@ -124,7 +124,7 @@ function updateRemoteFocusZoom() {
     screenWidth / display.width,
     screenHeight / display.height
   );
-  const scale = Math.max(minimumScale, Math.min(3.2, fitScale));
+  const scale = Math.max(minimumScale, Math.min(3.2, fitScale * 1.08));
   const viewportWidth = Math.max(
     1,
     Math.min(display.width, Math.ceil(screenWidth / scale))
@@ -166,6 +166,19 @@ function showRemoteFullScreen() {
   state.rfb.scaleViewport = true;
   $("remote-state").textContent = "Janela conectada · tela inteira";
 }
+
+function forwardNumpadDigits(event) {
+  const match = /^Numpad([0-9])$/.exec(event.code || "");
+  if (!match || !state.rfb) return;
+
+  const digit = match[1];
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  state.rfb.sendKey(0x30 + Number(digit), "Digit" + digit, event.type === "keydown");
+}
+
+$("remote-screen").addEventListener("keydown", forwardNumpadDigits, true);
+$("remote-screen").addEventListener("keyup", forwardNumpadDigits, true);
 
 function createRemoteViewer(token, focus) {
   $("remote-wrap").hidden = false;
@@ -379,6 +392,15 @@ $("create-button").addEventListener("click", async () => {
   form.append("metadata_json", JSON.stringify(metadata));
   try {
     const result = await api("/api/cadastrar", { method: "POST", body: form });
+    if (result.status === "pending_id") {
+      state.licitacaoId = null;
+      $("created-summary").hidden = false;
+      $("created-summary").textContent = result.message;
+      $("create-button").disabled = true;
+      $("create-button").textContent = "Cadastro enviado · confira no eCrie";
+      notice("create-notice", result.message, "info");
+      return;
+    }
     state.licitacaoId = result.licitacao_id;
     $("created-summary").hidden = false;
     $("created-summary").textContent = "Licitação cadastrada. Identificador interno do eCrie: " + state.licitacaoId + ".";
