@@ -17,7 +17,7 @@ import unicodedata
 import urllib.request
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -1233,51 +1233,6 @@ async def _submit(page: Page, button_name: str) -> None:
     )
 
 
-def _extrair_id_licitacao_url(url: str) -> str | None:
-    for key, values in parse_qs(urlparse(url).query).items():
-        if key.casefold() in {"id", "idlicitacao", "licitacaoid", "id_licitacao"}:
-            if values and values[0].isdigit():
-                return values[0]
-    return None
-
-
-def _id_por_correspondencia(
-    links: list[dict[str, str]],
-    titulo: str = "",
-    numero: str = "",
-    processo: str = "",
-) -> str | None:
-    expected = [
-        _normalizar_texto_modalidade(value).strip()
-        for value in (titulo, numero, processo)
-        if value and len(value.strip()) >= 4
-    ]
-    candidates: list[tuple[int, str]] = []
-    for link in links:
-        candidate_id = _extrair_id_licitacao_url(link.get("href", ""))
-        if not candidate_id:
-            continue
-        parsed = urlparse(link.get("href", ""))
-        if "/licitacoes/" not in parsed.path.casefold():
-            continue
-        row_text = _normalizar_texto_modalidade(
-            (link.get("rowText") or "") + " " + (link.get("text") or "")
-        )
-        score = sum(1 for value in expected if value in row_text)
-        if score:
-            candidates.append((score, candidate_id))
-
-    if not candidates:
-        return None
-    best_score = max(score for score, _ in candidates)
-    best_ids = {
-        candidate_id
-        for score, candidate_id in candidates
-        if score == best_score
-    }
-    return str(max(int(candidate_id) for candidate_id in best_ids))
-
-
 def _confirmacao_gravacao(text: str) -> bool:
     normalized = _normalizar_texto_modalidade(text)
     return "dados gravados com sucesso" in normalized
@@ -1301,197 +1256,188 @@ def _id_por_titulo_em_linhas(rows: list[dict[str, str]], titulo: str) -> str | N
     return str(max(candidates)) if candidates else None
 
 
-async def _abrir_lista_licitacoes(page: Page) -> dict[str, object]:
+async def _pesquisar_lista_licitacoes(
+    page: Page,
+    titulo: str,
+    tentativa: int = 1,
+) -> dict[str, object]:
     before_url = page.url
-    await page.goto(LISTAGEM_URL, wait_until="domcontentloaded")
-    await page.wait_for_timeout(700)
     try:
-        page_title = await page.title()
-    except Exception:
-        page_title = ""
-    return {
-        "requested_url": LISTAGEM_URL,
-        "before_url": before_url,
-        "after_url": page.url,
-        "page_title": page_title,
-        "opened": urlparse(page.url).path.casefold().endswith("/licitacoes/listagem.aspx"),
-    }
-
-
-async def _pesquisar_lista_licitacoes(page: Page, titulo: str) -> dict[str, object]:
-    if not urlparse(page.url).path.casefold().endswith("/licitacoes/listagem.aspx"):
         await page.goto(LISTAGEM_URL, wait_until="domcontentloaded")
-        await page.wait_for_timeout(500)
-
-    fields = await page.locator('input:not([type="hidden"]), textarea').evaluate_all(
-        """(els) => els.map((el, index) => {
-            const rect = el.getBoundingClientRect();
-            const style = getComputedStyle(el);
-            const labels = Array.from(el.labels || []).map(label =>
-                (label.innerText || label.textContent || "").trim()
-            );
-            const container = el.closest(
-                "tr, .form-group, .form-field, .row, fieldset, .input-group"
-            );
-            return {
-                index,
-                tag: el.tagName.toLowerCase(),
-                type: el.type || "",
-                id: el.id || "",
-                name: el.name || "",
-                placeholder: el.getAttribute("placeholder") || "",
-                title: el.getAttribute("title") || "",
-                ariaLabel: el.getAttribute("aria-label") || "",
-                labels,
-                context: (container?.innerText || "").trim().slice(0, 180),
-                visible: rect.width > 0 && rect.height > 0 &&
-                    style.display !== "none" && style.visibility !== "hidden",
-                disabled: !!el.disabled,
-                readOnly: !!el.readOnly
-            };
-        })"""
-    )
-
-    candidates = []
-    for field in fields:
-        if not field.get("visible") or field.get("disabled") or field.get("readOnly"):
-            continue
-        if field.get("type", "").casefold() in {"password", "hidden", "checkbox", "radio", "file", "submit", "button"}:
-            continue
-        direct = " ".join(
-            [
-                field.get("id", ""),
-                field.get("name", ""),
-                field.get("placeholder", ""),
-                field.get("title", ""),
-                field.get("ariaLabel", ""),
-                " ".join(field.get("labels") or []),
-            ]
+        await page.wait_for_timeout(700)
+        page_title = await page.title()
+        current = urlparse(page.url)
+        opened = (
+            (current.hostname or "").casefold() == "ecrie.com.br"
+            and current.path.casefold().endswith("/licitacoes/listagem.aspx")
         )
-        normalized_direct = _normalizar_texto_modalidade(direct)
-        normalized_context = _normalizar_texto_modalidade(field.get("context", ""))
-        score = 0
-        if "titulo" in normalized_direct:
-            score += 150
-        elif "titulo" in normalized_context and re.search(
-            r"pesquis|buscar|consulta|filtro|titulo", normalized_direct
-        ):
-            score += 70
-        if "id" in normalized_direct and "titulo" not in normalized_direct:
-            score -= 80
-        if re.search(r"pesquis|buscar|consulta|filtro", normalized_direct):
-            score += 15
-        if "licitacao" in normalized_direct:
-            score += 10
-        if field.get("type", "").casefold() == "search":
-            score += 10
-        if score > 0:
-            candidates.append((score, field))
+        if not opened:
+            result = {
+                "tentativa": tentativa,
+                "requested_url": LISTAGEM_URL,
+                "before_url": before_url,
+                "after_url": page.url,
+                "page_title": page_title,
+                "opened": False,
+                "searched": False,
+                "reason": "redirecionamento_ou_falha_ao_abrir_listagem",
+                "body_excerpt": (await page.locator("body").inner_text())[:2500],
+            }
+            print(
+                "[PUBLICADOR] CONSULTA_LISTAGEM "
+                + json.dumps(result, ensure_ascii=False, default=str),
+                flush=True,
+            )
+            return result
 
-    diagnostics = {
-        "url": page.url,
-        "fields": fields[:30],
-    }
-    if not candidates:
-        return {
-            "searched": False,
-            "reason": "campo_de_pesquisa_por_titulo_nao_encontrado",
-            **diagnostics,
-        }
+        fields = await page.locator('input:not([type="hidden"]), textarea').evaluate_all(
+            """(els) => els.map((el, index) => {
+                const rect = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                const labels = Array.from(el.labels || []).map(label =>
+                    (label.innerText || label.textContent || "").trim()
+                );
+                const container = el.closest(
+                    "tr, .form-group, .form-field, .row, fieldset, .input-group"
+                );
+                return {
+                    index,
+                    tag: el.tagName.toLowerCase(),
+                    type: el.type || "",
+                    id: el.id || "",
+                    name: el.name || "",
+                    placeholder: el.getAttribute("placeholder") || "",
+                    title: el.getAttribute("title") || "",
+                    ariaLabel: el.getAttribute("aria-label") || "",
+                    labels,
+                    context: (container?.innerText || "").trim().slice(0, 180),
+                    visible: rect.width > 0 && rect.height > 0 &&
+                        style.display !== "none" && style.visibility !== "hidden",
+                    disabled: !!el.disabled,
+                    readOnly: !!el.readOnly
+                };
+            })"""
+        )
 
-    _, selected = max(candidates, key=lambda item: item[0])
-    field_locator = page.locator('input:not([type="hidden"]), textarea').nth(
-        int(selected["index"])
-    )
-    await field_locator.fill(titulo)
+        candidates = []
+        for field in fields:
+            if not field.get("visible") or field.get("disabled") or field.get("readOnly"):
+                continue
+            if field.get("type", "").casefold() in {
+                "password", "hidden", "checkbox", "radio", "file", "submit", "button"
+            }:
+                continue
+            direct = " ".join(
+                [
+                    field.get("id", ""),
+                    field.get("name", ""),
+                    field.get("placeholder", ""),
+                    field.get("title", ""),
+                    field.get("ariaLabel", ""),
+                    " ".join(field.get("labels") or []),
+                ]
+            )
+            normalized_direct = _normalizar_texto_modalidade(direct)
+            normalized_context = _normalizar_texto_modalidade(field.get("context", ""))
+            score = 0
+            if "titulo" in normalized_direct:
+                score += 150
+            elif "titulo" in normalized_context and re.search(
+                r"pesquis|buscar|consulta|filtro|titulo", normalized_direct
+            ):
+                score += 70
+            if "id" in normalized_direct and "titulo" not in normalized_direct:
+                score -= 80
+            if re.search(r"pesquis|buscar|consulta|filtro", normalized_direct):
+                score += 15
+            if "licitacao" in normalized_direct:
+                score += 10
+            if field.get("type", "").casefold() == "search":
+                score += 10
+            if score > 0:
+                candidates.append((score, field))
 
-    button_selector = 'input[type="submit"], input[type="button"], button, [role="button"], a'
-    buttons = await page.locator(button_selector).evaluate_all(
-        """(els) => els.map((el, index) => {
-            const rect = el.getBoundingClientRect();
-            const style = getComputedStyle(el);
-            return {
-                index,
-                text: (el.innerText || el.textContent || el.value || "").trim(),
-                id: el.id || "",
-                name: el.name || "",
-                title: el.getAttribute("title") || "",
-                ariaLabel: el.getAttribute("aria-label") || "",
-                visible: rect.width > 0 && rect.height > 0 &&
-                    style.display !== "none" && style.visibility !== "hidden"
-            };
-        })"""
-    )
-    search_buttons = []
-    for button in buttons:
-        if not button.get("visible"):
-            continue
-        label = _normalizar_texto_modalidade(
-            " ".join(
-                (
-                    button.get("text", ""),
-                    button.get("id", ""),
-                    button.get("name", ""),
-                    button.get("title", ""),
-                    button.get("ariaLabel", ""),
+        if not candidates:
+            result = {
+                "tentativa": tentativa,
+                "requested_url": LISTAGEM_URL,
+                "before_url": before_url,
+                "after_url": page.url,
+                "page_title": page_title,
+                "opened": True,
+                "searched": False,
+                "reason": "campo_de_pesquisa_por_titulo_nao_encontrado",
+                "fields": fields[:50],
+                "body_excerpt": (await page.locator("body").inner_text())[:3500],
+            }
+            print(
+                "[PUBLICADOR] CONSULTA_LISTAGEM "
+                + json.dumps(result, ensure_ascii=False, default=str),
+                flush=True,
+            )
+            return result
+
+        _, selected = max(candidates, key=lambda item: item[0])
+        field_locator = page.locator('input:not([type="hidden"]), textarea').nth(
+            int(selected["index"])
+        )
+        await field_locator.fill(titulo)
+
+        button_selector = (
+            'input[type="submit"], input[type="button"], button, [role="button"], a'
+        )
+        buttons = await page.locator(button_selector).evaluate_all(
+            """(els) => els.map((el, index) => {
+                const rect = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                return {
+                    index,
+                    text: (el.innerText || el.textContent || el.value || "").trim(),
+                    id: el.id || "",
+                    name: el.name || "",
+                    title: el.getAttribute("title") || "",
+                    ariaLabel: el.getAttribute("aria-label") || "",
+                    visible: rect.width > 0 && rect.height > 0 &&
+                        style.display !== "none" && style.visibility !== "hidden"
+                };
+            })"""
+        )
+        search_buttons = []
+        for button in buttons:
+            if not button.get("visible"):
+                continue
+            label = _normalizar_texto_modalidade(
+                " ".join(
+                    (
+                        button.get("text", ""),
+                        button.get("id", ""),
+                        button.get("name", ""),
+                        button.get("title", ""),
+                        button.get("ariaLabel", ""),
+                    )
                 )
             )
-        )
-        if re.search(r"pesquis|buscar|consultar|filtrar|localizar|procurar", label):
-            search_buttons.append(button)
+            if re.search(
+                r"pesquis|buscar|consultar|filtrar|localizar|procurar", label
+            ):
+                search_buttons.append(button)
 
-    if search_buttons:
-        selected_button = search_buttons[0]
-        await page.locator(button_selector).nth(
-            int(selected_button["index"])
-        ).click(timeout=10000)
-        action = {"type": "click", "button": selected_button}
-    else:
-        await field_locator.press("Enter")
-        action = {"type": "enter"}
+        if search_buttons:
+            selected_button = search_buttons[0]
+            await page.locator(button_selector).nth(
+                int(selected_button["index"])
+            ).click(timeout=10000)
+            action = {"type": "click", "button": selected_button}
+        else:
+            await field_locator.press("Enter")
+            action = {"type": "enter"}
 
-    try:
-        await page.wait_for_load_state("domcontentloaded", timeout=5000)
-    except PlaywrightTimeoutError:
-        pass
-    await page.wait_for_timeout(1000)
-    result_tables = await page.locator("table").evaluate_all(
-        """(tables) => tables.slice(0, 5).map(table => {
-            const rows = Array.from(table.querySelectorAll("tr"));
-            const header = rows.find(row =>
-                Array.from(row.querySelectorAll(":scope > th")).length > 0
-            ) || rows[0];
-            return {
-                headers: Array.from(header?.querySelectorAll(":scope > th, :scope > td") || [])
-                    .map(cell => (cell.innerText || "").trim()),
-                rows: rows.slice(header ? 1 : 0, 13).map(row =>
-                    (row.innerText || "").trim().slice(0, 350)
-                )
-            };
-        })"""
-    )
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=5000)
+        except PlaywrightTimeoutError:
+            pass
+        await page.wait_for_timeout(1300)
 
-    return {
-        "searched": True,
-        "title": titulo,
-        "field": selected,
-        "action": action,
-        "after_url": page.url,
-        "result_tables": result_tables,
-    }
-
-def _is_gerenciar_path(path: str) -> bool:
-    return path.casefold().rstrip("/").endswith("/gerenciar.aspx")
-
-
-async def _find_licitacao_id(
-    page: Page,
-    titulo: str = "",
-    numero: str = "",
-    processo: str = "",
-) -> str | None:
-    current_path = urlparse(page.url).path.casefold()
-    if current_path.endswith("/licitacoes/listagem.aspx"):
         rows = await page.locator("tr, [role='row']").evaluate_all(
             """(elements) => {
                 const normalize = (value) => (value || "")
@@ -1500,18 +1446,20 @@ async def _find_licitacao_id(
                     .toLowerCase()
                     .replace(/\\s+/g, " ")
                     .trim();
-                const rows = [];
+                const output = [];
                 for (const row of elements) {
-                    const cells = Array.from(row.querySelectorAll(":scope > td, :scope > th"));
-                    if (!cells.length || cells.some(cell => cell.tagName === "TH")) continue;
+                    const cells = Array.from(row.querySelectorAll(
+                        ":scope > td, :scope > th, :scope > [role='gridcell'], :scope > [role='columnheader']"
+                    ));
+                    if (!cells.length) continue;
                     const table = row.closest("table");
                     const tableRows = table ? Array.from(table.querySelectorAll("tr")) : [];
                     const headerRow = tableRows.find(candidate =>
                         Array.from(candidate.querySelectorAll(":scope > th")).length > 0
                     ) || tableRows.find(candidate => {
-                        const headerText = normalize(candidate.innerText);
-                        return headerText.includes("titulo") &&
-                            /(^|\\s)(id|codigo|identificador)(\\s|$)/.test(headerText);
+                        const value = normalize(candidate.innerText);
+                        return value.includes("titulo") &&
+                            /(^|\\s)(id|codigo|identificador)(\\s|$)/.test(value);
                     });
                     const headers = headerRow
                         ? Array.from(headerRow.querySelectorAll(":scope > th, :scope > td"))
@@ -1527,105 +1475,154 @@ async def _find_licitacao_id(
                         header.includes("id licitacao")
                     );
                     const rowText = (row.innerText || "").trim();
-                    const title = titleIndex >= 0 && cells[titleIndex]
-                        ? (cells[titleIndex].innerText || "").trim()
+                    const cellTexts = cells.map(cell =>
+                        (cell.innerText || cell.textContent || "").trim()
+                    );
+                    const title = titleIndex >= 0 && cellTexts[titleIndex]
+                        ? cellTexts[titleIndex]
                         : rowText;
                     let id = "";
-                    if (!id) {
-                        const directId = row.getAttribute("data-licitacao-id") ||
-                            row.getAttribute("data-id") ||
-                            row.querySelector("[data-licitacao-id]")?.getAttribute("data-licitacao-id") ||
-                            row.querySelector("[data-id]")?.getAttribute("data-id") || "";
-                        if (/^\\d+$/.test(directId)) id = directId;
+                    let idSource = "";
+                    const directId = row.getAttribute("data-licitacao-id") ||
+                        row.getAttribute("data-id") ||
+                        row.querySelector("[data-licitacao-id]")?.getAttribute("data-licitacao-id") ||
+                        row.querySelector("[data-id]")?.getAttribute("data-id") || "";
+                    if (/^\\d+$/.test(directId)) {
+                        id = directId;
+                        idSource = "data_attribute";
                     }
-                    if (!id && idIndex >= 0 && cells[idIndex]) {
-                        const value = (cells[idIndex].innerText || "").trim();
-                        if (/^\\d+$/.test(value)) id = value;
-                    }
-                    if (!id) {
-                        const hidden = row.querySelector(
-                            'input[type="hidden"][name*="licit" i], input[type="hidden"][id*="licit" i]'
-                        );
-                        const value = (hidden?.value || "").trim();
-                        if (/^\\d+$/.test(value)) id = value;
+                    if (!id && idIndex >= 0 && /^\\d+$/.test(cellTexts[idIndex] || "")) {
+                        id = cellTexts[idIndex];
+                        idSource = "id_column";
                     }
                     if (!id) {
-                        for (const anchor of row.querySelectorAll("a[href]")) {
-                            try {
-                                const url = new URL(anchor.href, location.href);
-                                for (const [key, value] of url.searchParams.entries()) {
-                                    if (/^(id|idlicitacao|licitacaoid|id_licitacao)$/i.test(key) && /^\\d+$/.test(value)) {
-                                        id = value;
-                                        break;
-                                    }
-                                }
-                            } catch {}
-                            if (id) break;
+                        const hidden = Array.from(row.querySelectorAll('input[type="hidden"]'))
+                            .find(element =>
+                                /licit|(^|[_$])id([_$]|$)/i.test((element.name || "") + " " + (element.id || "")) &&
+                                /^\\d+$/.test(element.value || "")
+                            );
+                        if (hidden) {
+                            id = hidden.value;
+                            idSource = "hidden_identifier_field";
                         }
                     }
+                    const links = Array.from(row.querySelectorAll("a[href]")).map(anchor => {
+                        let href = anchor.getAttribute("href") || "";
+                        try {
+                            const url = new URL(anchor.href, location.href);
+                            for (const [key, value] of url.searchParams.entries()) {
+                                if (/^(id|idlicitacao|licitacaoid|id_licitacao)$/i.test(key) &&
+                                    /^\\d+$/.test(value) && !id) {
+                                    id = value;
+                                    idSource = "link_query:" + key;
+                                }
+                            }
+                            href = url.pathname + url.search;
+                        } catch {}
+                        return {
+                            text: (anchor.innerText || anchor.textContent || "").trim(),
+                            href,
+                            onclick: anchor.getAttribute("onclick") || ""
+                        };
+                    });
+                    const actions = [
+                        row.getAttribute("onclick") || "",
+                        ...Array.from(row.querySelectorAll("[onclick]"))
+                            .map(element => element.getAttribute("onclick") || "")
+                    ].join(" ");
                     if (!id) {
-                        const actionText = [
-                            row.getAttribute("onclick") || "",
-                            ...Array.from(row.querySelectorAll("[onclick]"))
-                                .map(element => element.getAttribute("onclick") || "")
-                        ].join(" ");
-                        const match = actionText.match(/(?:idlicitacao|licitacaoid|id_licitacao|\\bid)\\D{0,16}(\\d+)/i);
-                        if (match) id = match[1];
+                        const match = actions.match(
+                            /(?:idlicitacao|licitacaoid|id_licitacao|\\bid)\\D{0,16}(\\d+)/i
+                        );
+                        if (match) {
+                            id = match[1];
+                            idSource = "row_action";
+                        }
                     }
-                    rows.push({ title, rowText, id });
+                    if (!id && /^\\d+$/.test(cellTexts[0] || "")) {
+                        id = cellTexts[0];
+                        idSource = "first_cell_fallback";
+                    }
+                    output.push({
+                        title,
+                        rowText,
+                        id,
+                        idSource,
+                        headers,
+                        cells: cellTexts,
+                        rowOnclick: row.getAttribute("onclick") || "",
+                        actionHandlers: actions,
+                        links
+                    });
                 }
-                return rows;
+                return output;
             }"""
         )
-        candidate_id = _id_por_titulo_em_linhas(rows, titulo)
-        if candidate_id:
-            return candidate_id
+        result_tables = await page.locator("table").evaluate_all(
+            """(tables) => tables.slice(0, 10).map(table => {
+                const rows = Array.from(table.querySelectorAll("tr"));
+                const header = rows.find(row =>
+                    Array.from(row.querySelectorAll(":scope > th")).length > 0
+                ) || rows[0];
+                return {
+                    headers: Array.from(header?.querySelectorAll(":scope > th, :scope > td") || [])
+                        .map(cell => (cell.innerText || cell.textContent || "").trim()),
+                    rows: rows.slice(header ? 1 : 0, 31).map(row =>
+                        (row.innerText || "").trim().slice(0, 500)
+                    )
+                };
+            })"""
+        )
+        body_text = await page.locator("body").inner_text()
+        matched_id = _id_por_titulo_em_linhas(rows, titulo)
+        matched_rows = [
+            row for row in rows
+            if _normalizar_texto_modalidade(titulo).strip()
+            in _normalizar_texto_modalidade(row.get("title", "") + " " + row.get("rowText", "")).strip()
+        ]
+        result = {
+            "tentativa": tentativa,
+            "requested_url": LISTAGEM_URL,
+            "before_url": before_url,
+            "after_url": page.url,
+            "page_title": page_title,
+            "opened": True,
+            "searched": True,
+            "search_title": titulo,
+            "selected_field": selected,
+            "available_fields": fields[:50],
+            "search_action": action,
+            "available_buttons": buttons[:60],
+            "result_row_count": len(rows),
+            "result_rows": rows[:100],
+            "matched_rows": matched_rows[:20],
+            "matched_id": matched_id,
+            "result_tables": result_tables,
+            "body_excerpt": body_text[:5000],
+        }
+        print(
+            "[PUBLICADOR] CONSULTA_LISTAGEM "
+            + json.dumps(result, ensure_ascii=False, default=str),
+            flush=True,
+        )
+        return result
+    except Exception as exc:
+        diagnostic = {
+            "tentativa": tentativa,
+            "requested_url": LISTAGEM_URL,
+            "before_url": before_url,
+            "after_url": page.url if page and not page.is_closed() else None,
+            "search_title": titulo,
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+        }
+        print(
+            "[PUBLICADOR] ERRO_CONSULTA_LISTAGEM "
+            + json.dumps(diagnostic, ensure_ascii=False, default=str),
+            flush=True,
+        )
+        raise
 
-    if _is_gerenciar_path(current_path):
-        current_id = _extrair_id_licitacao_url(page.url)
-        if current_id:
-            return current_id
-
-    links = await page.locator("a[href]").evaluate_all(
-        """(els) => els.map((el) => ({
-            href: el.href,
-            text: (el.innerText || el.textContent || "").trim(),
-            rowText: (el.closest("tr")?.innerText ||
-                el.closest("[data-licitacao-id]")?.innerText || "").trim()
-        }))"""
-    )
-    candidate_id = _id_por_correspondencia(links, titulo, numero, processo)
-    if candidate_id:
-        return candidate_id
-
-    controls = await page.locator(
-        'input[type="hidden"], [data-licitacao-id], [data-id]'
-    ).evaluate_all(
-        """(els) => els.map((el) => ({
-            name: (el.name || "") + " " + (el.id || ""),
-            value: el.value || el.getAttribute("data-licitacao-id") ||
-                el.getAttribute("data-id") || "",
-            rowText: (el.closest("tr")?.innerText || "").trim()
-        }))"""
-    )
-    expected = [
-        _normalizar_texto_modalidade(value).strip()
-        for value in (titulo, numero, processo)
-        if value and len(value.strip()) >= 4
-    ]
-    for control in controls:
-        identity = (control.get("name") or "").casefold()
-        value = str(control.get("value") or "").strip()
-        row_text = _normalizar_texto_modalidade(control.get("rowText") or "")
-        row_matches = any(item in row_text for item in expected)
-        if (
-            value.isdigit()
-            and re.search(r"licit|id", identity)
-            and row_matches
-        ):
-            return value
-
-    return None
 
 @app.get("/api/health")
 async def health():
@@ -1846,41 +1843,47 @@ async def cadastrar(
             await _select(page, prefix + "ddlPrioridadePesquisa", "N")
             session.creation_pending = True
             await _submit(page, prefix + "btnAcao")
-            licitacao_id = None
-            for _ in range(8):
-                licitacao_id = await _find_licitacao_id(
-                    page,
-                    data.titulo,
-                    data.numero,
-                    data.processo,
+            confirmation_text = await page.locator("body").inner_text()
+            if not _confirmacao_gravacao(confirmation_text):
+                session.status_message = (
+                    "O formulário foi enviado, mas a confirmação de gravação do eCrie não foi identificada. "
+                    "O sistema não repetirá o cadastro automaticamente. Confira a resposta do portal e os logs."
                 )
-                if licitacao_id:
-                    break
-                await page.wait_for_timeout(500)
-
-            if not licitacao_id and _confirmacao_gravacao(
-                await page.locator("body").inner_text()
-            ):
-                navigation = await _abrir_lista_licitacoes(page)
-                search = await _pesquisar_lista_licitacoes(page, data.titulo)
                 print(
-                    "[PUBLICADOR] eCrie confirmou a gravação; consultando a Listagem.aspx pelo título: "
+                    "[PUBLICADOR] CADASTRO_SEM_CONFIRMACAO "
                     + json.dumps(
-                        {"navigation": navigation, "search": search},
+                        {
+                            "url": page.url,
+                            "titulo": data.titulo,
+                            "body_excerpt": confirmation_text[:3500],
+                        },
                         ensure_ascii=False,
                     ),
                     flush=True,
                 )
-                for _ in range(10):
-                    licitacao_id = await _find_licitacao_id(
+                return {
+                    "status": "pending_id",
+                    "message": session.status_message,
+                    "licitacao_id": None,
+                    "attachment_options": [],
+                }
+
+            licitacao_id = None
+            for tentativa in range(1, 5):
+                try:
+                    consulta = await _pesquisar_lista_licitacoes(
                         page,
                         data.titulo,
-                        data.numero,
-                        data.processo,
+                        tentativa=tentativa,
                     )
-                    if licitacao_id:
+                    candidate_id = consulta.get("matched_id")
+                    if candidate_id and str(candidate_id).isdigit():
+                        licitacao_id = str(candidate_id)
                         break
-                    await page.wait_for_timeout(700)
+                except Exception:
+                    pass
+                if tentativa < 4:
+                    await page.wait_for_timeout(1200)
 
             if not licitacao_id:
                 session.status_message = (
