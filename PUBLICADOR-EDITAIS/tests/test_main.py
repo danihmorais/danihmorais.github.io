@@ -421,7 +421,10 @@ class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
 
         script = page.evaluate.await_args.args[0]
         self.assertIn('document.getElementById("cphConteudoPagina_lnkDivAnexo")', script)
-        self.assertIn("window.__doPostBack(match[1], match[2])", script)
+        self.assertIn('form.querySelector(\'input[name="__EVENTTARGET"]\')', script)
+        self.assertIn('form.querySelector(\'input[name="__EVENTARGUMENT"]\')', script)
+        self.assertIn("HTMLFormElement.prototype.submit.call(form)", script)
+        self.assertNotIn("window.__doPostBack(match[1], match[2])", script)
         self.assertNotIn("wait_for(state=\"visible\"", script)
         page.expect_response.assert_called_once()
         response.finished.assert_awaited_once()
@@ -474,7 +477,7 @@ class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('[class*="brasao" i]', script)
         self.assertIn('[id*="brasao" i]', script)
         self.assertIn("recaptcha", script)
-        self.assertIn("Math.floor(whiteContainer.getBoundingClientRect().right) + 20", script)
+        self.assertIn("Math.floor(whiteContainer.getBoundingClientRect().right) + 50", script)
         self.assertIn('input[id$="txtUsuario"]', script)
         self.assertIn('input[id$="txtPalavra"]', script)
 
