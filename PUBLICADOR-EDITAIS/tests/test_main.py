@@ -210,20 +210,23 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
             _id_por_correspondencia(links, "Processo Administrativo nº 44/2026", "12/2026", "44/2026")
         )
 
-    def test_id_lookup_refuses_ambiguous_matching_rows(self):
+    def test_id_lookup_chooses_highest_id_when_duplicate_rows_match(self):
         links = [
-            {
-                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
-                "text": "Editar",
-                "rowText": "Pregão Eletrônico nº 12/2026",
-            },
             {
                 "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=654",
                 "text": "Editar",
                 "rowText": "Pregão Eletrônico nº 12/2026",
             },
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
+                "text": "Editar",
+                "rowText": "Pregão Eletrônico nº 12/2026",
+            },
         ]
-        self.assertIsNone(_id_por_correspondencia(links, numero="12/2026"))
+        self.assertEqual(
+            _id_por_correspondencia(links, numero="12/2026"),
+            "654",
+        )
 
     def test_extracts_text_from_all_pages_of_aviso_pdf(self):
         reader = Mock()

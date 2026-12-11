@@ -1128,8 +1128,12 @@ def _id_por_correspondencia(
     if not candidates:
         return None
     best_score = max(score for score, _ in candidates)
-    best_ids = {candidate_id for score, candidate_id in candidates if score == best_score}
-    return next(iter(best_ids)) if len(best_ids) == 1 else None
+    best_ids = {
+        candidate_id
+        for score, candidate_id in candidates
+        if score == best_score
+    }
+    return str(max(int(candidate_id) for candidate_id in best_ids))
 
 
 def _confirmacao_gravacao(text: str) -> bool:
