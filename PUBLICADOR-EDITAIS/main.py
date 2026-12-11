@@ -3,13 +3,17 @@ from __future__ import annotations
 import asyncio
 import html
 import io
+import json
 import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
+import tempfile
 import time
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -38,6 +42,9 @@ class BrowserSession:
         self.page: Page | None = None
         self.xvfb: subprocess.Popen | None = None
         self.x11vnc: subprocess.Popen | None = None
+        self.chromium_process: subprocess.Popen | None = None
+        self.chromium_profile_dir: Path | None = None
+        self.cdp_port: int | None = None
         self.display: str | None = None
         self.vnc_port: int | None = None
         self.token: str | None = None
@@ -62,12 +69,14 @@ class BrowserSession:
         self.cleanup_task = None
         if cleanup_task and cleanup_task is not asyncio.current_task():
             cleanup_task.cancel()
+
         self.authenticated = False
         self.token = None
         self.licitacao_id = None
         self.creation_pending = False
         self.attachment_pending = False
         self.login_focus = None
+
         if self.browser:
             try:
                 await self.browser.close()
@@ -78,6 +87,23 @@ class BrowserSession:
                 await self.playwright.stop()
             except Exception:
                 pass
+
+        if self.chromium_process and self.chromium_process.poll() is None:
+            try:
+                os.killpg(self.chromium_process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            for _ in range(40):
+                if self.chromium_process.poll() is not None:
+                    break
+                await asyncio.sleep(0.1)
+            if self.chromium_process.poll() is None:
+                try:
+                    os.killpg(self.chromium_process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                await asyncio.sleep(0.1)
+
         for process in (self.x11vnc, self.xvfb):
             if process and process.poll() is None:
                 process.terminate()
@@ -85,12 +111,19 @@ class BrowserSession:
                     process.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     process.kill()
+
+        if self.chromium_profile_dir:
+            shutil.rmtree(self.chromium_profile_dir, ignore_errors=True)
+
         self.playwright = None
         self.browser = None
         self.context = None
         self.page = None
         self.xvfb = None
         self.x11vnc = None
+        self.chromium_process = None
+        self.chromium_profile_dir = None
+        self.cdp_port = None
         self.display = None
         self.vnc_port = None
         self.status_message = "Sessão encerrada."
@@ -120,8 +153,138 @@ class BrowserSession:
             await asyncio.sleep(0.15)
         raise RuntimeError("Tempo limite ao iniciar a área gráfica do navegador remoto.")
 
-    async def start_login(self, username: str, password: str) -> str:
+    @staticmethod
+    def _find_chromium() -> str:
+        configured = os.environ.get("PUBLICADOR_CHROMIUM_PATH", "").strip()
+        if configured:
+            candidate = Path(configured).expanduser()
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+            raise RuntimeError(
+                "PUBLICADOR_CHROMIUM_PATH aponta para um executável inexistente ou sem permissão."
+            )
+
+        for name in (
+            "chromium",
+            "chromium-browser",
+            "google-chrome",
+            "google-chrome-stable",
+        ):
+            executable = shutil.which(name)
+            if executable:
+                return executable
+
+        raise RuntimeError(
+            "Não encontrei um Chromium ou Google Chrome instalado no Ubuntu. "
+            "Instale um navegador do sistema ou configure PUBLICADOR_CHROMIUM_PATH."
+        )
+
+    @staticmethod
+    def _build_chromium_command(
+        executable: str,
+        profile_dir: Path,
+        cdp_port: int,
+    ) -> list[str]:
+        return [
+            executable,
+            f"--user-data-dir={profile_dir}",
+            "--remote-debugging-address=127.0.0.1",
+            f"--remote-debugging-port={cdp_port}",
+            "--window-position=0,0",
+            "--window-size=1440,900",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--new-window",
+            LOGIN_URL,
+        ]
+
+    @staticmethod
+    def _is_authenticated_url(url: str) -> bool:
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").casefold()
+        return (
+            (hostname == "ecrie.com.br" or hostname.endswith(".ecrie.com.br"))
+            and parsed.path.casefold().startswith("/sistema/autenticado/")
+        )
+
+    async def _read_cdp_targets(self) -> list[dict]:
+        if not self.cdp_port:
+            return []
+
+        def read_targets() -> list[dict]:
+            url = f"http://127.0.0.1:{self.cdp_port}/json/list"
+            with urllib.request.urlopen(url, timeout=1.5) as response:
+                payload = json.load(response)
+            return payload if isinstance(payload, list) else []
+
+        try:
+            return await asyncio.to_thread(read_targets)
+        except (OSError, ValueError, TimeoutError):
+            return []
+
+    async def _wait_for_chromium(self) -> None:
+        for _ in range(80):
+            if not self.chromium_process or self.chromium_process.poll() is not None:
+                raise RuntimeError(
+                    "O Chromium do sistema encerrou antes de abrir a página do eCrie. "
+                    "Confira a instalação e os logs do serviço."
+                )
+            targets = await self._read_cdp_targets()
+            if any(target.get("type") == "page" for target in targets):
+                return
+            await asyncio.sleep(0.25)
+        raise RuntimeError(
+            "O Chromium abriu, mas não disponibilizou a janela do eCrie pela interface local de depuração."
+        )
+
+    async def _connect_automation(self) -> None:
+        if self.page and not self.page.is_closed():
+            return
+        if not self.cdp_port:
+            raise RuntimeError("A porta local do Chromium não está disponível.")
+
+        playwright = await async_playwright().start()
+        try:
+            browser = await playwright.chromium.connect_over_cdp(
+                f"http://127.0.0.1:{self.cdp_port}",
+                timeout=15000,
+            )
+            contexts = browser.contexts
+            if not contexts:
+                raise RuntimeError("O Chromium não apresentou um contexto de navegação.")
+
+            context = contexts[0]
+            pages = context.pages
+            page = next(
+                (candidate for candidate in pages if self._is_authenticated_url(candidate.url)),
+                None,
+            )
+            if page is None:
+                page = next(
+                    (
+                        candidate for candidate in pages
+                        if (urlparse(candidate.url).hostname or "").casefold().endswith("ecrie.com.br")
+                    ),
+                    None,
+                )
+            if page is None:
+                raise RuntimeError("A aba do eCrie não foi encontrada no Chromium.")
+
+            page.set_default_timeout(20000)
+            self.playwright = playwright
+            self.browser = browser
+            self.context = context
+            self.page = page
+        except Exception:
+            try:
+                await playwright.stop()
+            except Exception:
+                pass
+            raise
+
+    async def start_login(self) -> str:
         await self.close()
+
         missing = [name for name in ("Xvfb", "x11vnc") if shutil.which(name) is None]
         if missing:
             raise RuntimeError(
@@ -129,9 +292,15 @@ class BrowserSession:
                 "Instale xvfb e x11vnc no Ubuntu e reinicie o backend."
             )
 
+        chromium_executable = self._find_chromium()
         self.display = self._allocate_display()
         self.vnc_port = self._allocate_port()
+        self.cdp_port = self._allocate_port()
+        while self.cdp_port == self.vnc_port:
+            self.cdp_port = self._allocate_port()
+        self.chromium_profile_dir = Path(tempfile.mkdtemp(prefix="publicador-ecrie-"))
         self.token = secrets.token_urlsafe(32)
+
         self.xvfb = subprocess.Popen(
             [
                 "Xvfb", self.display, "-screen", "0", "1440x900x24",
@@ -155,133 +324,36 @@ class BrowserSession:
         await self._wait_for_process(self.x11vnc)
         await self._wait_for_tcp(self.vnc_port)
 
-        self.playwright = await async_playwright().start()
         browser_env = os.environ.copy()
         browser_env["DISPLAY"] = self.display
-        self.browser = await self.playwright.chromium.launch(
-            headless=False,
+        self.chromium_process = subprocess.Popen(
+            self._build_chromium_command(
+                chromium_executable,
+                self.chromium_profile_dir,
+                self.cdp_port,
+            ),
             env=browser_env,
-            args=["--no-sandbox", "--disable-dev-shm-usage", "--start-maximized"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
         )
-        self.context = await self.browser.new_context(
-            viewport={"width": 1440, "height": 900},
-            device_scale_factor=1,
-        )
-        self.page = await self.context.new_page()
-        self.page.set_default_timeout(20000)
-        await self.page.goto(LOGIN_URL, wait_until="domcontentloaded")
+        await self._wait_for_chromium()
 
-        estado = self.page.locator("#ddlEstados")
-        await estado.wait_for(state="visible")
-        async with self.page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
-            await estado.select_option(value="25")
-
-        cidade = self.page.locator("#ddlCidades")
-        try:
-            await self.page.wait_for_function(
-                """() => {
-                    const select = document.querySelector("#ddlCidades");
-                    return select && Array.from(select.options).some(
-                        option => option.value === "saofrancisco"
-                    );
-                }""",
-                timeout=30000,
-            )
-        except PlaywrightTimeoutError as exc:
-            opcoes_cidade = await cidade.locator("option").evaluate_all(
-                "els => els.map(el => ({value: el.value, label: el.textContent.trim()}))"
-            )
-            print(
-                f"[PUBLICADOR] São Francisco não foi carregado após selecionar São Paulo. "
-                f"Opções retornadas: {opcoes_cidade}",
-                flush=True,
-            )
-            raise RuntimeError(
-                "O eCrie não carregou São Francisco na lista de cidades após selecionar São Paulo."
-            ) from exc
-
-        async with self.page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
-            await cidade.select_option(value="saofrancisco")
-
-        usuario = self.page.locator(
-            'input[id$="txtUsuario"], input[name$="txtUsuario"]'
-        ).first
-        senha = self.page.locator(
-            'input[id$="txtPalavra"], input[name$="txtPalavra"]'
-        ).first
-
-        try:
-            await usuario.wait_for(state="visible", timeout=30000)
-            await senha.wait_for(state="visible", timeout=30000)
-        except PlaywrightTimeoutError as exc:
-            diagnostico = await self.page.evaluate("""() => ({
-                url: location.href,
-                titulo: document.title,
-                inputs: Array.from(document.querySelectorAll('input')).map(el => ({
-                    type: el.type,
-                    id: el.id,
-                    name: el.name,
-                    placeholder: el.placeholder,
-                    visivel: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
-                })),
-                selects: Array.from(document.querySelectorAll('select')).map(el => ({
-                    id: el.id,
-                    name: el.name,
-                    value: el.value,
-                    texto: el.selectedOptions[0]?.textContent?.trim() || ""
-                })),
-                iframes: Array.from(document.querySelectorAll('iframe')).map(el => ({
-                    src: el.src,
-                    title: el.title
-                }))
-            })""")
-            print(
-                f"[PUBLICADOR] Diagnóstico após selecionar São Paulo e São Francisco: {diagnostico}",
-                flush=True,
-            )
-            raise RuntimeError(
-                "Os campos de usuário e senha não apareceram após selecionar São Paulo e São Francisco. "
-                "Consulte o diagnóstico da página nos logs."
-            ) from exc
-
-        diagnostico = await self.page.evaluate("""() => ({
-            url: location.href,
-            titulo: document.title,
-            inputs: Array.from(document.querySelectorAll('input')).map(el => ({
-                type: el.type,
-                id: el.id,
-                name: el.name,
-                placeholder: el.placeholder,
-                visivel: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
-            })),
-            selects: Array.from(document.querySelectorAll('select')).map(el => ({
-                id: el.id,
-                name: el.name,
-                value: el.value,
-                texto: el.selectedOptions[0]?.textContent?.trim() || ""
-            })),
-            iframes: Array.from(document.querySelectorAll('iframe')).map(el => ({
-                src: el.src,
-                title: el.title
-            }))
-        })""")
-        print(f"[PUBLICADOR] Diagnóstico da página de login: {diagnostico}", flush=True)
-
-        await usuario.fill(username)
-        await senha.fill(password)
-        self.login_focus = await self._measure_login_focus()
         self.status_message = (
-            "Janela do eCrie aberta. Conclua a verificação do Cloudflare, se aparecer, "
-            "e clique em Acessar dentro da janela exibida."
+            "Chromium convencional aberto. Na janela remota, selecione São Paulo e "
+            "São Francisco, informe usuário e senha, resolva o desafio Cloudflare e "
+            "clique em Acessar. A automação só será conectada depois que o eCrie "
+            "abrir uma página autenticada."
         )
         self.authenticated = False
         self.licitacao_id = None
         self.creation_pending = False
         self.attachment_pending = False
+        self.login_focus = None
         self.touch()
         self.cleanup_task = asyncio.create_task(self._watch_idle(self.token))
         return self.token
-
 
     async def _measure_login_focus(self) -> dict[str, int | float | bool] | None:
         if not self.page or self.page.is_closed():
@@ -396,27 +468,66 @@ class BrowserSession:
         raise RuntimeError("O servidor de janela remota não iniciou.")
 
     async def refresh_authentication(self) -> bool:
+        if self.page and self.page.is_closed():
+            self.page = None
+            self.context = None
+            self.browser = None
+            self.authenticated = False
+
+        if not self.page:
+            if not self.chromium_process or self.chromium_process.poll() is not None:
+                self.authenticated = False
+                self.status_message = (
+                    "O Chromium remoto foi fechado. Inicie uma nova sessão do eCrie."
+                )
+                return False
+
+            targets = await self._read_cdp_targets()
+            authenticated_target = next(
+                (
+                    target for target in targets
+                    if target.get("type") == "page"
+                    and self._is_authenticated_url(target.get("url", ""))
+                ),
+                None,
+            )
+            if not authenticated_target:
+                self.authenticated = False
+                self.status_message = (
+                    "Conclua manualmente o login na janela remota. Selecione São Paulo "
+                    "e São Francisco, preencha suas credenciais, resolva o Cloudflare "
+                    "e clique em Acessar."
+                )
+                return False
+
+            try:
+                await self._connect_automation()
+            except Exception as exc:
+                self.authenticated = False
+                self.status_message = (
+                    "O login foi detectado, mas não foi possível conectar a automação "
+                    f"ao Chromium existente: {exc}"
+                )
+                print(f"[PUBLICADOR] Falha ao conectar ao Chromium via CDP após login: {exc}", flush=True)
+                return False
+
         if not self.page or self.page.is_closed():
             self.authenticated = False
-            self.status_message = "A janela remota foi fechada. Inicie uma nova sessão."
+            self.status_message = "A janela do eCrie foi fechada. Inicie uma nova sessão."
             return False
-        path = urlparse(self.page.url).path.casefold()
-        self.authenticated = "/sistema/autenticado/" in path
+
+        self.authenticated = self._is_authenticated_url(self.page.url)
         if self.authenticated:
-            self.status_message = "Sessão autenticada no eCrie."
+            self.status_message = "Sessão autenticada no eCrie. Automação conectada ao Chromium existente."
             self.touch()
-        elif self.status_message.startswith("Sessão autenticada"):
-            self.status_message = "A sessão do eCrie não está mais ativa."
+        else:
+            self.status_message = "A sessão do eCrie ainda não está autenticada."
         return self.authenticated
+
 
 
 session = BrowserSession()
 last_login_attempt = 0.0
-
-
-class Credentials(BaseModel):
-    usuario: str = Field(min_length=3, max_length=200)
-    senha: str = Field(min_length=1, max_length=300)
 
 
 class LicitacaoData(BaseModel):
@@ -571,7 +682,7 @@ async def health():
 
 
 @app.post("/api/iniciar")
-async def iniciar(credentials: Credentials, origin: str | None = Header(default=None)):
+async def iniciar(origin: str | None = Header(default=None)):
     global last_login_attempt
     if origin != ALLOWED_ORIGIN:
         raise HTTPException(status_code=403, detail="Acesso permitido somente pela interface oficial do Publicador.")
@@ -581,20 +692,18 @@ async def iniciar(credentials: Credentials, origin: str | None = Header(default=
     last_login_attempt = now
     async with session.lock:
         try:
-            token = await session.start_login(credentials.usuario.strip(), credentials.senha)
-            credentials.senha = ""
+            token = await session.start_login()
             return {
                 "token": token,
                 "message": session.status_message,
                 "viewer": "remote",
-                "focus": session.login_focus,
+                "focus": None,
             }
         except Exception as exc:
-            credentials.senha = ""
             await session.close()
             raise HTTPException(
                 status_code=502,
-                detail=f"Não foi possível iniciar o navegador remoto. {exc}",
+                detail=f"Não foi possível iniciar o Chromium convencional. {exc}",
             ) from exc
 
 

@@ -1,6 +1,6 @@
 # Publicador de Editais
 
-Aplicação web publicada no GitHub Pages, com backend no servidor FastAPI já utilizado pelo repositório. A automação do eCrie é executada em um Chromium remoto no servidor; a tela desse navegador é transmitida para a interface por VNC sobre WebSocket (cliente noVNC).
+Aplicação web publicada no GitHub Pages, com backend no servidor FastAPI já utilizado pelo repositório. A janela do navegador é transmitida para a interface por VNC sobre WebSocket (cliente noVNC).
 
 ## Endereço
 
@@ -8,57 +8,86 @@ https://danihmorais.github.io/PUBLICADOR-EDITAIS/
 
 ## Arquitetura
 
-- Frontend estático em GitHub Pages: PUBLICADOR-EDITAIS/.
-- API montada no backend agregador em /publicador-api.
+- Frontend estático em GitHub Pages: `PUBLICADOR-EDITAIS/`.
+- API montada no backend agregador em `/publicador-api`.
+- Chromium ou Google Chrome instalado no Ubuntu, iniciado diretamente como processo convencional do sistema.
+- Perfil de navegador isolado e temporário para cada sessão.
+- Porta CDP aleatória vinculada exclusivamente a `127.0.0.1`; não é publicada nem encaminhada pela API.
 - Chromium headful em display virtual Xvfb.
-- x11vnc ligado somente em 127.0.0.1; tráfego VNC encaminhado por WebSocket autenticado.
-- Cliente noVNC 1.5.0 incluído em `vendor/novnc/` e servido pelo próprio GitHub Pages; a conexão VNC não depende de CDN externo.
-- O usuário visualiza e controla a janela remota no próprio site para concluir o Cloudflare Turnstile e o login.
+- x11vnc ligado somente em `127.0.0.1`; tráfego VNC encaminhado por WebSocket autenticado.
+- Cliente noVNC 1.5.0 incluído em `vendor/novnc/` e servido pelo próprio GitHub Pages.
+
+**Teste de autenticação manual:** o Chromium é iniciado por `subprocess.Popen`, sem `playwright.chromium.launch()`. O backend não controla a página enquanto o usuário seleciona estado/cidade, informa as credenciais e resolve o desafio. O endpoint CDP é consultado localmente para reconhecer a navegação do eCrie; o Playwright só se conecta ao navegador existente depois que a URL autenticada é detectada. Depois disso, a automação existente é usada nas etapas de cadastro e anexação.
 
 O GitHub Pages não executa Python ou Chrome. O backend da API precisa estar ativo no servidor Ubuntu.
 
 ## Preparação única do servidor Ubuntu
 
-No servidor que executa a API, instale os componentes gráficos e o navegador do Playwright com o mesmo usuário Linux que executa o serviço FastAPI:
+Instale os componentes gráficos:
 
     sudo apt-get update
     sudo apt-get install -y xvfb x11vnc
-    cd /caminho/do/repositorio
-    python -m pip install -r requirements.txt
-    python -m playwright install chromium
 
-Depois reinicie o serviço FastAPI. Os binários Xvfb e x11vnc são iniciados por sessão e escutam apenas em loopback; não abra as portas VNC na firewall.
+Instale um Chromium ou Google Chrome do sistema e confirme o executável:
+
+    command -v chromium
+    command -v chromium-browser
+    command -v google-chrome
+    command -v google-chrome-stable
+
+O Publicador procura esses executáveis nessa ordem. Caso o navegador esteja em outro caminho, configure `PUBLICADOR_CHROMIUM_PATH` no ambiente do serviço FastAPI, por exemplo:
+
+    sudo systemctl edit python-api.service
+
+E adicione:
+
+    [Service]
+    Environment=PUBLICADOR_CHROMIUM_PATH=/usr/bin/chromium
+
+Use o caminho real retornado pelo comando `command -v`. Instale as dependências Python e reinicie o serviço:
+
+    cd /caminho/do/repositorio
+    python -m pip install -r PUBLICADOR-EDITAIS/requirements.txt
+    sudo systemctl restart python-api.service
+
+Não é necessário executar `python -m playwright install chromium` para iniciar o navegador deste teste. O pacote Python Playwright continua necessário para conectar via CDP somente depois da autenticação.
+
+Os binários Xvfb, x11vnc e Chromium são iniciados por sessão. O VNC e o CDP escutam somente em loopback; não abra essas portas na firewall.
 
 Se a API passa por Nginx ou outro proxy reverso, a rota HTTPS da API precisa encaminhar conexões WebSocket (HTTP/1.1, cabeçalhos Upgrade e Connection). Sem o upgrade de WebSocket, a interface e a API HTTP abrem, mas a janela remota não aparece.
 
 ## Variáveis e deploy
 
-O workflow do GitHub Pages injeta o secret API_URL como API_BASE_URL, acrescentando /publicador-api. O secret deve apontar para a URL HTTPS pública do backend já usado pelos demais aplicativos.
+O workflow do GitHub Pages injeta o secret `API_URL` como `API_BASE_URL`, acrescentando `/publicador-api`. O secret deve apontar para a URL HTTPS pública do backend já usado pelos demais aplicativos.
 
-O backend principal libera CORS para https://danihmorais.github.io. O subapp usa token aleatório temporário por sessão; os endpoints de cadastro, análise e anexo exigem esse token. O endpoint WebSocket valida a origem e o token.
+O backend principal libera CORS para `https://danihmorais.github.io`. O subapp usa token aleatório temporário por sessão; os endpoints de cadastro, análise e anexo exigem esse token. O endpoint WebSocket valida a origem e o token.
 
 ## Fluxo de uso
 
-1. Abra o endereço do Publicador.
-2. Informe usuário e senha do eCrie.
-3. O servidor abre o Chrome no display virtual, preenche o login e transmite a janela para o site.
-4. Na janela remota, conclua o Turnstile quando solicitado e clique em Acessar.
-5. Escolha o PDF. A aplicação extrai campos básicos do texto e carrega as opções de setor, modalidade, status e ano diretamente do eCrie.
-6. Revise os dados e cadastre a licitação.
-7. Escolha o tipo de anexo retornado pelo portal e envie o PDF.
+1. Abra o endereço do Publicador e clique em **Abrir Chromium convencional**.
+2. Na janela remota, selecione São Paulo e São Francisco.
+3. Informe usuário e senha diretamente na página do eCrie.
+4. Resolva manualmente o Cloudflare Turnstile e clique em Acessar.
+5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, o backend detecta a URL e conecta o Playwright ao Chromium que já está aberto.
+6. Escolha o PDF. A aplicação extrai campos básicos do texto e carrega as opções de setor, modalidade, status e ano diretamente do eCrie.
+7. Revise os dados e cadastre a licitação.
+8. Escolha o tipo de anexo retornado pelo portal e envie o PDF.
 
 O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o identificador criado e não repete automaticamente um POST incerto, para evitar duplicidade.
 
 ## Segurança e limitações
 
-- Senha não é gravada em banco, arquivo, localStorage ou sessionStorage.
-- Token de sessão é aleatório, temporário e mantido somente na memória da página.
-- O contexto do Chromium é isolado e fechado ao encerrar a sessão ou o backend.
+- Usuário e senha são informados diretamente na janela do eCrie; o Publicador não os recebe nem os armazena.
+- O perfil do Chromium é exclusivo da sessão, criado em diretório temporário e removido ao encerrar a sessão.
+- A porta CDP é aleatória e escuta somente em `127.0.0.1`. Não a publique na internet.
+- A automação só se conecta ao CDP depois que a navegação autenticada do eCrie é detectada.
 - Cookies HttpOnly permanecem sob controle do navegador remoto. O backend não os exporta nem os copia.
 - O Turnstile é resolvido pelo usuário na janela remota; não há bypass ou resolução automatizada.
 - O endpoint de início aceita apenas a origem do GitHub Pages e aplica intervalo entre inicializações. Use HTTPS no backend.
-- A aplicação foi construída a partir dos nomes dos campos observados nas requisições reais fornecidas. Ainda é necessário validar o comportamento no portal, pois respostas do eCrie e seletores podem variar.
+- O uso de Chromium convencional é um teste diagnóstico, não uma garantia de aprovação do Cloudflare. A rede de saída, a configuração do navegador e as políticas do próprio eCrie ainda podem resultar em reprovação.
+- A conexão CDP continua sendo uma interface de depuração local; o fato de a automação só se conectar depois do login não garante que o portal aceite as ações automatizadas posteriores.
+- A aplicação foi construída a partir dos nomes dos campos observados nas requisições reais fornecidas. Respostas do eCrie e seletores podem variar.
 - A extração é heurística e depende de PDFs com camada de texto. Documentos digitalizados sem texto exigem preenchimento manual.
 - A primeira versão não deve ser considerada homologada para publicação sem teste com um registro autorizado e conferência no eCrie.
 
-Não exponha Xvfb, x11vnc ou o serviço FastAPI sem HTTPS. Não adicione cookies, credenciais ou tokens reais ao repositório.
+Não exponha Xvfb, x11vnc, a porta CDP ou o serviço FastAPI sem HTTPS. Não adicione cookies, credenciais ou tokens reais ao repositório.
