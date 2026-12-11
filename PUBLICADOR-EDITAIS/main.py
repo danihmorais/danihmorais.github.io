@@ -704,17 +704,20 @@ def _detectar_tipo_licitacao(text: str, require_reference: bool = False) -> str:
         if not detected:
             continue
 
-        following_lines = normalized[end:].splitlines()
-        has_number = bool(
-            following_lines
-            and re.search(
-                r"\b(?:n[ºo.]?\s*)?\d{1,6}\s*/\s*\d{4}\b",
-                following_lines[0],
-            )
+        following = normalized[end:end + 160]
+        number_match = re.search(
+            r"\b(?:n[ºo.]?\s*)?\d{1,6}\s*/\s*\d{4}\b",
+            following,
         )
-        if not has_number and len(following_lines) > 1:
+        has_number = bool(
+            number_match
+            and "\n" not in following[:number_match.start()]
+        )
+        if not has_number:
+            following_lines = following.splitlines()
             has_number = bool(
-                re.match(
+                len(following_lines) > 1
+                and re.match(
                     r"\s*(?:n[ºo.]?\s*)?\d{1,6}\s*/\s*\d{4}\b",
                     following_lines[1],
                 )
