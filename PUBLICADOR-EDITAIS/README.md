@@ -68,9 +68,9 @@ O backend principal libera CORS para `https://danihmorais.github.io`. O subapp u
 2. O backend conecta-se ao Chromium e seleciona automaticamente São Paulo e São Francisco.
 3. Informe usuário e senha diretamente na página do eCrie.
 4. Resolva manualmente o Cloudflare Turnstile e clique em Acessar.
-5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, o backend já estará conectado ao Chromium.
-6. Escolha o PDF. A aplicação extrai campos básicos do texto e carrega as opções de setor, modalidade, status e ano diretamente do eCrie.
-7. Revise os dados e cadastre a licitação.
+5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, a aplicação identifica a autenticação, encerra a visualização remota e libera a etapa de seleção do PDF. O Chromium continua aberto no backend para executar o cadastro e o anexo.
+6. Escolha o PDF. A aplicação lê o texto do edital e extrai o processo administrativo e o número da modalidade do rodapé, a sessão pública no formato `SESSÃO PÚBLICA: a partir das XXhXXmin do dia XX/XX/XXXX.` e todo o texto entre `OBJETO` e `VALOR ESTIMADO TOTAL DA CONTRATAÇÃO` na primeira página.
+7. O título é sugerido como `Processo Administrativo nº XX/XXXX - Modalidade nº XX/XXXX`; a hora de publicação recebe a hora local do usuário com minutos `00`, e o status padrão é `Aberto`. Revise os dados e cadastre a licitação.
 8. Escolha o tipo de anexo retornado pelo portal e envie o PDF.
 
 O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o identificador criado e não repete automaticamente um POST incerto, para evitar duplicidade.
