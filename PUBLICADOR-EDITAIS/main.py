@@ -629,8 +629,8 @@ last_login_attempt = 0.0
 class LicitacaoData(BaseModel):
     titulo: str = Field(min_length=1, max_length=250)
     objeto: str = Field(min_length=1, max_length=50000)
-    numero: str = Field(min_length=1, max_length=80)
-    processo: str = Field(default="", max_length=80)
+    numero: str = Field(min_length=2, max_length=3, pattern=r"^\d{2,3}$")
+    processo: str = Field(default="", max_length=3, pattern=r"^(?:\d{2,3})?$")
     data: str
     hora: str = "08:00"
     data_sessao: str = ""
@@ -825,7 +825,7 @@ def _formatar_conteudo_aviso(content: bytes) -> str:
             "O AVISO DE LICITAÇÃO não contém texto editável. Preencha o documento Word e tente novamente."
         )
     return (
-        "<p><strong>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</strong></p>"
+        '<p style="text-align:center;font-size:12pt;font-family:\'Times New Roman\'"><strong>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</strong></p>'
         + formatted_body
     )
 
@@ -942,16 +942,18 @@ def extrair_campos_pdf(
         else ""
     )
 
-    processo = normalize_number(last(
+    processo_com_ano = normalize_number(last(
         r"(?:PROCESSO\s+ADMINISTRATIVO|PROCESSO)\s*[:\-]?\s*"
-        r"(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
+        r"(?:N[º°O.]?\s*)?[:\-]?\s*(\d{2,3}\s*/\s*\d{4})"
     ))
     modalidade_pattern = (
         r"(?:PREG[ÃA]O|DISPENSA|CONCORR[ÊE]NCIA|LEIL[ÃA]O|"
         r"CHAMADA\s+P[ÚU]BLICA|INEXIGIBILIDADE|MODALIDADE)"
-        r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
+        r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(\d{2,3}\s*/\s*\d{4})"
     )
-    numero = normalize_number(last(modalidade_pattern))
+    numero_com_ano = normalize_number(last(modalidade_pattern))
+    processo = processo_com_ano.split("/", 1)[0] if processo_com_ano else ""
+    numero = numero_com_ano.split("/", 1)[0] if numero_com_ano else ""
     tipo = _detectar_tipo_licitacao(first_page, require_reference=True) or _detectar_tipo_licitacao(compact)
 
     valor = last(
@@ -983,8 +985,8 @@ def extrair_campos_pdf(
 
     tipo_titulo = "Dispensa" if tipo == "Dispensa Eletrônica" else tipo
     titulo = (
-        f"Processo Administrativo nº {processo or 'XX/XXXX'} - "
-        f"{tipo_titulo or 'XX'} nº {numero or 'XX/XXXX'}"
+        f"Processo Administrativo nº {processo_com_ano or 'XX/XXXX'} - "
+        f"{tipo_titulo or 'XX'} nº {numero_com_ano or 'XX/XXXX'}"
     )
     return {
         "titulo": titulo[:250],
