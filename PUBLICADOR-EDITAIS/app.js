@@ -178,7 +178,6 @@ function showRemoteFullScreen() {
   state.rfb.dragViewport = false;
   state.rfb.clipViewport = false;
   state.rfb.scaleViewport = true;
-
 }
 
 function forwardNumpadDigits(event) {
@@ -196,7 +195,6 @@ $("remote-screen").addEventListener("keyup", forwardNumpadDigits, true);
 
 function createRemoteViewer(token, focus) {
   $("remote-wrap").hidden = false;
-
   state.remoteFocus = focus || null;
   const endpoint = new URL(API_BASE + "/api/remote/" + encodeURIComponent(token));
   endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
@@ -217,9 +215,7 @@ function createRemoteViewer(token, focus) {
       updateRemoteFocusZoom();
     }
   });
-
 }
-
 
 async function pollStatus() {
   if (!state.token) return;
@@ -284,7 +280,7 @@ $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!API_BASE) return;
   $("login-button").disabled = true;
-  $("login-button").textContent = "Conectando…;
+  $("login-button").textContent = "Conectando…";
   notice(
     "login-notice",
     "Conectando ao portal. Conclua o acesso na tela exibida."
