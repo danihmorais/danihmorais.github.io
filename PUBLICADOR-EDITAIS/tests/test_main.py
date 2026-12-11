@@ -8,6 +8,8 @@ from main import (
     ECRIE_CITY_VALUE,
     ECRIE_STATE_VALUE,
     _extrair_id_licitacao_url,
+    _id_por_correspondencia,
+    _confirmacao_gravacao,
     _extrair_texto_pdf,
     _formatar_conteudo_aviso,
     _formatar_data,
@@ -167,6 +169,61 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
             ),
             "9876",
         )
+
+    def test_confirms_ecrie_save_message_accent_insensitively(self):
+        self.assertTrue(_confirmacao_gravacao("Sucesso Dados gravados com sucesso."))
+        self.assertTrue(_confirmacao_gravacao("DADOS GRAVADOS COM SUCESSO!"))
+        self.assertFalse(_confirmacao_gravacao("Erro ao gravar os dados."))
+
+    def test_id_lookup_requires_a_matching_licitacao_row(self):
+        links = [
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
+                "text": "Editar",
+                "rowText": "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+            },
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=654",
+                "text": "Editar",
+                "rowText": "Processo Administrativo nº 45/2026 - Pregão Eletrônico nº 13/2026",
+            },
+        ]
+        self.assertEqual(
+            _id_por_correspondencia(
+                links,
+                "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+                "12/2026",
+                "44/2026",
+            ),
+            "321",
+        )
+
+    def test_id_lookup_does_not_choose_an_unrelated_latest_link(self):
+        links = [
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
+                "text": "Editar",
+                "rowText": "Outro processo 99/2026",
+            }
+        ]
+        self.assertIsNone(
+            _id_por_correspondencia(links, "Processo Administrativo nº 44/2026", "12/2026", "44/2026")
+        )
+
+    def test_id_lookup_refuses_ambiguous_matching_rows(self):
+        links = [
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
+                "text": "Editar",
+                "rowText": "Pregão Eletrônico nº 12/2026",
+            },
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=654",
+                "text": "Editar",
+                "rowText": "Pregão Eletrônico nº 12/2026",
+            },
+        ]
+        self.assertIsNone(_id_por_correspondencia(links, numero="12/2026"))
 
     def test_extracts_text_from_all_pages_of_aviso_pdf(self):
         reader = Mock()

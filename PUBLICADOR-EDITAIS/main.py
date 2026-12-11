@@ -1072,6 +1072,7 @@ async def _submit(page: Page, button_name: str) -> None:
 
     details = {
         "button": button_name,
+        "save_confirmed": _confirmacao_gravacao(page_text),
         "response_received": response is not None,
         "response_timeout": response_timeout,
         "http_status": response.status if response else None,
@@ -1090,12 +1091,98 @@ async def _submit(page: Page, button_name: str) -> None:
     )
 
 
-def _extrair_id_licitacao_url(url: str) -> str | None:
-    for key, values in parse_qs(urlparse(url).query).items():
-        if key.casefold() in {"id", "idlicitacao", "licitacaoid", "id_licitacao"}:
-            if values and values[0].isdigit():
-                return values[0]
-    return None
+def _id_por_correspondencia(
+    links: list[dict[str, str]],
+    titulo: str = "",
+    numero: str = "",
+    processo: str = "",
+) -> str | None:
+    expected = [
+        _normalizar_texto_modalidade(value).strip()
+        for value in (titulo, numero, processo)
+        if value and len(value.strip()) >= 4
+    ]
+    candidates: list[tuple[int, str]] = []
+    for link in links:
+        candidate_id = _extrair_id_licitacao_url(link.get("href", ""))
+        if not candidate_id:
+            continue
+        parsed = urlparse(link.get("href", ""))
+        if "/licitacoes/" not in parsed.path.casefold():
+            continue
+        row_text = _normalizar_texto_modalidade(
+            (link.get("rowText") or "") + " " + (link.get("text") or "")
+        )
+        score = sum(1 for value in expected if value in row_text)
+        if score:
+            candidates.append((score, candidate_id))
+
+    if not candidates:
+        return None
+    best_score = max(score for score, _ in candidates)
+    best_ids = {candidate_id for score, candidate_id in candidates if score == best_score}
+    return next(iter(best_ids)) if len(best_ids) == 1 else None
+
+
+def _confirmacao_gravacao(text: str) -> bool:
+    normalized = _normalizar_texto_modalidade(text)
+    return "dados gravados com sucesso" in normalized
+
+
+async def _abrir_lista_licitacoes(page: Page) -> dict[str, object]:
+    current_url = page.url
+    controls = page.locator("a[href], button, [role='button']")
+    entries = await controls.evaluate_all(
+        """(els) => els.map((el, index) => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return {
+                index,
+                tag: el.tagName.toLowerCase(),
+                text: (el.innerText || el.textContent || el.value || "").trim(),
+                href: el.href || "",
+                visible: rect.width > 0 && rect.height > 0 &&
+                    style.display !== "none" && style.visibility !== "hidden"
+            };
+        })"""
+    )
+    target = next(
+        (
+            item for item in entries
+            if item.get("visible")
+            and _normalizar_texto_modalidade(item.get("text", "")).strip()
+            in {"licitacoes", "listar licitacoes", "consultar licitacoes", "gerenciar licitacoes"}
+        ),
+        None,
+    )
+    if not target:
+        return {"opened": False, "reason": "menu_licitacoes_nao_encontrado", "links": entries[:30]}
+
+    target_href = str(target.get("href") or "")
+    current = urlparse(current_url)
+    parsed_target = urlparse(target_href) if target_href else None
+    if (
+        parsed_target
+        and parsed_target.scheme in {"http", "https"}
+        and parsed_target.netloc.casefold() == current.netloc.casefold()
+        and "/licitacoes/" in parsed_target.path.casefold()
+        and target_href != current_url
+        and not _extrair_id_licitacao_url(target_href)
+    ):
+        await page.goto(target_href, wait_until="domcontentloaded")
+    else:
+        await controls.nth(int(target["index"])).click(timeout=10000)
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=8000)
+        except PlaywrightTimeoutError:
+            pass
+    await page.wait_for_timeout(900)
+    return {
+        "opened": True,
+        "before_url": current_url,
+        "after_url": page.url,
+        "selected_menu": target,
+    }
 
 
 async def _find_licitacao_id(
@@ -1110,11 +1197,6 @@ async def _find_licitacao_id(
         if current_id:
             return current_id
 
-    expected = [
-        _normalizar_texto_modalidade(value).strip()
-        for value in (titulo, numero, processo)
-        if value and len(value.strip()) >= 4
-    ]
     links = await page.locator("a[href]").evaluate_all(
         """(els) => els.map((el) => ({
             href: el.href,
@@ -1123,25 +1205,9 @@ async def _find_licitacao_id(
                 el.closest("[data-licitacao-id]")?.innerText || "").trim()
         }))"""
     )
-    candidates: list[tuple[int, int, str]] = []
-    for index, link in enumerate(links):
-        parsed = urlparse(link.get("href", ""))
-        if "/licitacoes/" not in parsed.path.casefold():
-            continue
-        candidate_id = _extrair_id_licitacao_url(link.get("href", ""))
-        if not candidate_id:
-            continue
-        row_text = _normalizar_texto_modalidade(
-            (link.get("rowText") or "") + " " + (link.get("text") or "")
-        )
-        score = sum(1 for value in expected if value in row_text)
-        candidates.append((score, index, candidate_id))
-
-    matching = [item for item in candidates if item[0] > 0]
-    if matching:
-        return max(matching)[2]
-    if candidates:
-        return max(candidates)[2]
+    candidate_id = _id_por_correspondencia(links, titulo, numero, processo)
+    if candidate_id:
+        return candidate_id
 
     controls = await page.locator(
         'input[type="hidden"], [data-licitacao-id], [data-id]'
@@ -1153,6 +1219,11 @@ async def _find_licitacao_id(
             rowText: (el.closest("tr")?.innerText || "").trim()
         }))"""
     )
+    expected = [
+        _normalizar_texto_modalidade(value).strip()
+        for value in (titulo, numero, processo)
+        if value and len(value.strip()) >= 4
+    ]
     for control in controls:
         identity = (control.get("name") or "").casefold()
         value = str(control.get("value") or "").strip()
@@ -1161,7 +1232,7 @@ async def _find_licitacao_id(
         if (
             value.isdigit()
             and re.search(r"licit|id", identity)
-            and (row_matches or "licitacao" in identity)
+            and row_matches
         ):
             return value
 
@@ -1172,7 +1243,11 @@ async def _find_licitacao_id(
     )
     for pattern in patterns:
         matches = re.findall(pattern, content, re.IGNORECASE)
-        if matches:
+        if len(set(matches)) == 1 and any(
+            _normalizar_texto_modalidade(value) in _normalizar_texto_modalidade(content)
+            for value in (titulo, numero, processo)
+            if value and len(value.strip()) >= 4
+        ):
             return matches[-1]
     return None
 
@@ -1408,12 +1483,31 @@ async def cadastrar(
                     break
                 await page.wait_for_timeout(500)
 
+            if not licitacao_id and _confirmacao_gravacao(
+                await page.locator("body").inner_text()
+            ):
+                navigation = await _abrir_lista_licitacoes(page)
+                print(
+                    "[PUBLICADOR] eCrie confirmou a gravação; procurando o registro na listagem: "
+                    + json.dumps(navigation, ensure_ascii=False),
+                    flush=True,
+                )
+                for _ in range(10):
+                    licitacao_id = await _find_licitacao_id(
+                        page,
+                        data.titulo,
+                        data.numero,
+                        data.processo,
+                    )
+                    if licitacao_id:
+                        break
+                    await page.wait_for_timeout(700)
+
             if not licitacao_id:
                 session.status_message = (
-                    "O formulário foi enviado ao eCrie, mas o identificador ainda não pôde "
-                    "ser localizado automaticamente. Como o cadastro pode já ter sido criado, "
-                    "uma nova tentativa foi bloqueada para evitar duplicidade. Confira o registro "
-                    "no portal antes de qualquer novo envio."
+                    "O eCrie confirmou a gravação do cadastro, mas o identificador ainda não pôde "
+                    "ser localizado automaticamente. O registro não será enviado novamente. "
+                    "Confira a listagem de licitações antes de qualquer nova tentativa."
                 )
                 return {
                     "status": "pending_id",
