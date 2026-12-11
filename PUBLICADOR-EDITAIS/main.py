@@ -702,7 +702,9 @@ def extrair_campos_pdf(
     numero = normalize_number(last(modalidade_pattern))
 
     valor = last(
-        r"VALOR\s+(?:TOTAL\s+)?ESTIMADO\s*[:\-]?\s*(R?\$?\s*[\d.]+,\d{2})"
+        r"VALOR\s+(?:TOTAL\s+)?ESTIMADO(?:\s+TOTAL)?"
+        r"(?:\s+DA\s+CONTRATA[CÇ][ÃA]O)?\s*[:\-]?\s*"
+        r"(R?\$?\s*[\d.]+,\d{2})"
     )
 
     session_match = re.search(
