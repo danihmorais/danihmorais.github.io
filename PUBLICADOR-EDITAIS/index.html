@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f3f6f2">
+  <title>Publicador de Editais</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./config.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="back" href="../" aria-label="Voltar">←</a>
+      <div class="brand">
+        <div class="brand-mark">PE</div>
+        <div><span class="eyebrow">UNIVERSO DA LICITAÇÃO</span><h1>Publicador de Editais</h1></div>
+      </div>
+      <span class="local-tag"><i></i> Portal eCrie</span>
+    </header>
+    <section class="intro">
+      <span class="kicker">SÃO FRANCISCO · PUBLICAÇÃO DE LICITAÇÕES</span>
+      <h2>Do PDF ao portal, sem refazer o cadastro manualmente.</h2>
+      <p>Conecte-se ao eCrie, confira os dados extraídos do edital e acompanhe o cadastro e o anexo na janela remota do navegador.</p>
+    </section>
+    <section class="step-card" id="login-card">
+      <div class="step-heading">
+        <span class="step-number">1</span>
+        <div><h3>Conectar ao eCrie</h3><p>As credenciais são usadas para iniciar uma sessão temporária. Não são salvas.</p></div>
+        <span class="state" id="login-state">Desconectado</span>
+      </div>
+      <form id="login-form" class="login-form">
+        <label>Usuário<input id="usuario" name="usuario" type="text" autocomplete="username" required placeholder="Usuário do eCrie"></label>
+        <label>Senha<input id="senha" name="senha" type="password" autocomplete="current-password" required placeholder="Senha do eCrie"></label>
+        <button class="primary" type="submit" id="login-button">Abrir janela do eCrie</button>
+      </form>
+      <div class="notice info" id="login-notice">A janela do eCrie aparecerá abaixo. Conclua o Turnstile, se solicitado, e clique em Acessar na própria janela.</div>
+      <div class="remote-wrap" id="remote-wrap" hidden>
+        <div class="remote-heading"><span><i class="live-dot"></i> Janela do eCrie</span><span id="remote-state">Aguardando login…</span><button type="button" id="logout-button" class="ghost">Encerrar sessão</button></div>
+        <div class="remote-tools">
+          <span>Ampliação do formulário</span>
+          <div class="remote-zoom-actions">
+            <button type="button" id="remote-zoom-out" class="zoom-button" aria-label="Diminuir zoom" title="Diminuir zoom" disabled>−</button>
+            <span id="remote-zoom-level" aria-live="polite">100%</span>
+            <button type="button" id="remote-zoom-in" class="zoom-button" aria-label="Aumentar zoom" title="Aumentar zoom" disabled>+</button>
+            <button type="button" id="remote-zoom-reset" class="ghost" disabled>Restaurar</button>
+          </div>
+        </div>
+        <div class="remote-screen" id="remote-screen"></div>
+        <div class="remote-footer">Interaja com a janela acima normalmente. A sessão é encerrada ao encerrar a sessão do Publicador.</div>
+      </div>
+    </section>
+    <section class="step-card locked" id="file-card">
+      <div class="step-heading">
+        <span class="step-number">2</span>
+        <div><h3>Selecionar edital em PDF</h3><p>O sistema lê o texto das primeiras páginas para sugerir os dados do cadastro.</p></div>
+        <span class="state" id="file-state">Aguardando conexão</span>
+      </div>
+      <div class="dropzone" id="dropzone">
+        <input type="file" id="pdf-file" accept="application/pdf,.pdf" disabled>
+        <div class="upload-icon">↑</div><strong>Selecione ou arraste o edital em PDF</strong>
+        <span>PDF de até 40 MB · processamento no backend da aplicação</span><div class="file-name" id="file-name"></div>
+      </div>
+      <div class="form-grid">
+        <label class="wide">Título da licitação<input id="titulo" disabled maxlength="250"></label>
+        <label class="wide">Objeto<textarea id="objeto" rows="3" disabled></textarea></label>
+        <label>Número da licitação<input id="numero" disabled placeholder="Ex.: 12/2026"></label>
+        <label>Número do processo<input id="processo" disabled placeholder="Ex.: 44/2026"></label>
+        <label>Data de publicação<input id="data" type="date" disabled></label>
+        <label>Hora de publicação<input id="hora" type="time" value="08:00" disabled></label>
+        <label>Data da sessão<input id="data-sessao" type="date" disabled></label>
+        <label>Hora da sessão<input id="hora-sessao" type="time" disabled></label>
+        <label>Setor<select id="setor" disabled><option value="">Opções carregadas após login</option></select></label>
+        <label>Tipo / modalidade<select id="tipo" disabled><option value="">Opções carregadas após login</option></select></label>
+        <label>Status<select id="status" disabled><option value="">Opções carregadas após login</option></select></label>
+        <label>Ano<select id="ano" disabled><option value="">Opções carregadas após login</option></select></label>
+        <label class="wide">Dotação orçamentária <span class="optional">opcional</span><input id="dotacao" disabled></label>
+        <label class="wide">Valor estimado <span class="optional">opcional</span><input id="valor" disabled placeholder="Ex.: 607.820,99"></label>
+      </div>
+      <div class="actions"><button class="primary" id="create-button" disabled>Cadastrar licitação</button><span class="hint">Confira os dados e as opções do eCrie antes do cadastro.</span></div>
+      <div class="notice" id="create-notice" hidden></div>
+    </section>
+    <section class="step-card locked" id="attachment-card">
+      <div class="step-heading">
+        <span class="step-number">3</span>
+        <div><h3>Anexar o PDF à licitação</h3><p>Após o cadastro, o eCrie disponibiliza os tipos de documento para o anexo.</p></div>
+        <span class="state" id="attachment-state">Aguardando cadastro</span>
+      </div>
+      <div class="created-summary" id="created-summary" hidden></div>
+      <div class="form-grid">
+        <label>Tipo do documento<select id="tipo-anexo" disabled><option value="">Disponível após o cadastro</option></select></label>
+        <label>Título do anexo<input id="titulo-anexo" disabled></label>
+        <label>Data do anexo<input id="data-anexo" type="date" disabled></label>
+        <label>Hora do anexo<input id="hora-anexo" type="time" value="08:00" disabled></label>
+        <label class="wide">Observação <span class="optional">opcional</span><input id="observacao-anexo" disabled></label>
+      </div>
+      <div class="actions"><button class="primary" id="attach-button" disabled>Anexar PDF à licitação</button><span class="hint">O PDF será marcado como visível no site.</span></div>
+      <div class="notice" id="attachment-notice" hidden></div>
+    </section>
+    <footer><span>Publicador de Editais</span><span>Sessão temporária · encerre ao terminar</span></footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

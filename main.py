@@ -76,6 +76,11 @@ app_licita = load_app_from_path("licita_main", "LICITA.AI/main.py", "LICITA.AI")
 app_monta = load_app_from_path("monta_main", "MONTAEDITAL/main.py", "MONTAEDITAL")
 app_email = load_app_from_path("email_main", "EMAIL-ATAS-CONTRATOS/main.py", "EMAIL-ATAS-CONTRATOS")
 app_extrato = load_app_from_path("extrato_main", "GERADOREXTRATO/main.py", "GERADOREXTRATO")
+app_publicador = load_app_from_path(
+    "publicador_main",
+    "PUBLICADOR-EDITAIS/main.py",
+    "PUBLICADOR-EDITAIS",
+)
 
 site_root = Path(__file__).resolve().parent
 
@@ -107,6 +112,7 @@ app.mount("/licita", app_licita)
 app.mount("/monta", app_monta)
 app.mount("/email", app_email)
 app.mount("/geradorextrato", app_extrato)
+app.mount("/publicador-api", app_publicador)
 
 biblioteca_data_dir = site_root / "BIBLIOTECA-MUNICIPAL" / "data"
 os.environ.setdefault("BIBLIOTECA_DATA_DIR", str(biblioteca_data_dir))

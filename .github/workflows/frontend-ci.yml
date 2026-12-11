@@ -42,6 +42,19 @@ jobs:
         working-directory: LICITA.AI
         run: npm audit --omit=dev
 
+  publicador_editais:
+    name: Publicador de Editais — frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Validate frontend JavaScript and local noVNC modules
+        run: |
+          node --check PUBLICADOR-EDITAIS/app.js
+          node PUBLICADOR-EDITAIS/tests/check-local-novnc.mjs
+
   montaedital:
     name: MontaEdital — frontend
     runs-on: ubuntu-latest
