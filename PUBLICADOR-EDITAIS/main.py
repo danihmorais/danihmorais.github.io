@@ -736,7 +736,7 @@ def _valor_formatacao_paragrafo(paragraph, attribute: str):
 
 def _formatar_run_word(run, paragraph) -> str:
     text = html.escape(run.text, quote=False)
-    text = text.replace("\\t", "&emsp;").replace("\\n", "<br>")
+    text = text.replace("\t", "&emsp;").replace("\n", "<br>")
     if not text:
         return ""
 
