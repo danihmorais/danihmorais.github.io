@@ -675,13 +675,14 @@ def extrair_campos_pdf(
         return re.sub(r"\s*/\s*", "/", value)
 
     object_match = re.search(
-        r"(?:^|\n)\s*OBJETO\b\s*[:\-]?\s*(.*?)"
+        r"(?:^|\n)\s*(?:\d+(?:\.\d+)*\s*[\.\-)]?\s*)?OBJETO"
+        r"(?:\s+DA\s+CONTRATA[CÇ][ÃA]O)?\b\s*[:\-]?\s*(.*?)"
         r"(?=\s*VALOR\s+ESTIMADO\s+TOTAL\s+DA\s+CONTRATA[CÇ][ÃA]O\b)",
         first_page,
         flags=re.IGNORECASE | re.MULTILINE | re.DOTALL,
     )
     objeto = (
-        re.sub(r"\s+", " ", object_match.group(1)).strip(" \t\r\n:.-")
+        re.sub(r"\s+", " ", object_match.group(1)).strip()
         if object_match
         else ""
     )
