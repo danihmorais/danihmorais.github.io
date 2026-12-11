@@ -118,10 +118,10 @@ function updateRemoteFocusZoom() {
   const display = state.rfb?._display;
   const screen = $("remote-screen");
   const measuredFocus = state.remoteFocus || {
-    x: 300,
-    y: 340,
-    width: 840,
-    height: 400
+    x: 350,
+    y: 180,
+    width: 640,
+    height: 560
   };
   if (!display || !display.width || !display.height) return false;
 
@@ -129,22 +129,14 @@ function updateRemoteFocusZoom() {
   const screenHeight = screen.clientHeight;
   if (!screenWidth || !screenHeight) return false;
 
-  const leftPadding = 24;
-  const topPadding = 140;
-  const rightPadding = 36;
-  const bottomPadding = 24;
-  const left = Math.max(0, Number(measuredFocus.x) - leftPadding);
-  const top = Math.max(0, Number(measuredFocus.y) - topPadding);
-  const right = Math.min(
-    display.width,
-    Number(measuredFocus.x) + Number(measuredFocus.width) + rightPadding
-  );
-  const bottom = Math.min(
-    display.height,
-    Number(measuredFocus.y) + Number(measuredFocus.height) + bottomPadding
-  );
-  const regionWidth = Math.max(1, right - left);
-  const regionHeight = Math.max(1, bottom - top);
+  const horizontalPadding = 36;
+  const verticalPadding = 42;
+  const focusX = Number(measuredFocus.x) || 0;
+  const focusY = Number(measuredFocus.y) || 0;
+  const focusWidth = Math.max(1, Number(measuredFocus.width) || 640);
+  const focusHeight = Math.max(1, Number(measuredFocus.height) || 560);
+  const regionWidth = Math.min(display.width, focusWidth + horizontalPadding * 2);
+  const regionHeight = Math.min(display.height, focusHeight + verticalPadding * 2);
   const fitScale = Math.min(
     screenWidth / regionWidth,
     screenHeight / regionHeight
@@ -153,18 +145,10 @@ function updateRemoteFocusZoom() {
     screenWidth / display.width,
     screenHeight / display.height
   );
-  const maxViewportWidth = Math.min(
-    display.width,
-    Math.max(520, Math.floor(display.width * 0.48))
-  );
-  const cropScale = screenWidth / maxViewportWidth;
-  const scale = Math.max(
-    minimumScale,
-    Math.min(3.2, Math.max(fitScale * 1.08, cropScale))
-  );
+  const scale = Math.max(minimumScale, Math.min(3.2, fitScale));
   const viewportWidth = Math.max(
     1,
-    Math.min(maxViewportWidth, Math.ceil(screenWidth / scale))
+    Math.min(display.width, Math.ceil(screenWidth / scale))
   );
   const viewportHeight = Math.max(
     1,
@@ -179,15 +163,11 @@ function updateRemoteFocusZoom() {
 
   const targetX = Math.max(0, Math.min(
     display.width - viewportWidth,
-    Math.round(left)
+    Math.round(focusX + focusWidth / 2 - viewportWidth / 2)
   ));
-  const upperOffset = -80;
   const targetY = Math.max(0, Math.min(
     display.height - viewportHeight,
-    Math.round(
-      Number(measuredFocus.y) + Number(measuredFocus.height) / 2 +
-      upperOffset - viewportHeight / 2
-    )
+    Math.round(focusY + focusHeight / 2 - viewportHeight / 2)
   ));
   const current = display._viewportLoc || { x: 0, y: 0 };
   display.viewportChangePos(targetX - current.x, targetY - current.y);

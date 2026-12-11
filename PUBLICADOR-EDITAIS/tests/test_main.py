@@ -387,14 +387,23 @@ class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
             "ctl00$cphConteudoPagina$ddlTipoLicitacaoAnexo",
         )
 
-    async def test_clicks_link_and_waits_for_the_webforms_postback_response(self):
+    async def test_triggers_hidden_attachment_link_through_aspnet_postback(self):
         import asyncio
 
-        link = Mock()
-        link.wait_for = AsyncMock()
-        link.click = AsyncMock()
-        response = Mock(status=200, url="https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=69571")
-        response.headers = {"content-type": "text/plain; charset=utf-8"}
+        page = Mock()
+        page.url = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=69585"
+        page.evaluate = AsyncMock(return_value={
+            "triggered": True,
+            "target": "ctl00$cphConteudoPagina$lnkDivAnexo",
+            "argument": "",
+            "href": "javascript:__doPostBack('ctl00$cphConteudoPagina$lnkDivAnexo','')",
+            "hidden": True,
+        })
+        response = Mock(
+            status=200,
+            url=page.url,
+        )
+        response.headers = {"content-type": "text/html; charset=utf-8"}
         response.finished = AsyncMock()
         response_info = Mock()
         response_info.value = asyncio.sleep(0, result=response)
@@ -406,20 +415,63 @@ class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
             async def __aexit__(self, exc_type, exc, traceback):
                 return False
 
-        page = Mock()
-        page.url = response.url
-        page.locator.return_value.first = link
         page.expect_response.return_value = ExpectResponse()
 
         await _abrir_painel_anexo(page)
 
-        page.locator.assert_called_once_with(
-            'a[id$="lnkDivAnexo"], a[href*="lnkDivAnexo"], [id$="lnkDivAnexo"]'
-        )
-        link.wait_for.assert_awaited_once_with(state="visible", timeout=20000)
-        link.click.assert_awaited_once_with(timeout=20000)
+        script = page.evaluate.await_args.args[0]
+        self.assertIn('document.getElementById("cphConteudoPagina_lnkDivAnexo")', script)
+        self.assertIn("window.__doPostBack(match[1], match[2])", script)
+        self.assertNotIn("wait_for(state=\"visible\"", script)
         page.expect_response.assert_called_once()
         response.finished.assert_awaited_once()
+
+    async def test_rejects_hidden_attachment_link_without_postback_target(self):
+        page = Mock()
+        page.url = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=69585"
+        page.evaluate = AsyncMock(return_value={
+            "triggered": False,
+            "reason": "href_sem_postback",
+            "hidden": True,
+        })
+
+        class ExpectResponse:
+            async def __aenter__(self):
+                return Mock()
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                return False
+
+        page.expect_response.return_value = ExpectResponse()
+
+        with self.assertRaisesRegex(RuntimeError, "postback de anexos"):
+            await _abrir_painel_anexo(page)
+
+    async def test_login_focus_measurement_includes_branding_and_captcha(self):
+        page = Mock()
+        page.is_closed.return_value = False
+        page.evaluate = AsyncMock(return_value={
+            "x": 320,
+            "y": 180,
+            "width": 610,
+            "height": 520,
+            "has_challenge": True,
+            "has_branding": True,
+            "field_count": 2,
+            "challenge_count": 1,
+            "branding_count": 1,
+        })
+        session = BrowserSession()
+        session.page = page
+
+        result = await session._measure_login_focus()
+
+        self.assertEqual(result["width"], 610)
+        self.assertTrue(result["has_branding"])
+        script = page.evaluate.await_args.args[0]
+        self.assertIn("bras[aã]o", script)
+        self.assertIn("recaptcha", script)
+        self.assertIn("fieldLabels", script)
 
 
 if __name__ == "__main__":
