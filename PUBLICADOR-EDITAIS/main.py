@@ -944,12 +944,12 @@ def extrair_campos_pdf(
 
     processo_com_ano = normalize_number(last(
         r"(?:PROCESSO\s+ADMINISTRATIVO|PROCESSO)\s*[:\-]?\s*"
-        r"(?:N[º°O.]?\s*)?[:\-]?\s*(\d{2,3}\s*/\s*\d{4})"
+        r"(?:N[º°O.]?\s*)?[:\-]?\s*(?<!\d)(\d{2,3}\s*/\s*\d{4})(?!\d)"
     ))
     modalidade_pattern = (
         r"(?:PREG[ÃA]O|DISPENSA|CONCORR[ÊE]NCIA|LEIL[ÃA]O|"
         r"CHAMADA\s+P[ÚU]BLICA|INEXIGIBILIDADE|MODALIDADE)"
-        r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(\d{2,3}\s*/\s*\d{4})"
+        r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(?<!\d)(\d{2,3}\s*/\s*\d{4})(?!\d)"
     )
     numero_com_ano = normalize_number(last(modalidade_pattern))
     processo = processo_com_ano.split("/", 1)[0] if processo_com_ano else ""
