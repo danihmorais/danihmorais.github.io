@@ -1480,6 +1480,10 @@ async def _pesquisar_lista_licitacoes(page: Page, titulo: str) -> dict[str, obje
         "result_tables": result_tables,
     }
 
+def _is_gerenciar_path(path: str) -> bool:
+    return path.casefold().rstrip("/").endswith("/gerenciar.aspx")
+
+
 async def _find_licitacao_id(
     page: Page,
     titulo: str = "",
@@ -1577,7 +1581,7 @@ async def _find_licitacao_id(
         if candidate_id:
             return candidate_id
 
-    if current_path.endsWith("/gerenciar.aspx"):
+    if _is_gerenciar_path(current_path):
         current_id = _extrair_id_licitacao_url(page.url)
         if current_id:
             return current_id

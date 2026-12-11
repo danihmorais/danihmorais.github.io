@@ -13,6 +13,7 @@ from main import (
     ECRIE_STATE_VALUE,
     _extrair_id_licitacao_url,
     _id_por_correspondencia,
+    _is_gerenciar_path,
     _id_por_titulo_em_linhas,
     _confirmacao_gravacao,
     _formatar_conteudo_aviso,
@@ -172,6 +173,23 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
                 "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?IdLicitacao=9876"
             ),
             "9876",
+        )
+
+    def test_gerenciar_path_is_detected_with_python_string_suffix(self):
+        self.assertTrue(
+            _is_gerenciar_path(
+                "/Sistema/Autenticado/Licitacoes/Gerenciar.aspx"
+            )
+        )
+        self.assertTrue(
+            _is_gerenciar_path(
+                "/Sistema/Autenticado/Licitacoes/GERENCIAR.aspx"
+            )
+        )
+        self.assertFalse(
+            _is_gerenciar_path(
+                "/Sistema/Autenticado/Licitacoes/Listagem.aspx"
+            )
         )
 
     def test_confirms_ecrie_save_message_accent_insensitively(self):
