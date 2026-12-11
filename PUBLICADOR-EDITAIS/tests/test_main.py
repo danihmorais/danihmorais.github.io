@@ -202,6 +202,17 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertTrue(result["save_confirmed"])
         self.assertFalse(result["filename_seen"])
 
+    def test_attachment_result_accepts_success_dialog_from_ecrie(self):
+        result = _avaliar_resultado_anexo(
+            "edital.pdf",
+            "Gerenciamento da licitação",
+            {
+                "dialogs": [{"type": "alert", "message": "Dados gravados com sucesso."}],
+            },
+        )
+        self.assertTrue(result["confirmed"])
+        self.assertTrue(result["save_confirmed"])
+
     def test_attachment_result_accepts_filename_in_the_attachment_list(self):
         result = _avaliar_resultado_anexo(
             "Edital-Pregao.pdf",
