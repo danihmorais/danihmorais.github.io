@@ -71,7 +71,7 @@
       <div class="form-grid">
         <label class="wide">Título da licitação<input id="titulo" disabled maxlength="250"></label>
         <label class="wide">Objeto<textarea id="objeto" rows="3" disabled></textarea></label>
-        <label>Número da licitação<input id="numero" disabled placeholder="Ex.: 12/2026"></label>
+        <label>Número da licitação<input id="numero" disabled minlength="2" maxlength="3" pattern="[0-9]{2,3}" inputmode="numeric" placeholder="Ex.: 12 ou 123"></label>
         <label>Número do processo<input id="processo" disabled placeholder="Ex.: 44/2026"></label>
         <label>Data de publicação<input id="data" type="date" disabled></label>
         <label>Hora de publicação<input id="hora" type="time" value="08:00" disabled></label>

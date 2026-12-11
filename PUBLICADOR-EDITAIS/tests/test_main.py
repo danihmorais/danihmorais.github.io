@@ -5,7 +5,7 @@ from docx import Document as WordDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from main import (
     BrowserSession,
@@ -15,6 +15,7 @@ from main import (
     _confirmacao_gravacao,
     _formatar_conteudo_aviso,
     _formatar_data,
+    _abrir_painel_anexo,
     _url_gerenciar,
     AttachmentData,
     extrair_campos_pdf,
@@ -45,7 +46,7 @@ VALOR ESTIMADO TOTAL DA CONTRATAÇÃO: R$ 607.820,99
             result["titulo"],
             "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
         )
-        self.assertEqual(result["numero"], "12/2026")
+        self.assertEqual(result["numero"], "12")
         self.assertEqual(result["processo"], "44/2026")
         self.assertEqual(result["tipo"], "Pregão Eletrônico")
         self.assertIn("Contratação de empresa", result["objeto"])
@@ -55,18 +56,18 @@ VALOR ESTIMADO TOTAL DA CONTRATAÇÃO: R$ 607.820,99
         self.assertEqual(result["data_sessao"], "2026-12-23")
         self.assertEqual(result["hora_sessao"], "09:30")
 
-    def test_extracts_numbers_from_modalidade_label_and_long_process_number(self):
+    def test_extracts_two_or_three_digit_numbers_without_the_year_in_fields(self):
         text = """
-MODALIDADE: DISPENSA ELETRÔNICA Nº 12345/2026
-PROCESSO ADMINISTRATIVO: Nº 10000/2026
+MODALIDADE: DISPENSA ELETRÔNICA Nº 123/2026
+PROCESSO ADMINISTRATIVO: Nº 100/2026
 """
         result = extrair_campos_pdf(text, "edital.pdf")
-        self.assertEqual(result["numero"], "12345/2026")
+        self.assertEqual(result["numero"], "123")
         self.assertEqual(result["tipo"], "Dispensa Eletrônica")
-        self.assertEqual(result["processo"], "10000/2026")
+        self.assertEqual(result["processo"], "100/2026")
         self.assertEqual(
             result["titulo"],
-            "Processo Administrativo nº 10000/2026 - Dispensa nº 12345/2026",
+            "Processo Administrativo nº 100/2026 - Dispensa nº 123/2026",
         )
 
     def test_uses_required_title_template_when_pdf_has_no_metadata_text(self):
@@ -110,11 +111,27 @@ PROCESSO ADMINISTRATIVO: Nº 10000/2026
             "edital.pdf",
         )
         self.assertEqual(result["tipo"], "Dispensa Eletrônica")
-        self.assertEqual(result["numero"], "12/2026")
+        self.assertEqual(result["numero"], "12")
 
     def test_dispensa_without_bll_or_electronic_reference_remains_dispensa(self):
         result = extrair_campos_pdf("DISPENSA Nº 12/2026", "edital.pdf")
         self.assertEqual(result["tipo"], "Dispensa")
+
+
+    def test_ignores_long_modality_number_but_keeps_process_year(self):
+        result = extrair_campos_pdf(
+            """
+PREGÃO ELETRÔNICO Nº 12345/2026
+PROCESSO ADMINISTRATIVO Nº 1234/2026
+""",
+            "edital.pdf",
+        )
+        self.assertEqual(result["numero"], "")
+        self.assertEqual(result["processo"], "1234/2026")
+        self.assertEqual(
+            result["titulo"],
+            "Processo Administrativo nº 1234/2026 - Pregão Eletrônico nº XX/XXXX",
+        )
 
 
     def test_prefers_the_primary_electronic_bidding_modality_over_dispensa_mentions(self):
@@ -235,7 +252,7 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         result = _formatar_conteudo_aviso(buffer.getvalue())
 
         self.assertIn(
-            "<p><strong>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</strong></p>",
+            '<p style="text-align:center;font-size:12pt;font-family:\'Times New Roman\'"><strong>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</strong></p>',
             result,
         )
         self.assertIn("<p style=\"text-align:center\">", result)
@@ -306,6 +323,15 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         )
         self.assertEqual(attachment.titulo_anexo, "edital-proteses-dentarias")
 
+
+    def test_publicador_uses_logo_png_for_brand_and_favicon(self):
+        app_dir = Path(__file__).resolve().parents[1]
+        page = (app_dir / "index.html").read_text(encoding="utf-8")
+
+        self.assertIn('href="./assets/logo.png"', page)
+        self.assertIn('src="./assets/logo.png"', page)
+        self.assertTrue((app_dir / "assets" / "logo.png").is_file())
+
     def test_system_chromium_uses_local_debugging_and_temporary_profile(self):
         profile = Path("/tmp/publicador-test-profile")
         command = BrowserSession._build_chromium_command(
@@ -320,6 +346,25 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertEqual(command[-1], "https://ecrie.com.br/Sistema/Default.aspx")
         self.assertFalse(any("enable-automation" in item for item in command))
         self.assertFalse(any(item.startswith("--headless") for item in command))
+
+
+class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_clicks_link_that_triggers_the_attachment_panel_postback(self):
+        link = Mock()
+        link.wait_for = AsyncMock()
+        link.click = AsyncMock()
+        page = Mock()
+        page.locator.return_value.first = link
+        page.wait_for_load_state = AsyncMock()
+
+        await _abrir_painel_anexo(page)
+
+        page.locator.assert_called_once_with(
+            'a[id$="lnkDivAnexo"], a[href*="lnkDivAnexo"]'
+        )
+        link.wait_for.assert_awaited_once_with(state="visible", timeout=20000)
+        link.click.assert_awaited_once_with(timeout=20000)
+        page.wait_for_load_state.assert_awaited_once_with("load", timeout=10000)
 
 
 if __name__ == "__main__":
