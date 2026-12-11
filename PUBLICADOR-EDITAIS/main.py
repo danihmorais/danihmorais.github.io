@@ -621,7 +621,7 @@ last_login_attempt = 0.0
 
 class LicitacaoData(BaseModel):
     titulo: str = Field(min_length=1, max_length=250)
-    objeto: str = Field(min_length=1, max_length=10000)
+    objeto: str = Field(min_length=1, max_length=50000)
     numero: str = Field(min_length=1, max_length=80)
     processo: str = Field(default="", max_length=80)
     data: str
@@ -731,7 +731,7 @@ def extrair_campos_pdf(
     )
     return {
         "titulo": titulo[:250],
-        "objeto": objeto[:10000],
+        "objeto": objeto,
         "numero": numero,
         "processo": processo,
         "data_sessao": data_sessao,
