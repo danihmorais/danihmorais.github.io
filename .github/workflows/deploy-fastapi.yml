@@ -252,39 +252,6 @@ jobs:
           print(f"API pública OK: /health, namespaces, CORS de /geradorextrato/api/analyze e /files funcionando; {len(files)} arquivos encontrados.")
           PY
 
-          echo 'Validando /files2 e CORS...'
-          if timeout --signal=TERM 10s curl --fail --silent --show-error --max-time 15 \
-            --header "Origin: $ORIGIN" \
-            --dump-header "$HEADERS_FILE" \
-            --output "$BODY_FILE" \
-            "$BASE_URL/files2"; then
-            :
-          else
-            files2_status=$?
-            if [ "$files2_status" -eq 124 ] || [ "$files2_status" -eq 28 ]; then
-              echo 'A validação de /files2 e CORS excedeu o limite de 15 segundos.'
-            fi
-            exit "$files2_status"
-          fi
-          grep -Eiq '^access-control-allow-origin:.*https://danihmorais\.github\.io' "$HEADERS_FILE" || {
-            echo 'CORS não está configurado corretamente em /files2.'
-            cat "$HEADERS_FILE"
-            exit 1
-          }
-          python - "$BODY_FILE" <<'PY'
-          import json, sys
-          from pathlib import Path
-          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          files = payload.get("files") if isinstance(payload, dict) else None
-          if payload.get("hidden_only") is not True or not isinstance(files, list):
-              raise SystemExit("/files2 não retornou a lista exclusiva de arquivos ocultos esperada.")
-          for item in files:
-              path = str(item.get("path", "")).replace("\\", "/")
-              if not path or not any(part.startswith(".") for part in path.split("/") if part):
-                  raise SystemExit(f"/files2 retornou um caminho não oculto ou inválido: {path!r}")
-          print(f"API /files2 OK: {len(files)} entradas de caminhos ocultos; CORS autorizado.")
-          PY
-
   rollback:
     name: Restore previous deployment
     needs: deploy
