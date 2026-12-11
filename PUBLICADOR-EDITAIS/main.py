@@ -1548,14 +1548,14 @@ async def _submit(page: Page, button_name: str) -> dict[str, object]:
     try:
         try:
             async with page.expect_response(
-            lambda item: (
-                item.request.method == "POST"
-                and urlparse(item.url).path.casefold() == current_path
-            ),
-            timeout=25000,
-        ) as response_info:
-            await button.first.click(timeout=20000)
-            click_completed = True
+                lambda item: (
+                    item.request.method == "POST"
+                    and urlparse(item.url).path.casefold() == current_path
+                ),
+                timeout=25000,
+            ) as response_info:
+                await button.first.click(timeout=20000)
+                click_completed = True
             response = await response_info.value
             await response.finished()
         except PlaywrightTimeoutError:
@@ -1587,12 +1587,12 @@ async def _submit(page: Page, button_name: str) -> dict[str, object]:
 
     def excerpt(value: str) -> str:
         value = re.sub(
-            r"(?is)<(script|style)\b[^>]*>.*?</\1>",
+            r"(?is)<(script|style)\\b[^>]*>.*?</\\1>",
             " ",
             value,
         )
         value = re.sub(r"<[^>]+>", " ", value)
-        return re.sub(r"\s+", " ", html.unescape(value)).strip()[:1600]
+        return re.sub(r"\\s+", " ", html.unescape(value)).strip()[:1600]
 
     details = {
         "button": button_name,
