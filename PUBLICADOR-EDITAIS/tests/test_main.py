@@ -16,6 +16,9 @@ from main import (
     _formatar_conteudo_aviso,
     _formatar_data,
     _abrir_painel_anexo,
+    _options_anexo,
+    ATTACHMENT_SELECT_ID,
+    ATTACHMENT_SELECT_NAME,
     _url_gerenciar,
     AttachmentData,
     extrair_campos_pdf,
@@ -349,22 +352,74 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
 
 
 class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
-    async def test_clicks_link_that_triggers_the_attachment_panel_postback(self):
+    async def test_reads_attachment_options_from_the_exact_ecrie_select(self):
+        options = [
+            {"value": "973", "label": "Anexo", "selected": False},
+            {"value": "1473", "label": "Anexos do Edital", "selected": False},
+            {"value": "1001", "label": "ARQUIVO MAGNÉTICO.rar", "selected": False},
+            {"value": "761", "label": "Ata", "selected": False},
+            {"value": "762", "label": "Aviso", "selected": False},
+            {"value": "849", "label": "Aviso de Dispensa", "selected": False},
+            {"value": "855", "label": "Aviso de Dispensa - RERRATIFICAÇÃO 01", "selected": False},
+            {"value": "763", "label": "Contrato", "selected": False},
+            {"value": "760", "label": "Edital", "selected": False},
+            {"value": "883", "label": "EDITAL - RERRATIFICAÇÃO 01", "selected": False},
+            {"value": "884", "label": "Edital - RERRATIFICAÇÃO 01", "selected": False},
+            {"value": "850", "label": "Esclarecimento", "selected": False},
+            {"value": "851", "label": "Impugnação", "selected": False},
+        ]
+        page = Mock()
+        page.evaluate = AsyncMock(return_value=options)
+
+        result = await _options_anexo(page)
+
+        self.assertEqual(result, options)
+        script, args = page.evaluate.await_args.args
+        self.assertIn("document.getElementById(fieldId)", script)
+        self.assertIn('element.name === fieldName', script)
+        self.assertEqual(args, {
+            "fieldId": ATTACHMENT_SELECT_ID,
+            "fieldName": ATTACHMENT_SELECT_NAME,
+        })
+        self.assertEqual(ATTACHMENT_SELECT_ID, "cphConteudoPagina_ddlTipoLicitacaoAnexo")
+        self.assertEqual(
+            ATTACHMENT_SELECT_NAME,
+            "ctl00$cphConteudoPagina$ddlTipoLicitacaoAnexo",
+        )
+
+    async def test_clicks_link_and_waits_for_the_webforms_postback_response(self):
+        import asyncio
+
         link = Mock()
         link.wait_for = AsyncMock()
         link.click = AsyncMock()
+        response = Mock(status=200, url="https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=69571")
+        response.headers = {"content-type": "text/plain; charset=utf-8"}
+        response.finished = AsyncMock()
+        response_info = Mock()
+        response_info.value = asyncio.sleep(0, result=response)
+
+        class ExpectResponse:
+            async def __aenter__(self):
+                return response_info
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                return False
+
         page = Mock()
+        page.url = response.url
         page.locator.return_value.first = link
-        page.wait_for_load_state = AsyncMock()
+        page.expect_response.return_value = ExpectResponse()
 
         await _abrir_painel_anexo(page)
 
         page.locator.assert_called_once_with(
-            'a[id$="lnkDivAnexo"], a[href*="lnkDivAnexo"]'
+            'a[id$="lnkDivAnexo"], a[href*="lnkDivAnexo"], [id$="lnkDivAnexo"]'
         )
         link.wait_for.assert_awaited_once_with(state="visible", timeout=20000)
         link.click.assert_awaited_once_with(timeout=20000)
-        page.wait_for_load_state.assert_awaited_once_with("load", timeout=10000)
+        page.expect_response.assert_called_once()
+        response.finished.assert_awaited_once()
 
 
 if __name__ == "__main__":
