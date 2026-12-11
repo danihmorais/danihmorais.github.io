@@ -662,7 +662,7 @@ def _normalizar_texto_modalidade(text: str) -> str:
     return re.sub(r"[ \t]+", " ", normalized)
 
 
-def _detectar_tipo_licitacao(text: str) -> str:
+def _detectar_tipo_licitacao(text: str, require_reference: bool = False) -> str:
     normalized = _normalizar_texto_modalidade(text)
     candidates: list[tuple[int, int, str]] = []
 
@@ -704,8 +704,21 @@ def _detectar_tipo_licitacao(text: str) -> str:
         if not detected:
             continue
 
-        following = normalized[end:end + 160]
-        has_number = bool(re.search(r"\b(?:n[ºo.]?\s*)?\d{1,6}\s*/\s*\d{4}\b", following))
+        following_lines = normalized[end:].splitlines()
+        has_number = bool(
+            following_lines
+            and re.search(
+                r"\b(?:n[ºo.]?\s*)?\d{1,6}\s*/\s*\d{4}\b",
+                following_lines[0],
+            )
+        )
+        if not has_number and len(following_lines) > 1:
+            has_number = bool(
+                re.match(
+                    r"\s*(?:n[ºo.]?\s*)?\d{1,6}\s*/\s*\d{4}\b",
+                    following_lines[1],
+                )
+            )
         before = normalized[max(0, start - 55):start]
         has_modality_label = bool(re.search(r"\bmodalidade\s*[:\-]?\s*$", before))
         score = (3 if has_number else 0) + (5 if has_modality_label else 0)
@@ -714,7 +727,11 @@ def _detectar_tipo_licitacao(text: str) -> str:
     if not candidates:
         return ""
 
-    return min(candidates)[2]
+    best_candidate = min(candidates)
+    if require_reference and best_candidate[0] == 0:
+        return ""
+    return best_candidate[2]
+
 
 def extrair_campos_pdf(
     text: str,
@@ -758,7 +775,7 @@ def extrair_campos_pdf(
         r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
     )
     numero = normalize_number(last(modalidade_pattern))
-    tipo = _detectar_tipo_licitacao(first_page) or _detectar_tipo_licitacao(compact)
+    tipo = _detectar_tipo_licitacao(first_page, require_reference=True) or _detectar_tipo_licitacao(compact)
 
     valor = last(
         r"VALOR\s+(?:TOTAL\s+)?ESTIMADO(?:\s+TOTAL)?"
@@ -1066,8 +1083,8 @@ async def _find_licitacao_id(
 
     content = html.unescape(await page.content())
     patterns = (
-        r"/Licitacoes/Gerenciar\.aspx[^\"'<>\s]*?[?&](?:id|idlicitacao|licitacaoid)=([0-9]+)",
-        r"(?:idlicitacao|licitacaoid|id_licitacao)\s*[:=]\s*["']?([0-9]+)",
+        r"/Licitacoes/Gerenciar\.aspx[^<>\s]*?[?&](?:id|idlicitacao|licitacaoid)=([0-9]+)",
+        r"(?:idlicitacao|licitacaoid|id_licitacao)\s*[:=]\s*([0-9]+)",
     )
     for pattern in patterns:
         matches = re.findall(pattern, content, re.IGNORECASE)
