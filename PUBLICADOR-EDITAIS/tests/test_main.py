@@ -260,7 +260,7 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
 
     def test_rejects_invalid_aviso_word_document(self):
         with self.assertRaisesRegex(ValueError, "Word"):
-            _formatar_conteudo_aviso(b"arquivo inválido")
+            _formatar_conteudo_aviso("arquivo inválido".encode("utf-8"))
 
     def test_rejects_aviso_word_without_editable_text(self):
         document = WordDocument()
