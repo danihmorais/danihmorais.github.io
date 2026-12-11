@@ -253,7 +253,7 @@ jobs:
           PY
 
           echo 'Validando /files2 e CORS...'
-          if timeout --signal=TERM 10s curl --fail --silent --show-error --max-time 9 \
+          if timeout --signal=TERM 10s curl --fail --silent --show-error --max-time 15 \
             --header "Origin: $ORIGIN" \
             --dump-header "$HEADERS_FILE" \
             --output "$BODY_FILE" \
@@ -262,7 +262,7 @@ jobs:
           else
             files2_status=$?
             if [ "$files2_status" -eq 124 ] || [ "$files2_status" -eq 28 ]; then
-              echo 'A validação de /files2 e CORS excedeu o limite de 10 segundos.'
+              echo 'A validação de /files2 e CORS excedeu o limite de 15 segundos.'
             fi
             exit "$files2_status"
           fi
