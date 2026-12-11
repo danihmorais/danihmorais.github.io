@@ -18,3 +18,5 @@
 
 .remote-wrap{margin-top:16px;padding:0;border:0;border-radius:0;background:transparent;overflow:visible;box-shadow:none}
 .remote-screen{width:100%;border:0;border-radius:0;background:#101713}
+.form-grid textarea#objeto{min-height:72px;height:72px;resize:none;overflow:hidden}
+.completion-notice a{color:inherit;font-weight:800;text-decoration:underline;overflow-wrap:anywhere}
