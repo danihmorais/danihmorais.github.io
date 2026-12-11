@@ -12,29 +12,49 @@ from main import (
 
 
 class PublicadorParsingTests(unittest.TestCase):
-    def test_extracts_basic_licitacao_fields(self):
-        text = """
+    def test_extracts_title_object_value_and_session_from_edital(self):
+        footer_text = """
 PREGÃO ELETRÔNICO Nº 12/2026
 PROCESSO ADMINISTRATIVO Nº 44/2026
-
-OBJETO: Contratação de empresa para fornecimento de materiais de expediente
-para atender às necessidades das unidades municipais.
-
-JUSTIFICATIVA: A contratação é necessária para o funcionamento dos setores.
-VALOR ESTIMADO: R$ 607.820,99
+SESSÃO PÚBLICA: a partir das 09h30min do dia 23/12/2026.
 """
-        result = extrair_campos_pdf(text, "Pregao-12-2026.pdf")
-        self.assertEqual(result["titulo"], "Pregao-12-2026")
+        first_page = """
+OBJETO:
+Contratação de empresa para fornecimento de materiais de expediente
+para atender às necessidades das unidades municipais.
+O fornecimento deverá ocorrer de forma parcelada, conforme solicitações
+da Administração, observadas todas as condições técnicas do edital.
+VALOR ESTIMADO TOTAL DA CONTRATAÇÃO: R$ 607.820,99
+"""
+        result = extrair_campos_pdf(
+            footer_text,
+            "Pregao-12-2026.pdf",
+            first_page_text=first_page,
+        )
+        self.assertEqual(
+            result["titulo"],
+            "Processo Administrativo nº 44/2026 - Modalidade nº 12/2026",
+        )
         self.assertEqual(result["numero"], "12/2026")
         self.assertEqual(result["processo"], "44/2026")
         self.assertIn("Contratação de empresa", result["objeto"])
+        self.assertIn("fornecimento deverá ocorrer de forma parcelada", result["objeto"])
+        self.assertNotIn("VALOR ESTIMADO TOTAL", result["objeto"])
         self.assertEqual(result["valor_estimado"], "R$ 607.820,99")
+        self.assertEqual(result["data_sessao"], "2026-12-23")
+        self.assertEqual(result["hora_sessao"], "09:30")
 
-    def test_uses_filename_when_pdf_has_no_metadata_text(self):
+    def test_uses_required_title_template_when_pdf_has_no_metadata_text(self):
         result = extrair_campos_pdf("", "edital_final.pdf")
-        self.assertEqual(result["titulo"], "edital final")
+        self.assertEqual(
+            result["titulo"],
+            "Processo Administrativo nº XX/XXXX - Modalidade nº XX/XXXX",
+        )
         self.assertEqual(result["objeto"], "")
         self.assertEqual(result["numero"], "")
+        self.assertEqual(result["processo"], "")
+        self.assertEqual(result["data_sessao"], "")
+        self.assertEqual(result["hora_sessao"], "")
 
     def test_formats_iso_date_for_ecrie(self):
         self.assertEqual(_formatar_data("2026-12-10"), "10/12/2026")
