@@ -108,7 +108,7 @@ function updateRemoteFocusZoom() {
 
   const leftPadding = 24;
   const topPadding = 40;
-  const rightPadding = 8;
+  const rightPadding = 0;
   const bottomPadding = 24;
   const left = Math.max(0, Number(measuredFocus.x) - leftPadding);
   const top = Math.max(0, Number(measuredFocus.y) - topPadding);
@@ -146,16 +146,18 @@ function updateRemoteFocusZoom() {
   display.viewportChangeSize(viewportWidth, viewportHeight);
   display.scale = scale;
 
+  const horizontalOffset = -75;
   const targetX = Math.max(0, Math.min(
     display.width - viewportWidth,
-    Math.round(Number(measuredFocus.x) + Number(measuredFocus.width) / 2 - viewportWidth / 2)
+    Math.round(Number(measuredFocus.x) + Number(measuredFocus.width) / 2 +
+      horizontalOffset - viewportWidth / 2)
   ));
-  const lowerOffset = 110;
+  const upperOffset = 25;
   const targetY = Math.max(0, Math.min(
     display.height - viewportHeight,
     Math.round(
       Number(measuredFocus.y) + Number(measuredFocus.height) / 2 +
-      lowerOffset - viewportHeight / 2
+      upperOffset - viewportHeight / 2
     )
   ));
   const current = display._viewportLoc || { x: 0, y: 0 };
@@ -360,7 +362,7 @@ async function usePdf(file) {
   updateCreateButton();
 }
 
-function useAvisoPdf(file) {
+function useAvisoWord(file) {
   state.avisoFile = null;
   $("aviso-file-name").textContent = "";
   notice("aviso-notice", "");
@@ -369,15 +371,15 @@ function useAvisoPdf(file) {
     updateCreateButton();
     return;
   }
-  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+  if (!file.name.toLowerCase().endsWith(".docx")) {
     $("aviso-file").value = "";
-    notice("aviso-notice", "O AVISO DE LICITAÇÃO deve ser enviado em PDF.", "error");
+    notice("aviso-notice", "O AVISO DE LICITAÇÃO deve ser enviado em Word (.docx).", "error");
     updateCreateButton();
     return;
   }
   if (file.size > 40 * 1024 * 1024) {
     $("aviso-file").value = "";
-    notice("aviso-notice", "O PDF do AVISO DE LICITAÇÃO excede o limite de 40 MB.", "error");
+    notice("aviso-notice", "O Word do AVISO DE LICITAÇÃO excede o limite de 40 MB.", "error");
     updateCreateButton();
     return;
   }
@@ -386,14 +388,14 @@ function useAvisoPdf(file) {
   $("aviso-file-name").textContent = file.name;
   notice(
     "aviso-notice",
-    "AVISO selecionado. O texto integral será extraído e inserido no conteúdo do cadastro.",
+    "AVISO selecionado. O conteúdo será inserido no cadastro preservando negritos, itálicos, sublinhados, alinhamentos e tabelas.",
     "success"
   );
   updateCreateButton();
 }
 
 $("pdf-file").addEventListener("change", (event) => usePdf(event.target.files?.[0]));
-$("aviso-file").addEventListener("change", (event) => useAvisoPdf(event.target.files?.[0]));
+$("aviso-file").addEventListener("change", (event) => useAvisoWord(event.target.files?.[0]));
 $("dropzone").addEventListener("dragover", (event) => { event.preventDefault(); $("dropzone").classList.add("drag"); });
 $("dropzone").addEventListener("dragleave", () => $("dropzone").classList.remove("drag"));
 $("dropzone").addEventListener("drop", (event) => {
@@ -411,12 +413,12 @@ $("aviso-dropzone").addEventListener("drop", (event) => {
   event.preventDefault();
   $("aviso-dropzone").classList.remove("drag");
   const file = event.dataTransfer.files?.[0];
-  if (file) useAvisoPdf(file);
+  if (file) useAvisoWord(file);
 });
 
 $("create-button").addEventListener("click", async () => {
   if (!state.file || !state.avisoFile) {
-    notice("create-notice", "Selecione o Edital em PDF e o AVISO DE LICITAÇÃO em PDF antes do cadastro.", "error");
+    notice("create-notice", "Selecione o Edital em PDF e o AVISO DE LICITAÇÃO em Word (.docx) antes do cadastro.", "error");
     return;
   }
   const metadata = {
