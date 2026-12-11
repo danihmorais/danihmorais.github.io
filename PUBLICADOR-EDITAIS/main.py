@@ -1236,19 +1236,6 @@ async def _find_licitacao_id(
         ):
             return value
 
-    content = html.unescape(await page.content())
-    patterns = (
-        r"/Licitacoes/Gerenciar\.aspx[^<>\s]*?[?&](?:id|idlicitacao|licitacaoid)=([0-9]+)",
-        r"(?:idlicitacao|licitacaoid|id_licitacao)\s*[:=]\s*([0-9]+)",
-    )
-    for pattern in patterns:
-        matches = re.findall(pattern, content, re.IGNORECASE)
-        if len(set(matches)) == 1 and any(
-            _normalizar_texto_modalidade(value) in _normalizar_texto_modalidade(content)
-            for value in (titulo, numero, processo)
-            if value and len(value.strip()) >= 4
-        ):
-            return matches[-1]
     return None
 
 @app.get("/api/health")
