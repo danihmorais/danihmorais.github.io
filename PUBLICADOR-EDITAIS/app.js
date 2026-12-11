@@ -575,4 +575,3 @@ window.addEventListener("pagehide", () => {
 });
 
 $("data").value = todayISO();
-$("data-anexo").value = todayISO();
