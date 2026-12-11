@@ -1587,12 +1587,12 @@ async def _submit(page: Page, button_name: str) -> dict[str, object]:
 
     def excerpt(value: str) -> str:
         value = re.sub(
-            r"(?is)<(script|style)\\b[^>]*>.*?</\\1>",
+            r"(?is)<(script|style)\b[^>]*>.*?</\1>",
             " ",
             value,
         )
         value = re.sub(r"<[^>]+>", " ", value)
-        return re.sub(r"\\s+", " ", html.unescape(value)).strip()[:1600]
+        return re.sub(r"\s+", " ", html.unescape(value)).strip()[:1600]
 
     details = {
         "button": button_name,
