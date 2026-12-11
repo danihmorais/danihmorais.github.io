@@ -65,10 +65,10 @@ O backend principal libera CORS para `https://danihmorais.github.io`. O subapp u
 ## Fluxo de uso
 
 1. Abra o endereço do Publicador e clique em **Abrir Chromium convencional**.
-2. Na janela remota, selecione São Paulo e São Francisco.
+2. O backend conecta-se ao Chromium e seleciona automaticamente São Paulo e São Francisco.
 3. Informe usuário e senha diretamente na página do eCrie.
 4. Resolva manualmente o Cloudflare Turnstile e clique em Acessar.
-5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, o backend detecta a URL e conecta o Playwright ao Chromium que já está aberto.
+5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, o backend já estará conectado ao Chromium.
 6. Escolha o PDF. A aplicação extrai campos básicos do texto e carrega as opções de setor, modalidade, status e ano diretamente do eCrie.
 7. Revise os dados e cadastre a licitação.
 8. Escolha o tipo de anexo retornado pelo portal e envie o PDF.
