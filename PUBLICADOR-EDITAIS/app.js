@@ -120,7 +120,7 @@ function updateRemoteFocusZoom() {
   const measuredFocus = state.remoteFocus || {
     x: 0,
     y: 165,
-    width: 635,
+    width: 475,
     height: 690
   };
   if (!display || !display.width || !display.height) return false;
@@ -131,17 +131,18 @@ function updateRemoteFocusZoom() {
 
   const focusX = Math.max(0, Number(measuredFocus.x) || 0);
   const focusY = Math.max(0, Number(measuredFocus.y) || 0);
-  const focusWidth = Math.max(1, Math.min(display.width - focusX, Number(measuredFocus.width) || 635));
+  const focusWidth = Math.max(1, Math.min(display.width - focusX, Number(measuredFocus.width) || 475));
   const focusHeight = Math.max(1, Math.min(display.height - focusY, Number(measuredFocus.height) || 690));
 
-  const scale = Math.max(
+  const scale = Math.min(
     screenWidth / focusWidth,
     screenHeight / focusHeight
   );
 
-  const viewportWidth = Math.max(1, Math.min(display.width, Math.ceil(screenWidth / scale)));
-  const viewportHeight = Math.max(1, Math.min(display.height, Math.ceil(screenHeight / scale)));
+  const viewportWidth = Math.max(1, Math.min(focusWidth, Math.floor(screenWidth / scale)));
+  const viewportHeight = Math.max(1, Math.min(focusHeight, Math.floor(screenHeight / scale)));
 
+  screen.style.background = "#ffffff";
   state.rfb.scaleViewport = false;
   state.rfb.clipViewport = true;
   state.rfb.dragViewport = false;

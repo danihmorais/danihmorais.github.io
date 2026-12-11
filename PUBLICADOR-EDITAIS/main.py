@@ -524,7 +524,7 @@ class BrowserSession:
                     const top = Math.min(...rects.map((r) => r.top));
                     const bottom = Math.max(...rects.map((r) => r.bottom));
 
-                    const whiteColumnRight = 635;
+                    const whiteColumnRight = 475;
                     const chromeBarHeight = window.outerHeight - window.innerHeight;
                     const offsetY = chromeBarHeight > 0 ? chromeBarHeight : 82;
 
