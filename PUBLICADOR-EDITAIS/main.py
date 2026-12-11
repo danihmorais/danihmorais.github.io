@@ -1091,6 +1091,14 @@ async def _submit(page: Page, button_name: str) -> None:
     )
 
 
+def _extrair_id_licitacao_url(url: str) -> str | None:
+    for key, values in parse_qs(urlparse(url).query).items():
+        if key.casefold() in {"id", "idlicitacao", "licitacaoid", "id_licitacao"}:
+            if values and values[0].isdigit():
+                return values[0]
+    return None
+
+
 def _id_por_correspondencia(
     links: list[dict[str, str]],
     titulo: str = "",
