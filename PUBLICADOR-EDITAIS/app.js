@@ -338,7 +338,7 @@ async function usePdf(file) {
   $("data").value = todayISO();
   $("hora").value = currentPublicationHour();
   $("file-name").textContent = file.name;
-  $("titulo-anexo").value = "Edital";
+  $("titulo-anexo").value = file.name.replace(/\.pdf$/i, "");
   $("data-anexo").value = todayISO();
   $("pdf-file").disabled = true;
   $("file-card").setAttribute("aria-busy", "true");
@@ -491,7 +491,6 @@ $("create-button").addEventListener("click", async () => {
     $("attachment-state").classList.add("ok");
     const optionsLoaded = updateAttachmentOptions(result.attachment_options);
     for (const id of ["titulo-anexo","data-anexo","hora-anexo","observacao-anexo"]) $(id).disabled = false;
-    $("titulo-anexo").value = "Edital";
     if (optionsLoaded) {
       notice("create-notice", "Cadastro concluído. Selecione o tipo de documento e envie o PDF.", "success");
     } else {
@@ -596,7 +595,7 @@ async function endSession() {
   $("reload-attachment-options").hidden = true;
   $("reload-attachment-options").disabled = false;
   $("reload-attachment-options").textContent = "Recarregar opções de anexo";
-  $("titulo-anexo").value = "Edital";
+  $("titulo-anexo").value = "";
   $("attachment-card").classList.add("locked");
   $("attachment-state").textContent = "Aguardando cadastro";
   $("attachment-state").classList.remove("ok");
