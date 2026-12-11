@@ -442,9 +442,11 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         app_dir = Path(__file__).resolve().parents[1]
         page = (app_dir / "index.html").read_text(encoding="utf-8")
 
-        self.assertIn('href="./assets/logo.png"', page)
-        self.assertIn('src="./assets/logo.png"', page)
-        self.assertTrue((app_dir / "assets" / "logo.png").is_file())
+        logo = app_dir / "assets" / "logo.png"
+        self.assertIn('href="/PUBLICADOR-EDITAIS/assets/logo.png?v=20261212-1"', page)
+        self.assertIn('src="/PUBLICADOR-EDITAIS/assets/logo.png?v=20261212-1"', page)
+        self.assertTrue(logo.is_file())
+        self.assertTrue(logo.read_bytes().startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
 
     def test_object_field_resizes_and_success_message_links_to_municipal_portal(self):
         app_dir = Path(__file__).resolve().parents[1]
