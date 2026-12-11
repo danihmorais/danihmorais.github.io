@@ -15,6 +15,8 @@ from main import (
     _confirmacao_gravacao,
     _formatar_conteudo_aviso,
     _formatar_data,
+    _url_gerenciar,
+    ANEXO_TITULO_PADRAO,
     extrair_campos_pdf,
 )
 
@@ -287,6 +289,17 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
     def test_ecrie_location_values_are_configured(self):
         self.assertEqual(ECRIE_STATE_VALUE, "25")
         self.assertEqual(ECRIE_CITY_VALUE, "saofrancisco")
+
+    def test_management_url_uses_the_created_ecrie_id(self):
+        self.assertEqual(
+            _url_gerenciar("69571"),
+            "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=69571",
+        )
+        with self.assertRaises(ValueError):
+            _url_gerenciar("69571/2026")
+
+    def test_attachment_title_is_always_edital(self):
+        self.assertEqual(ANEXO_TITULO_PADRAO, "Edital")
 
     def test_system_chromium_uses_local_debugging_and_temporary_profile(self):
         profile = Path("/tmp/publicador-test-profile")
