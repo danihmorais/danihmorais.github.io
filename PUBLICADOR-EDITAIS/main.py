@@ -2321,7 +2321,7 @@ async def anexar(
                 return {
                     "status": "check",
                     "licitacao_id": session.licitacao_id,
-                    "message": "O formulário foi enviado. Confirme a presença do PDF na lista de anexos exibida no navegador antes de repetir o envio.",
+                    "message": "Não foi possível confirmar automaticamente a inclusão do Edital. Verifique a lista de anexos no eCrie antes de realizar uma nova tentativa.",
                 }
             session.attachment_pending = False
             return {
