@@ -1532,8 +1532,22 @@ async def _submit(page: Page, button_name: str) -> dict[str, object]:
     click_completed = False
     response = None
     response_timeout = False
+    dialog_messages: list[dict[str, str]] = []
+
+    async def capture_dialog(dialog) -> None:
+        dialog_messages.append({
+            "type": str(dialog.type),
+            "message": str(dialog.message),
+        })
+        try:
+            await dialog.accept()
+        except Exception:
+            pass
+
+    page.on("dialog", capture_dialog)
     try:
-        async with page.expect_response(
+        try:
+            async with page.expect_response(
             lambda item: (
                 item.request.method == "POST"
                 and urlparse(item.url).path.casefold() == current_path
@@ -1542,12 +1556,14 @@ async def _submit(page: Page, button_name: str) -> dict[str, object]:
         ) as response_info:
             await button.first.click(timeout=20000)
             click_completed = True
-        response = await response_info.value
-        await response.finished()
-    except PlaywrightTimeoutError:
-        if not click_completed:
-            raise
-        response_timeout = True
+            response = await response_info.value
+            await response.finished()
+        except PlaywrightTimeoutError:
+            if not click_completed:
+                raise
+            response_timeout = True
+    finally:
+        page.remove_listener("dialog", capture_dialog)
 
     await page.wait_for_timeout(1200)
 
@@ -1580,7 +1596,11 @@ async def _submit(page: Page, button_name: str) -> dict[str, object]:
 
     details = {
         "button": button_name,
-        "save_confirmed": _confirmacao_gravacao(page_text),
+        "dialogs": dialog_messages,
+        "save_confirmed": _confirmacao_gravacao(page_text) or any(
+            _confirmacao_gravacao(item.get("message", ""))
+            for item in dialog_messages
+        ),
         "response_received": response is not None,
         "response_timeout": response_timeout,
         "http_status": response.status if response else None,
@@ -1614,7 +1634,17 @@ def _avaliar_resultado_anexo(
     normalized_text = _normalizar_texto_modalidade(page_text)
     normalized_filename = _normalizar_texto_modalidade(filename).strip()
     filename_seen = bool(normalized_filename and normalized_filename in normalized_text)
-    save_confirmed = bool(details.get("save_confirmed")) or _confirmacao_gravacao(page_text)
+    dialog_messages = details.get("dialogs") or []
+    dialog_save_confirmed = any(
+        _confirmacao_gravacao(str(item.get("message") or ""))
+        for item in dialog_messages
+        if isinstance(item, dict)
+    )
+    save_confirmed = (
+        bool(details.get("save_confirmed"))
+        or _confirmacao_gravacao(page_text)
+        or dialog_save_confirmed
+    )
     success_hint = any(
         phrase in normalized_text
         for phrase in (
@@ -2528,6 +2558,7 @@ async def anexar(
                     "content_type": submission_details.get("content_type"),
                     "redirect_location": submission_details.get("redirect_location"),
                     "save_confirmed": submission_details.get("save_confirmed"),
+                    "dialogs": submission_details.get("dialogs"),
                     "response_excerpt": submission_details.get("response_excerpt"),
                     "page_excerpt": submission_details.get("page_excerpt"),
                 },
