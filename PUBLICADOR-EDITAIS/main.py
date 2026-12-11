@@ -676,7 +676,7 @@ def extrair_campos_pdf(
 
     object_match = re.search(
         r"(?:^|\n)\s*OBJETO\b\s*[:\-]?\s*(.*?)"
-        r"(?=(?:^|\n)\s*VALOR\s+ESTIMADO\s+TOTAL\s+DA\s+CONTRATA[CÇ][ÃA]O\b)",
+        r"(?=\s*VALOR\s+ESTIMADO\s+TOTAL\s+DA\s+CONTRATA[CÇ][ÃA]O\b)",
         first_page,
         flags=re.IGNORECASE | re.MULTILINE | re.DOTALL,
     )
