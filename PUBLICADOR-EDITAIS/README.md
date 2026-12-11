@@ -69,11 +69,11 @@ O backend principal libera CORS para `https://danihmorais.github.io`. O subapp u
 3. Informe usuário e senha diretamente na página do eCrie.
 4. Resolva manualmente o Cloudflare Turnstile e clique em Acessar.
 5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, a aplicação identifica a autenticação, encerra a visualização remota e libera a etapa de seleção do PDF. O Chromium continua aberto no backend para executar o cadastro e o anexo.
-6. Escolha o PDF. A aplicação lê o texto do edital e extrai o processo administrativo e o número da modalidade do rodapé, a sessão pública no formato `SESSÃO PÚBLICA: a partir das XXhXXmin do dia XX/XX/XXXX.` e todo o texto entre `OBJETO` e `VALOR ESTIMADO TOTAL DA CONTRATAÇÃO` na primeira página.
-7. O título é sugerido como `Processo Administrativo nº XX/XXXX - Modalidade nº XX/XXXX`; a hora de publicação recebe a hora local do usuário com minutos `00`, e o status padrão é `Aberto`. Revise os dados e cadastre a licitação.
-8. Escolha o tipo de anexo retornado pelo portal e envie o PDF.
+6. Selecione o **Edital (PDF)** e o **AVISO DE LICITAÇÃO (PDF)**. O edital é lido para extrair os dados do cadastro e será anexado à licitação após a criação. O aviso precisa conter texto selecionável; seu conteúdo integral será extraído para preencher o campo de conteúdo da publicação.
+7. O campo de conteúdo recebe primeiro a expressão **CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL** e, em seguida, todo o texto extraído do aviso, preservando as quebras de linha. O título é sugerido como `Processo Administrativo nº XX/XXXX - Modalidade nº XX/XXXX`; a hora de publicação recebe a hora local do usuário com minutos `00`, e o status padrão é `Aberto`. Revise os dados e cadastre a licitação.
+8. Escolha o tipo de anexo retornado pelo portal e envie o **Edital (PDF)**.
 
-O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o identificador criado e não repete automaticamente um POST incerto, para evitar duplicidade.
+O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o identificador criado e não repete automaticamente um POST incerto, para evitar duplicidade. O log do backend registra o status HTTP, o redirecionamento, a URL final e trechos da resposta do portal para diagnóstico, sem registrar credenciais ou cookies.
 
 ## Segurança e limitações
 

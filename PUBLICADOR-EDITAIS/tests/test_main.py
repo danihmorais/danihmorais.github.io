@@ -1,12 +1,15 @@
 import unittest
 
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from main import (
     BrowserSession,
     ECRIE_CITY_VALUE,
     ECRIE_STATE_VALUE,
     _extrair_id_licitacao_url,
+    _extrair_texto_pdf,
+    _formatar_conteudo_aviso,
     _formatar_data,
     extrair_campos_pdf,
 )
@@ -163,6 +166,42 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
                 "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?IdLicitacao=9876"
             ),
             "9876",
+        )
+
+    def test_extracts_text_from_all_pages_of_aviso_pdf(self):
+        reader = Mock()
+        reader.is_encrypted = False
+        first_page = Mock()
+        first_page.extract_text.return_value = "AVISO DE LICITAÇÃO Nº 12/2026"
+        second_page = Mock()
+        second_page.extract_text.return_value = "Objeto: fornecimento de materiais."
+        reader.pages = [first_page, second_page]
+
+        with patch("main.PdfReader", return_value=reader):
+            result = _extrair_texto_pdf(b"%PDF-test")
+
+        self.assertEqual(
+            result,
+            "AVISO DE LICITAÇÃO Nº 12/2026\n\nObjeto: fornecimento de materiais.",
+        )
+
+    def test_rejects_aviso_pdf_without_selectable_text(self):
+        reader = Mock()
+        reader.is_encrypted = False
+        page = Mock()
+        page.extract_text.return_value = ""
+        reader.pages = [page]
+
+        with patch("main.PdfReader", return_value=reader):
+            with self.assertRaisesRegex(ValueError, "não contém texto selecionável"):
+                _extrair_texto_pdf(b"%PDF-test")
+
+    def test_formats_aviso_content_with_download_instruction_and_escaped_text(self):
+        result = _formatar_conteudo_aviso("AVISO Nº 12/2026\nObjeto: água & gás")
+        self.assertEqual(
+            result,
+            "<p>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</p>"
+            "<p>AVISO Nº 12/2026<br>\nObjeto: água &amp; gás</p>",
         )
 
     def test_formats_iso_date_for_ecrie(self):

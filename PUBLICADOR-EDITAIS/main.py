@@ -656,6 +656,38 @@ def _formatar_data(value: str) -> str:
     raise ValueError("Data inválida. Informe uma data válida.")
 
 
+def _extrair_texto_pdf(content: bytes) -> str:
+    try:
+        reader = PdfReader(io.BytesIO(content))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise ValueError("O AVISO DE LICITAÇÃO está protegido por senha. Envie um PDF desbloqueado.")
+        text = "\n\n".join(
+            (page.extract_text() or "").strip()
+            for page in reader.pages
+        ).strip()
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(
+            "Não foi possível ler o AVISO DE LICITAÇÃO. Verifique se o PDF não está corrompido."
+        ) from exc
+
+    if not text:
+        raise ValueError(
+            "O AVISO DE LICITAÇÃO não contém texto selecionável. Envie um PDF com camada de texto."
+        )
+    return text
+
+
+def _formatar_conteudo_aviso(text: str) -> str:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    escaped = html.escape(normalized, quote=False).replace("\n", "<br>\n")
+    return (
+        "<p>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</p>"
+        "<p>" + escaped + "</p>"
+    )
+
+
 def _normalizar_texto_modalidade(text: str) -> str:
     normalized = unicodedata.normalize("NFKD", text)
     normalized = normalized.encode("ascii", "ignore").decode("ascii").casefold()
@@ -990,11 +1022,13 @@ async def _submit(page: Page, button_name: str) -> None:
 
     current_path = urlparse(page.url).path.casefold()
     click_completed = False
+    response = None
+    response_timeout = False
     try:
         async with page.expect_response(
-            lambda response: (
-                response.request.method == "POST"
-                and urlparse(response.url).path.casefold() == current_path
+            lambda item: (
+                item.request.method == "POST"
+                and urlparse(item.url).path.casefold() == current_path
             ),
             timeout=25000,
         ) as response_info:
@@ -1005,8 +1039,55 @@ async def _submit(page: Page, button_name: str) -> None:
     except PlaywrightTimeoutError:
         if not click_completed:
             raise
+        response_timeout = True
 
     await page.wait_for_timeout(1200)
+
+    response_text = ""
+    if response:
+        try:
+            response_text = await response.text()
+        except Exception:
+            response_text = ""
+
+    page_text = ""
+    page_title = ""
+    try:
+        page_text = await page.locator("body").inner_text(timeout=3000)
+    except Exception:
+        pass
+    try:
+        page_title = await page.title()
+    except Exception:
+        pass
+
+    def excerpt(value: str) -> str:
+        value = re.sub(
+            r"(?is)<(script|style)\b[^>]*>.*?</\1>",
+            " ",
+            value,
+        )
+        value = re.sub(r"<[^>]+>", " ", value)
+        return re.sub(r"\s+", " ", html.unescape(value)).strip()[:1600]
+
+    details = {
+        "button": button_name,
+        "response_received": response is not None,
+        "response_timeout": response_timeout,
+        "http_status": response.status if response else None,
+        "response_url": response.url if response else None,
+        "content_type": response.headers.get("content-type") if response else None,
+        "redirect_location": response.headers.get("location") if response else None,
+        "final_url": page.url,
+        "page_title": page_title,
+        "response_excerpt": excerpt(response_text),
+        "page_excerpt": excerpt(page_text),
+    }
+    print(
+        "[PUBLICADOR] Diagnóstico da resposta de envio ao eCrie: "
+        + json.dumps(details, ensure_ascii=False),
+        flush=True,
+    )
 
 
 def _extrair_id_licitacao_url(url: str) -> str | None:
@@ -1262,6 +1343,7 @@ async def opcoes(x_publicador_token: str | None = Header(default=None)):
 @app.post("/api/cadastrar")
 async def cadastrar(
     metadata_json: str = Form(...),
+    aviso: UploadFile = File(...),
     x_publicador_token: str | None = Header(default=None),
 ):
     async with session.lock:
@@ -1277,6 +1359,17 @@ async def cadastrar(
                 detail="O cadastro anterior foi enviado, mas o identificador não foi confirmado. Confira o navegador antes de tentar novamente.",
             )
         try:
+            if not (aviso.filename or "").lower().endswith(".pdf"):
+                raise HTTPException(status_code=400, detail="Selecione o AVISO DE LICITAÇÃO em PDF.")
+            aviso_content = await aviso.read()
+            if len(aviso_content) > MAX_PDF_BYTES:
+                raise HTTPException(status_code=413, detail="O PDF do AVISO DE LICITAÇÃO excede o limite de 40 MB.")
+            try:
+                aviso_text = _extrair_texto_pdf(aviso_content)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            conteudo_aviso = _formatar_conteudo_aviso(aviso_text)
+
             data = LicitacaoData.model_validate_json(metadata_json)
             publication_date = _formatar_data(data.data)
             session_date = _formatar_data(data.data_sessao) if data.data_sessao else ""
@@ -1295,7 +1388,7 @@ async def cadastrar(
             await _fill(page, prefix + "txtProcesso", data.processo)
             await _fill(page, prefix + "txtDotacaoOrcamentaria", data.dotacao)
             await _fill(page, prefix + "txtValorEstimado", data.valor_estimado)
-            await _fill(page, prefix + "txtConteudo", "<p>" + html.escape(data.objeto) + "</p>")
+            await _fill(page, prefix + "txtConteudo", conteudo_aviso)
             await _select(page, prefix + "ddlSetor", data.setor, required=True)
             await _select(page, prefix + "ddlTipo", data.tipo, required=True)
             await _select(page, prefix + "ddlStatus2", data.status, required=True)

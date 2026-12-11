@@ -48,14 +48,22 @@
     <section class="step-card locked" id="file-card">
       <div class="step-heading">
         <span class="step-number">2</span>
-        <div><h3>Selecionar edital em PDF</h3><p>O sistema extrai os dados do rodapé, da sessão pública e o objeto integral da página 1.</p></div>
+        <div><h3>Selecionar edital e aviso em PDF</h3><p>O edital será anexado à licitação; o conteúdo integral do aviso preencherá o campo de publicação.</p></div>
         <span class="state" id="file-state">Aguardando conexão</span>
       </div>
-      <div class="dropzone" id="dropzone">
-        <input type="file" id="pdf-file" accept="application/pdf,.pdf" disabled>
-        <div class="upload-icon">↑</div><strong>Selecione ou arraste o edital em PDF</strong>
-        <span>PDF de até 40 MB · leitura do texto do edital completo</span><div class="file-name" id="file-name"></div>
+      <div class="upload-grid">
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="pdf-file" accept="application/pdf,.pdf" disabled>
+          <div class="upload-icon">↑</div><strong>Selecione ou arraste o EDITAL (PDF)</strong>
+          <span>PDF de até 40 MB · será anexado à licitação</span><div class="file-name" id="file-name"></div>
+        </div>
+        <div class="dropzone" id="aviso-dropzone">
+          <input type="file" id="aviso-file" accept="application/pdf,.pdf" disabled>
+          <div class="upload-icon">↑</div><strong>Selecione ou arraste o AVISO DE LICITAÇÃO (PDF)</strong>
+          <span>PDF de até 40 MB · precisa conter texto selecionável</span><div class="file-name" id="aviso-file-name"></div>
+        </div>
       </div>
+      <div class="notice" id="aviso-notice" hidden></div>
       <div class="pdf-reading" id="pdf-reading" role="status" aria-live="polite" hidden>
         <span class="pdf-reading-spinner" aria-hidden="true"></span>
         <span id="pdf-reading-message">Lendo o PDF…</span>
@@ -76,7 +84,7 @@
         <label class="wide">Dotação orçamentária <span class="optional">opcional</span><input id="dotacao" disabled></label>
         <label class="wide">Valor estimado <span class="optional">opcional</span><input id="valor" disabled placeholder="Ex.: 607.820,99"></label>
       </div>
-      <div class="actions"><button class="primary" id="create-button" disabled>Cadastrar licitação</button><span class="hint">Confira os dados e as opções do eCrie antes do cadastro.</span></div>
+      <div class="actions"><button class="primary" id="create-button" disabled>Cadastrar licitação</button><span class="hint">O cadastro usará o aviso como conteúdo e o edital como arquivo anexo.</span></div>
       <div class="notice" id="create-notice" hidden></div>
     </section>
     <section class="step-card locked" id="attachment-card">
