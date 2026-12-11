@@ -688,16 +688,13 @@ def extrair_campos_pdf(
 
     processo = normalize_number(last(
         r"(?:PROCESSO\s+ADMINISTRATIVO|PROCESSO)\s*[:\-]?\s*"
-        r"(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,4}\s*/\s*\d{4})"
+        r"(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
     ))
     modalidade_pattern = (
-        r"(?:PREG[ÃA]O(?:\s+(?:ELETR[ÔO]NICO|PRESENCIAL))?"
-        r"|DISPENSA(?:\s+DE\s+LICITA[ÇC][ÃA]O)?"
-        r"|CONCORR[ÊE]NCIA(?:\s+(?:ELETR[ÔO]NICA|PRESENCIAL))?"
-        r"|LEIL[ÃA]O(?:\s+ELETR[ÔO]NICO)?"
+        r"(?:PREG[ÃA]O|DISPENSA|CONCORR[ÊE]NCIA|LEIL[ÃA]O"
         r"|CHAMAMENTO\s+P[ÚU]BLICO|CREDENCIAMENTO|CONCURSO"
         r"|DI[ÁA]LOGO\s+COMPETITIVO|MODALIDADE)"
-        r"\s*[:\-]?\s*(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,4}\s*/\s*\d{4})"
+        r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
     )
     numero = normalize_number(last(modalidade_pattern))
 
