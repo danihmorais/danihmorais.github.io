@@ -621,7 +621,7 @@ last_login_attempt = 0.0
 
 class LicitacaoData(BaseModel):
     titulo: str = Field(min_length=1, max_length=250)
-    objeto: str = Field(min_length=1, max_length=10000)
+    objeto: str = Field(min_length=1, max_length=50000)
     numero: str = Field(min_length=1, max_length=80)
     processo: str = Field(default="", max_length=80)
     data: str
@@ -655,36 +655,90 @@ def _formatar_data(value: str) -> str:
     raise ValueError("Data inválida. Informe uma data válida.")
 
 
-def extrair_campos_pdf(text: str, filename: str) -> dict[str, str]:
+def extrair_campos_pdf(
+    text: str,
+    filename: str,
+    first_page_text: str | None = None,
+) -> dict[str, str]:
     compact = re.sub(r"\n{3,}", "\n\n", text.replace("\r", "\n"))
+    first_page = re.sub(
+        r"\n{3,}",
+        "\n\n",
+        (first_page_text if first_page_text is not None else text).replace("\r", "\n"),
+    )
 
-    def first(pattern: str) -> str:
-        match = re.search(pattern, compact, flags=re.IGNORECASE | re.MULTILINE)
-        return match.group(1).strip(" \t\r\n:.-") if match else ""
+    def last(pattern: str, source: str = compact) -> str:
+        matches = list(re.finditer(pattern, source, flags=re.IGNORECASE | re.MULTILINE))
+        return matches[-1].group(1).strip(" \t\r\n:.-") if matches else ""
 
-    objeto = first(
-        r"(?:^|\n)\s*(?:1\s*[\.\-)]\s*)?OBJETO\s*[:\-]\s*(.{20,2000}?)(?=\n\s*(?:1?\.\s*)?(?:JUSTIFICATIVA|FUNDAMENTAÇÃO|CONDIÇÕES|DATA|VALOR|PRAZO|$))"
+    def normalize_number(value: str) -> str:
+        return re.sub(r"\s*/\s*", "/", value)
+
+    object_match = re.search(
+        r"(?:^|\n)\s*(?:\d+(?:\.\d+)*\s*[\.\-)]?\s*)?OBJETO"
+        r"(?:\s+DA\s+CONTRATA[CÇ][ÃA]O)?\b\s*[:\-]?\s*(.*?)"
+        r"(?=\s*VALOR\s+ESTIMADO\s+TOTAL\s+DA\s+CONTRATA[CÇ][ÃA]O\b)",
+        first_page,
+        flags=re.IGNORECASE | re.MULTILINE | re.DOTALL,
     )
-    if not objeto:
-        objeto = first(r"(?:^|\n)\s*OBJETO\s*[:\-]\s*([^\n]{20,1000})")
-    numero = first(
-        r"(?:preg[aã]o|dispensa|concorr[eê]ncia|leil[aã]o)[^\n]{0,70}?(?:n[º°o.]?\s*)?(\d{1,4}/\d{4})"
+    objeto = (
+        re.sub(r"\s+", " ", object_match.group(1)).strip()
+        if object_match
+        else ""
     )
-    processo = first(
-        r"PROCESSO(?:\s+ADMINISTRATIVO)?\s*(?:N[º°o.]?\s*)?[:\-]?\s*([\d./-]{3,30})"
+
+    processo = normalize_number(last(
+        r"(?:PROCESSO\s+ADMINISTRATIVO|PROCESSO)\s*[:\-]?\s*"
+        r"(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
+    ))
+    modalidade_pattern = (
+        r"(?:PREG[ÃA]O|DISPENSA|CONCORR[ÊE]NCIA|LEIL[ÃA]O"
+        r"|CHAMAMENTO\s+P[ÚU]BLICO|CREDENCIAMENTO|CONCURSO"
+        r"|DI[ÁA]LOGO\s+COMPETITIVO|MODALIDADE)"
+        r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
     )
-    valor = first(
-        r"VALOR\s+(?:TOTAL\s+)?ESTIMADO\s*[:\-]?\s*(R?\$?\s*[\d.]+,\d{2})"
+    numero = normalize_number(last(modalidade_pattern))
+
+    valor = last(
+        r"VALOR\s+(?:TOTAL\s+)?ESTIMADO(?:\s+TOTAL)?"
+        r"(?:\s+DA\s+CONTRATA[CÇ][ÃA]O)?\s*[:\-]?\s*"
+        r"(R?\$?\s*[\d.]+,\d{2})",
+        first_page,
     )
-    title = re.sub(r"\s+", " ", Path(filename or "edital.pdf").stem.replace("_", " ").strip())
+
+    session_match = re.search(
+        r"SESS[ÃA]O\s+P[ÚU]BLICA\s*:\s*A\s+PARTIR\s+DAS\s+"
+        r"(\d{1,2})\s*H\s*(\d{2})\s*MIN\s+DO\s+DIA\s+"
+        r"(\d{2}/\d{2}/\d{4})",
+        compact,
+        flags=re.IGNORECASE | re.MULTILINE,
+    )
+    data_sessao = ""
+    hora_sessao = ""
+    if session_match:
+        try:
+            hora = int(session_match.group(1))
+            minuto = int(session_match.group(2))
+            data = datetime.strptime(session_match.group(3), "%d/%m/%Y")
+            if 0 <= hora <= 23 and 0 <= minuto <= 59:
+                data_sessao = data.strftime("%Y-%m-%d")
+                hora_sessao = f"{hora:02d}:{minuto:02d}"
+        except ValueError:
+            pass
+
+    titulo = (
+        f"Processo Administrativo nº {processo or 'XX/XXXX'} - "
+        f"Modalidade nº {numero or 'XX/XXXX'}"
+    )
     return {
-        "titulo": title[:250],
-        "objeto": re.sub(r"\s+", " ", objeto)[:10000],
+        "titulo": titulo[:250],
+        "objeto": objeto,
         "numero": numero,
         "processo": processo,
+        "data_sessao": data_sessao,
+        "hora_sessao": hora_sessao,
         "valor_estimado": valor,
     }
-
 
 async def _authorized_page(token: str | None) -> Page:
     if not session.authorized(token):
@@ -893,9 +947,15 @@ async def analisar_pdf(
         raise HTTPException(status_code=413, detail="O PDF excede o limite de 40 MB.")
     try:
         reader = PdfReader(io.BytesIO(content))
-        text = "\n".join((page.extract_text() or "") for page in reader.pages[:8])
-        result = extrair_campos_pdf(text, file.filename or "edital.pdf")
-        result["paginas_lidas"] = str(min(len(reader.pages), 8))
+        page_texts = [page.extract_text() or "" for page in reader.pages]
+        text = "\n".join(page_texts)
+        first_page_text = page_texts[0] if page_texts else ""
+        result = extrair_campos_pdf(
+            text,
+            file.filename or "edital.pdf",
+            first_page_text=first_page_text,
+        )
+        result["paginas_lidas"] = str(len(reader.pages))
         result["tem_texto"] = str(bool(text.strip())).lower()
         session.touch()
         return result

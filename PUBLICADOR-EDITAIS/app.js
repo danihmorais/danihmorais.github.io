@@ -30,6 +30,20 @@ function todayISO() {
   return local.toISOString().slice(0, 10);
 }
 
+function currentPublicationHour() {
+  return String(new Date().getHours()).padStart(2, "0") + ":00";
+}
+
+function selectOptionByLabel(id, options, label) {
+  const target = String(label).trim().toLocaleLowerCase("pt-BR");
+  const match = (options || []).find(
+    (option) => String(option.label || "").trim().toLocaleLowerCase("pt-BR") === target
+  );
+  if (!match) return false;
+  $(id).value = match.value;
+  return true;
+}
+
 function setSelect(id, options, placeholder) {
   const select = $(id);
   select.replaceChildren(new Option(placeholder, ""));
@@ -53,7 +67,12 @@ function enableFileStep(connected) {
   for (const id of ["pdf-file","titulo","objeto","numero","processo","data","hora","data-sessao","hora-sessao","setor","tipo","status","ano","dotacao","valor"]) {
     $(id).disabled = !connected;
   }
-  $("data").value ||= todayISO();
+  if (connected) {
+    $("data").value = todayISO();
+    $("hora").value = currentPublicationHour();
+  } else {
+    $("data").value ||= todayISO();
+  }
   $("create-button").disabled = !connected || !state.file;
 }
 
@@ -169,22 +188,31 @@ async function pollStatus() {
   try {
     const result = await api("/api/status");
     if (result.authenticated && !state.authenticated) {
-      showRemoteFullScreen();
+      state.rfb?.disconnect();
+      state.rfb = null;
+      $("remote-wrap").hidden = true;
+      $("login-form").hidden = true;
+      $("logout-button").hidden = false;
       enableFileStep(true);
-      $("remote-state").textContent = "Sessão autenticada";
-      notice("login-notice", "Conectado ao eCrie. Selecione o PDF para iniciar.", "success");
       const options = await api("/api/opcoes");
       setSelect("setor", options.setor, "Selecione o setor");
       setSelect("tipo", options.tipo, "Selecione o tipo / modalidade");
       setSelect("status", options.status, "Selecione o status");
       setSelect("ano", options.ano, "Selecione o ano");
       $("ano").value = String(new Date().getFullYear());
+      if (selectOptionByLabel("status", options.status, "Aberto")) {
+        notice("login-notice", "Conectado ao eCrie. A janela de login foi fechada. Selecione o PDF para iniciar.", "success");
+      } else {
+        notice("login-notice", "Conectado ao eCrie. A janela de login foi fechada, mas a opção de status “Aberto” não foi encontrada entre as opções do portal.", "info");
+      }
     } else if (!result.authenticated && state.authenticated) {
       stopPolling();
       state.rfb?.disconnect();
       state.rfb = null;
       state.token = null;
       $("remote-wrap").hidden = true;
+      $("login-form").hidden = false;
+      $("logout-button").hidden = true;
       $("login-button").disabled = false;
       $("login-button").textContent = "Abrir Chromium convencional";
       enableFileStep(false);
@@ -199,6 +227,9 @@ async function pollStatus() {
       state.rfb?.disconnect();
       state.rfb = null;
       state.token = null;
+      $("remote-wrap").hidden = true;
+      $("login-form").hidden = false;
+      $("logout-button").hidden = true;
       enableFileStep(false);
       $("login-button").disabled = false;
       $("login-button").textContent = "Abrir Chromium convencional";
@@ -247,6 +278,8 @@ async function usePdf(file) {
     return;
   }
   state.file = file;
+  $("data").value = todayISO();
+  $("hora").value = currentPublicationHour();
   $("file-name").textContent = file.name;
   $("titulo-anexo").value = file.name.replace(/\.pdf$/i, "");
   $("data-anexo").value = todayISO();
@@ -261,6 +294,8 @@ async function usePdf(file) {
     $("numero").value = result.numero || "";
     $("processo").value = result.processo || "";
     $("valor").value = result.valor_estimado || "";
+    $("data-sessao").value = result.data_sessao || "";
+    $("hora-sessao").value = result.hora_sessao || "";
     $("create-button").disabled = !state.authenticated;
     notice(
       "create-notice",
@@ -385,6 +420,8 @@ async function endSession() {
   state.licitacaoId = null;
   $("login-button").disabled = false;
   $("login-button").textContent = "Abrir Chromium convencional";
+  $("login-form").hidden = false;
+  $("logout-button").hidden = true;
   $("remote-wrap").hidden = true;
   $("file-name").textContent = "";
   $("pdf-file").value = "";
