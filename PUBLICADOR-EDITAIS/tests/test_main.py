@@ -57,7 +57,7 @@ PROCESSO ADMINISTRATIVO: Nº 10000/2026
         self.assertEqual(result["processo"], "10000/2026")
         self.assertEqual(
             result["titulo"],
-            "Processo Administrativo nº 10000/2026 - Dispensa Eletrônica nº 12345/2026",
+            "Processo Administrativo nº 10000/2026 - Dispensa nº 12345/2026",
         )
 
     def test_uses_required_title_template_when_pdf_has_no_metadata_text(self):
@@ -89,9 +89,10 @@ PROCESSO ADMINISTRATIVO: Nº 10000/2026
             with self.subTest(tipo=tipo):
                 result = extrair_campos_pdf(f"{tipo} nº 12/2026", "edital.pdf")
                 self.assertEqual(result["tipo"], tipo)
+                tipo_titulo = "Dispensa" if tipo == "Dispensa Eletrônica" else tipo
                 self.assertEqual(
                     result["titulo"],
-                    f"Processo Administrativo nº XX/XXXX - {tipo} nº 12/2026",
+                    f"Processo Administrativo nº XX/XXXX - {tipo_titulo} nº 12/2026",
                 )
 
     def test_dispensa_with_bll_reference_is_electronic(self):
