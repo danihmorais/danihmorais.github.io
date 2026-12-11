@@ -530,7 +530,7 @@ class BrowserSession:
                         whiteContainer = whiteContainer.parentElement;
                     }
                     const whiteColumnRight = whiteContainer && whiteContainer !== document.body
-                        ? Math.floor(whiteContainer.getBoundingClientRect().right) + 20
+                        ? Math.floor(whiteContainer.getBoundingClientRect().right) + 50
                         : 470;
 
                     const chromeBarHeight = window.outerHeight - window.innerHeight;
@@ -1112,22 +1112,46 @@ async def _abrir_painel_anexo(page: Page) -> None:
                         href
                     };
                 }
-                if (typeof window.__doPostBack !== "function") {
+                const form = link.closest("form") || document.forms[0];
+                if (!form) {
                     return {
                         triggered: false,
-                        reason: "funcao___doPostBack_indisponivel",
+                        reason: "formulario_nao_encontrado",
                         target: match[1],
                         href
                     };
                 }
 
-                window.__doPostBack(match[1], match[2]);
+                const eventTarget = form.querySelector('input[name="__EVENTTARGET"]');
+                const eventArgument = form.querySelector('input[name="__EVENTARGUMENT"]');
+                if (!eventTarget || !eventArgument) {
+                    return {
+                        triggered: false,
+                        reason: "campos_eventtarget_eventargument_nao_encontrados",
+                        target: match[1],
+                        href,
+                        has_event_target: Boolean(eventTarget),
+                        has_event_argument: Boolean(eventArgument)
+                    };
+                }
+
+                eventTarget.value = match[1];
+                eventArgument.value = match[2];
+                const asyncPostback = form.querySelector('input[name="__ASYNCPOST"]');
+                if (asyncPostback) asyncPostback.remove();
+
+                window.setTimeout(() => {
+                    HTMLFormElement.prototype.submit.call(form);
+                }, 0);
+
                 return {
                     triggered: true,
                     target: match[1],
                     argument: match[2],
                     href,
-                    hidden: !link.getClientRects().length
+                    form_action: form.getAttribute("action") || location.href,
+                    hidden: !link.getClientRects().length,
+                    submitted_as_full_postback: true
                 };
             }"""
         )
@@ -1140,7 +1164,7 @@ async def _abrir_painel_anexo(page: Page) -> None:
     response = await response_info.value
     await response.finished()
     print(
-        "[PUBLICADOR] Postback de anexos executado diretamente pelo __doPostBack "
+        "[PUBLICADOR] Postback de anexos enviado pelo formulário HTML "
         + json.dumps(
             {
                 "target": result.get("target"),
