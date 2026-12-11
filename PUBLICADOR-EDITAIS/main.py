@@ -499,6 +499,12 @@ class BrowserSession:
                             /acessar|entrar|login/.test(label);
                     }).slice(0, 1);
 
+                    const fieldsBounds = fields.map((field) => field.getBoundingClientRect());
+                    const fieldsLeft = Math.min(...fieldsBounds.map((rect) => rect.left));
+                    const fieldsTop = Math.min(...fieldsBounds.map((rect) => rect.top));
+                    const fieldsRight = Math.max(...fieldsBounds.map((rect) => rect.right));
+                    const fieldsBottom = Math.max(...fieldsBounds.map((rect) => rect.bottom));
+                    const fieldsCenterX = (fieldsLeft + fieldsRight) / 2;
                     const branding = Array.from(document.querySelectorAll(
                         'img, svg, [role="img"], [class*="logo" i], [id*="logo" i], ' +
                         '[class*="brasao" i], [id*="brasao" i]'
@@ -511,8 +517,15 @@ class BrowserSession:
                             element.getAttribute("class") || "",
                             element.getAttribute("aria-label") || ""
                         ].join(" ").toLowerCase();
-                        return visible(element) &&
-                            /logo|bras[aã]o|coat.?of.?arms|prefeitura|municipal|sao[-_\s]?francisco/.test(identity);
+                        const rect = element.getBoundingClientRect();
+                        const imageCenterX = (rect.left + rect.right) / 2;
+                        const nearLoginFields = rect.bottom <= fieldsTop + 20 &&
+                            fieldsTop - rect.bottom <= 380 &&
+                            Math.abs(imageCenterX - fieldsCenterX) <= 420;
+                        return visible(element) && (
+                            /logo|bras[aã]o|coat.?of.?arms|prefeitura|municipal|sao[-_\s]?francisco/.test(identity) ||
+                            (element.tagName === "IMG" && nearLoginFields)
+                        );
                     });
 
                     const fieldLabels = fields.flatMap((field) =>
@@ -1120,7 +1133,7 @@ async def _abrir_painel_anexo(page: Page) -> None:
 
                 const href = link.getAttribute("href") || "";
                 const match = href.match(
-                    /__doPostBack\\(['"]([^'"]+)['"]\\s*,\\s*['"]([^'"]*)['"]\\)/
+                    /__doPostBack\(['"]([^'"]+)['"]\s*,\s*['"]([^'"]*)['"]\)/
                 );
                 if (!match) {
                     return {
