@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f3f6f2">
   <title>Publicador de Editais</title>
   <link rel="icon" type="image/png" href="./assets/logo.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261211-2">
+  <link rel="stylesheet" href="./styles.css?v=20261211-3">
   <script src="./config.js"></script>       
 </head>
 <body>
@@ -22,7 +22,7 @@
     <section class="intro">
       <span class="kicker">SÃO FRANCISCO · PUBLICAÇÃO DE LICITAÇÕES</span>
       <h2>Do PDF ao portal, sem refazer o cadastro manualmente.</h2>
-      <p>Conecte-se ao eCrie, confira os dados extraídos do edital e faça o cadastro e o anexo do PDF.</p>
+      <p>Conecte-se ao eCrie, confira os dados extraídos do edital e faça o cadastro. O PDF será anexado automaticamente como Edital.</p>
     </section>
     <section class="step-card" id="login-card">
       <div class="step-heading">
@@ -43,7 +43,7 @@
     <section class="step-card locked" id="file-card">
       <div class="step-heading">
         <span class="step-number">2</span>
-        <div><h3>Selecionar edital e aviso em PDF</h3><p>O edital será anexado à licitação; o conteúdo integral do aviso preencherá o campo de publicação.</p></div>
+        <div><h3>Selecionar Edital e aviso</h3><p>Envie o Edital em PDF e o AVISO DE LICITAÇÃO em Word para preencher o cadastro.</p></div>
         <span class="state" id="file-state">Aguardando conexão</span>
       </div>
       <div class="upload-grid">
@@ -69,9 +69,9 @@
         <label>Número da licitação<input id="numero" disabled minlength="2" maxlength="3" pattern="[0-9]{2,3}" inputmode="numeric" placeholder="Ex.: 12 ou 123"></label>
         <label>Número do processo<input id="processo" disabled placeholder="Ex.: 44/2026"></label>
         <label>Data de publicação<input id="data" type="date" disabled></label>
-        <label>Hora de publicação<input id="hora" type="time" value="08:00" disabled></label>
+        <label>Hora de publicação<input id="hora" type="text" value="08:00" inputmode="text" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" title="Informe a hora no formato 24 horas (HH:MM)" autocomplete="off" disabled></label>
         <label>Data da sessão<input id="data-sessao" type="date" disabled></label>
-        <label>Hora da sessão<input id="hora-sessao" type="time" disabled></label>
+        <label>Hora da sessão<input id="hora-sessao" type="text" inputmode="text" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" title="Informe a hora no formato 24 horas (HH:MM)" autocomplete="off" disabled></label>
         <label>Setor<select id="setor" disabled><option value="">Opções carregadas após login</option></select></label>
         <label>Tipo / modalidade<select id="tipo" disabled><option value="">Opções carregadas após login</option></select></label>
         <label>Status<select id="status" disabled><option value="">Opções carregadas após login</option></select></label>
@@ -80,34 +80,16 @@
         <label class="wide">Valor estimado <span class="optional">opcional</span><input id="valor" disabled placeholder="Ex.: 607.820,99"></label>
       </div>
       <div class="actions"><button class="primary" id="create-button" disabled>Cadastrar licitação</button><span class="hint">O cadastro usará o aviso como conteúdo e o edital como arquivo anexo.</span></div>
-      <div class="notice" id="create-notice" hidden></div>
-    </section>
-    <section class="step-card locked" id="attachment-card">
-      <div class="step-heading">
-        <span class="step-number">3</span>
-        <div><h3>Anexar o PDF à licitação</h3><p>Após o cadastro, o eCrie disponibiliza os tipos de documento para o anexo.</p></div>
-        <span class="state" id="attachment-state">Aguardando cadastro</span>
-      </div>
       <div class="created-summary" id="created-summary" hidden>
         <span id="created-summary-text"></span>
         <a id="manage-link" class="manage-link" target="_blank" rel="noopener noreferrer" hidden></a>
       </div>
-      <div class="form-grid">
-        <label>Tipo do documento<select id="tipo-anexo" disabled><option value="">Disponível após o cadastro</option></select></label>
-        <label>Título do anexo<input id="titulo-anexo" disabled></label>
-        <label>Data do anexo<input id="data-anexo" type="date" disabled></label>
-        <label>Hora do anexo<input id="hora-anexo" type="time" value="08:00" disabled></label>
-        <label class="wide">Observação <span class="optional">opcional</span><input id="observacao-anexo" disabled></label>
-      </div>
-      <div class="actions">
-        <button class="primary" id="attach-button" disabled>Anexar PDF à licitação</button>
-        <button class="ghost" id="reload-attachment-options" type="button" hidden>Recarregar opções de anexo</button>
-        <span class="hint">O PDF será marcado como visível no site.</span>
-      </div>
       <div class="notice" id="attachment-notice" hidden></div>
+      <div class="notice" id="create-notice" hidden></div>
     </section>
+
     <footer><span>Publicador de Editais</span><span>Sessão temporária · encerre ao terminar</span></footer>
   </main>
-  <script type="module" src="./app.js?v=20261211-2"></script>
+  <script type="module" src="./app.js?v=20261211-3"></script>
 </body>
 </html>
