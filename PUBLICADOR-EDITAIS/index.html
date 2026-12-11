@@ -93,7 +93,10 @@
         <div><h3>Anexar o PDF à licitação</h3><p>Após o cadastro, o eCrie disponibiliza os tipos de documento para o anexo.</p></div>
         <span class="state" id="attachment-state">Aguardando cadastro</span>
       </div>
-      <div class="created-summary" id="created-summary" hidden></div>
+      <div class="created-summary" id="created-summary" hidden>
+        <span id="created-summary-text"></span>
+        <a id="manage-link" class="manage-link" target="_blank" rel="noopener noreferrer" hidden></a>
+      </div>
       <div class="form-grid">
         <label>Tipo do documento<select id="tipo-anexo" disabled><option value="">Disponível após o cadastro</option></select></label>
         <label>Título do anexo<input id="titulo-anexo" disabled></label>
@@ -101,7 +104,11 @@
         <label>Hora do anexo<input id="hora-anexo" type="time" value="08:00" disabled></label>
         <label class="wide">Observação <span class="optional">opcional</span><input id="observacao-anexo" disabled></label>
       </div>
-      <div class="actions"><button class="primary" id="attach-button" disabled>Anexar PDF à licitação</button><span class="hint">O PDF será marcado como visível no site.</span></div>
+      <div class="actions">
+        <button class="primary" id="attach-button" disabled>Anexar PDF à licitação</button>
+        <button class="ghost" id="reload-attachment-options" type="button" hidden>Recarregar opções de anexo</button>
+        <span class="hint">O PDF será marcado como visível no site.</span>
+      </div>
       <div class="notice" id="attachment-notice" hidden></div>
     </section>
     <footer><span>Publicador de Editais</span><span>Sessão temporária · encerre ao terminar</span></footer>

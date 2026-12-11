@@ -68,6 +68,29 @@ function setSelect(id, options, placeholder) {
   select.disabled = false;
 }
 
+function showCreatedSummary(message, manageUrl = "") {
+  $("created-summary").hidden = false;
+  $("created-summary-text").textContent = message;
+  const link = $("manage-link");
+  if (manageUrl) {
+    link.href = manageUrl;
+    link.textContent = "Abrir gerenciamento da licitação no eCrie";
+    link.hidden = false;
+  } else {
+    link.removeAttribute("href");
+    link.hidden = true;
+  }
+}
+
+function updateAttachmentOptions(options) {
+  const hasOptions = Array.isArray(options) && options.length > 0;
+  setSelect("tipo-anexo", options, hasOptions ? "Selecione o tipo de documento" : "Opções ainda não carregadas");
+  $("tipo-anexo").disabled = !hasOptions;
+  $("reload-attachment-options").hidden = hasOptions || !state.licitacaoId;
+  $("attach-button").disabled = !state.file || !hasOptions;
+  return hasOptions;
+}
+
 function updateCreateButton() {
   $("create-button").disabled = !state.authenticated || !state.file || !state.avisoFile;
 }
@@ -452,23 +475,27 @@ $("create-button").addEventListener("click", async () => {
     const result = await api("/api/cadastrar", { method: "POST", body: form });
     if (result.status === "pending_id") {
       state.licitacaoId = null;
-      $("created-summary").hidden = false;
-      $("created-summary").textContent = result.message;
+      showCreatedSummary(result.message);
       $("create-button").disabled = true;
       $("create-button").textContent = "Cadastro enviado · confira no eCrie";
       notice("create-notice", result.message, "info");
       return;
     }
     state.licitacaoId = result.licitacao_id;
-    $("created-summary").hidden = false;
-    $("created-summary").textContent = "Licitação cadastrada. Identificador interno do eCrie: " + state.licitacaoId + ".";
+    showCreatedSummary(
+      "Licitação cadastrada. Identificador interno do eCrie: " + state.licitacaoId + ".",
+      result.gerenciar_url
+    );
     $("attachment-card").classList.remove("locked");
     $("attachment-state").textContent = "Licitação cadastrada";
     $("attachment-state").classList.add("ok");
-    setSelect("tipo-anexo", result.attachment_options, "Selecione o tipo de documento");
+    const optionsLoaded = updateAttachmentOptions(result.attachment_options);
     for (const id of ["titulo-anexo","data-anexo","hora-anexo","observacao-anexo"]) $(id).disabled = false;
-    $("attach-button").disabled = !state.file;
-    notice("create-notice", "Cadastro concluído. Selecione o tipo de documento e envie o PDF.", "success");
+    if (optionsLoaded) {
+      notice("create-notice", "Cadastro concluído. Selecione o tipo de documento e envie o PDF.", "success");
+    } else {
+      notice("create-notice", result.message || "A licitação foi cadastrada, mas as opções de anexo ainda não foram carregadas. O cadastro não será repetido.", "info");
+    }
   } catch (error) {
     notice("create-notice", error.message, "error");
     if (error.message.includes("identificador não foi confirmado") || error.message.includes("não retornou o identificador")) {
@@ -477,6 +504,28 @@ $("create-button").addEventListener("click", async () => {
       $("create-button").textContent = "Cadastrar licitação";
       updateCreateButton();
     }
+  }
+});
+
+$("reload-attachment-options").addEventListener("click", async () => {
+  if (!state.licitacaoId) return;
+  const button = $("reload-attachment-options");
+  button.disabled = true;
+  button.textContent = "Carregando opções…";
+  notice("attachment-notice", "Abrindo o gerenciamento da licitação e consultando novamente os tipos de anexo…");
+  try {
+    const result = await api("/api/opcoes-anexo", { method: "POST" });
+    const optionsLoaded = updateAttachmentOptions(result.attachment_options);
+    if (optionsLoaded) {
+      notice("attachment-notice", "As opções de anexo foram carregadas. Selecione o tipo de documento e envie o PDF.", "success");
+    } else {
+      notice("attachment-notice", result.message || "O eCrie ainda não disponibilizou as opções de anexo. O cadastro permanece confirmado.", "info");
+    }
+  } catch (error) {
+    notice("attachment-notice", error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Recarregar opções de anexo";
   }
 });
 
@@ -540,6 +589,13 @@ async function endSession() {
   $("aviso-file-name").textContent = "";
   notice("aviso-notice", "");
   $("created-summary").hidden = true;
+  $("created-summary-text").textContent = "";
+  $("manage-link").hidden = true;
+  $("manage-link").removeAttribute("href");
+  $("reload-attachment-options").hidden = true;
+  $("reload-attachment-options").disabled = false;
+  $("reload-attachment-options").textContent = "Recarregar opções de anexo";
+  $("titulo-anexo").value = "";
   $("attachment-card").classList.add("locked");
   $("attachment-state").textContent = "Aguardando cadastro";
   $("attachment-state").classList.remove("ok");
