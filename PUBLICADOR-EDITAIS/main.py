@@ -314,7 +314,7 @@ class BrowserSession:
             """() => {
                 const select = document.querySelector("#ddlCidades");
                 return select && Array.from(select.options).some(
-                    option => option.value === ${ECRIE_CITY_VALUE}
+                    option => option.value === "saofrancisco"
                 );
             }""",
             timeout=30000,
@@ -365,8 +365,8 @@ class BrowserSession:
             ) from exc
 
         print(
-            "[PUBLICADOR] Localidade selecionada automaticamente: "
-            "São Paulo ({ECRIE_STATE_VALUE}) / São Francisco ({ECRIE_CITY_VALUE}).",
+            f"[PUBLICADOR] Localidade selecionada automaticamente: "
+            f"São Paulo ({ECRIE_STATE_VALUE}) / São Francisco ({ECRIE_CITY_VALUE}).",
             flush=True,
         )
 
