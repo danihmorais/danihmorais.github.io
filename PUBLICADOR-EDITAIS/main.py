@@ -445,11 +445,7 @@ class BrowserSession:
             flush=True,
         )
 
-        self.status_message = (
-            "São Paulo e São Francisco já foram selecionados. Na janela remota, "
-            "informe usuário e senha, resolva o desafio Cloudflare e clique em Acessar. "
-            "O Playwright não preencherá credenciais nem resolverá o desafio."
-        )
+        self.status_message = "Aguardando autenticação no eCrie."
         self.authenticated = False
         self.licitacao_id = None
         self.creation_pending = False
@@ -534,7 +530,7 @@ class BrowserSession:
                         whiteContainer = whiteContainer.parentElement;
                     }
                     const whiteColumnRight = whiteContainer && whiteContainer !== document.body
-                        ? Math.floor(whiteContainer.getBoundingClientRect().right) - 4
+                        ? Math.floor(whiteContainer.getBoundingClientRect().right) + 20
                         : 470;
 
                     const chromeBarHeight = window.outerHeight - window.innerHeight;
@@ -605,7 +601,7 @@ class BrowserSession:
             if not self.chromium_process or self.chromium_process.poll() is not None:
                 self.authenticated = False
                 self.status_message = (
-                    "O Chromium remoto foi fechado. Inicie uma nova sessão do eCrie."
+                    "A sessão do eCrie foi encerrada. Inicie um novo acesso."
                 )
                 return False
 
@@ -620,35 +616,28 @@ class BrowserSession:
             )
             if not authenticated_target:
                 self.authenticated = False
-                self.status_message = (
-                    "Conclua manualmente o login na janela remota. Selecione São Paulo "
-                    "e São Francisco, preencha suas credenciais, resolva o Cloudflare "
-                    "e clique em Acessar."
-                )
+                self.status_message = "Aguardando autenticação no eCrie."
                 return False
 
             try:
                 await self._connect_automation()
             except Exception as exc:
                 self.authenticated = False
-                self.status_message = (
-                    "O login foi detectado, mas não foi possível conectar a automação "
-                    f"ao Chromium existente: {exc}"
-                )
+                self.status_message = "O acesso foi realizado, mas não foi possível concluir a conexão. Tente novamente ou contate o suporte."
                 print(f"[PUBLICADOR] Falha ao conectar ao Chromium via CDP após login: {exc}", flush=True)
                 return False
 
         if not self.page or self.page.is_closed():
             self.authenticated = False
-            self.status_message = "A janela do eCrie foi fechada. Inicie uma nova sessão."
+            self.status_message = "O acesso ao eCrie foi encerrado. Inicie uma nova sessão."
             return False
 
         self.authenticated = self._is_authenticated_url(self.page.url)
         if self.authenticated:
-            self.status_message = "Sessão autenticada no eCrie. Automação conectada ao Chromium existente."
+            self.status_message = "Acesso conectado ao eCrie."
             self.touch()
         else:
-            self.status_message = "A sessão do eCrie ainda não está autenticada."
+            self.status_message = "Aguardando autenticação no eCrie."
         return self.authenticated
 
 
@@ -1916,9 +1905,10 @@ async def iniciar(origin: str | None = Header(default=None)):
             }
         except Exception as exc:
             await session.close()
+            print(f"[PUBLICADOR] Falha ao iniciar o acesso ao eCrie: {exc}", flush=True)
             raise HTTPException(
                 status_code=502,
-                detail=f"Não foi possível iniciar o Chromium convencional. {exc}",
+                detail="Não foi possível iniciar o acesso ao eCrie. Tente novamente ou contate o suporte.",
             ) from exc
 
 

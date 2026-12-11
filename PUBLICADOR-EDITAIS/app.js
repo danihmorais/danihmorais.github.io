@@ -178,7 +178,6 @@ function showRemoteFullScreen() {
   state.rfb.dragViewport = false;
   state.rfb.clipViewport = false;
   state.rfb.scaleViewport = true;
-  $("remote-state").textContent = "Janela conectada · tela inteira";
 }
 
 function forwardNumpadDigits(event) {
@@ -196,7 +195,6 @@ $("remote-screen").addEventListener("keyup", forwardNumpadDigits, true);
 
 function createRemoteViewer(token, focus) {
   $("remote-wrap").hidden = false;
-  $("remote-state").textContent = "Conectando…";
   state.remoteFocus = focus || null;
   const endpoint = new URL(API_BASE + "/api/remote/" + encodeURIComponent(token));
   endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
@@ -207,7 +205,6 @@ function createRemoteViewer(token, focus) {
   state.rfb.showDotCursor = true;
   state.rfb.addEventListener("connect", async () => {
     if (updateRemoteFocusZoom()) {
-      $("remote-state").textContent = "Janela conectada · enquadramento fixo";
       setTimeout(updateRemoteFocusZoom, 150);
     } else {
       showRemoteFullScreen();
@@ -218,14 +215,7 @@ function createRemoteViewer(token, focus) {
       updateRemoteFocusZoom();
     }
   });
-  state.rfb.addEventListener("disconnect", () => {
-    $("remote-state").textContent = "Janela desconectada";
-  });
-  state.rfb.addEventListener("securityfailure", () => {
-    $("remote-state").textContent = "Falha na conexão da janela";
-  });
 }
-
 
 async function pollStatus() {
   if (!state.token) return;
@@ -258,11 +248,10 @@ async function pollStatus() {
       $("login-form").hidden = false;
       $("logout-button").hidden = true;
       $("login-button").disabled = false;
-      $("login-button").textContent = "Abrir Chromium convencional";
+      $("login-button").textContent = "Acessar eCrie";
       enableFileStep(false);
       notice("login-notice", result.message || "A sessão do eCrie expirou. Inicie outra sessão.", "error");
     } else if (!result.authenticated && result.message) {
-      $("remote-state").textContent = "Aguardando login manual";
       notice("login-notice", result.message, "info");
     }
   } catch (error) {
@@ -276,7 +265,7 @@ async function pollStatus() {
       $("logout-button").hidden = true;
       enableFileStep(false);
       $("login-button").disabled = false;
-      $("login-button").textContent = "Abrir Chromium convencional";
+      $("login-button").textContent = "Acessar eCrie";
       notice("login-notice", "A sessão do Publicador expirou. Inicie outra sessão.", "error");
     }
   }
@@ -291,22 +280,22 @@ $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!API_BASE) return;
   $("login-button").disabled = true;
-  $("login-button").textContent = "Iniciando Chromium…";
+  $("login-button").textContent = "Conectando…";
   notice(
     "login-notice",
-    "Iniciando o Chromium e selecionando automaticamente São Paulo e São Francisco. Depois, faça o login manual na janela remota."
+    "Conectando ao portal. Conclua o acesso na tela exibida."
   );
   try {
     const result = await api("/api/iniciar", { method: "POST" });
     state.token = result.token;
     createRemoteViewer(result.token, result.focus);
     notice("login-notice", result.message, "info");
-    $("login-button").textContent = "Aguardando login manual…";
+    $("login-button").textContent = "Aguardando acesso…";
     state.polling = setInterval(pollStatus, 1800);
     await pollStatus();
   } catch (error) {
     $("login-button").disabled = false;
-    $("login-button").textContent = "Abrir Chromium convencional";
+    $("login-button").textContent = "Acessar eCrie";
     notice("login-notice", error.message, "error");
   }
 });
@@ -568,7 +557,7 @@ async function endSession() {
   state.avisoFile = null;
   state.licitacaoId = null;
   $("login-button").disabled = false;
-  $("login-button").textContent = "Abrir Chromium convencional";
+  $("login-button").textContent = "Acessar eCrie";
   $("login-form").hidden = false;
   $("logout-button").hidden = true;
   $("remote-wrap").hidden = true;
@@ -591,7 +580,7 @@ async function endSession() {
   $("attach-button").disabled = true;
   $("attach-button").textContent = "Anexar PDF à licitação";
   enableFileStep(false);
-  notice("login-notice", "Sessão encerrada. O navegador remoto foi fechado.", "info");
+  notice("login-notice", "Acesso encerrado.", "info");
 }
 
 $("logout-button").addEventListener("click", endSession);

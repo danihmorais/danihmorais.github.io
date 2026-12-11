@@ -474,6 +474,7 @@ class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('[class*="brasao" i]', script)
         self.assertIn('[id*="brasao" i]', script)
         self.assertIn("recaptcha", script)
+        self.assertIn("Math.floor(whiteContainer.getBoundingClientRect().right) + 20", script)
         self.assertIn('input[id$="txtUsuario"]', script)
         self.assertIn('input[id$="txtPalavra"]', script)
 
