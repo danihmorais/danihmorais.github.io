@@ -354,6 +354,23 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertIn('src="./assets/logo.png"', page)
         self.assertTrue((app_dir / "assets" / "logo.png").is_file())
 
+    def test_object_field_resizes_and_success_message_links_to_municipal_portal(self):
+        app_dir = Path(__file__).resolve().parents[1]
+        page = (app_dir / "index.html").read_text(encoding="utf-8")
+        script = (app_dir / "app.js").read_text(encoding="utf-8")
+        styles = (app_dir / "styles.css").read_text(encoding="utf-8")
+
+        self.assertIn('id="objeto" rows="3"', page)
+        self.assertIn("resizeObjectField", script)
+        self.assertIn('id="success-notice"', page)
+        self.assertIn("Edital cadastrado com sucesso. Verifique em:", page)
+        self.assertIn('href="https://saofrancisco.sp.gov.br/licitacao"', page)
+        self.assertNotIn("created-summary", page)
+        self.assertNotIn("manage-link", page)
+        self.assertNotIn("Cadastro confirmado. Enviando automaticamente", script)
+        self.assertIn(".form-grid textarea#objeto", styles)
+        self.assertIn("showCompletionMessage()", script)
+
     def test_frontend_automatically_attaches_edital_and_uses_24_hour_fields(self):
         app_dir = Path(__file__).resolve().parents[1]
         page = (app_dir / "index.html").read_text(encoding="utf-8")
