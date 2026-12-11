@@ -1025,7 +1025,7 @@ async def _find_licitacao_id(
     candidates: list[tuple[int, int, str]] = []
     for index, link in enumerate(links):
         parsed = urlparse(link.get("href", ""))
-        if "gerenciar.aspx" not in parsed.path.casefold() and "licitacao" not in parsed.path.casefold():
+        if "/licitacoes/" not in parsed.path.casefold():
             continue
         candidate_id = _extrair_id_licitacao_url(link.get("href", ""))
         if not candidate_id:
@@ -1066,7 +1066,7 @@ async def _find_licitacao_id(
 
     content = html.unescape(await page.content())
     patterns = (
-        r"Gerenciar\.aspx[^\"'<>\s]*?[?&](?:id|idlicitacao|licitacaoid)=([0-9]+)",
+        r"/Licitacoes/Gerenciar\.aspx[^\"'<>\s]*?[?&](?:id|idlicitacao|licitacaoid)=([0-9]+)",
         r"(?:idlicitacao|licitacaoid|id_licitacao)\s*[:=]\s*["']?([0-9]+)",
     )
     for pattern in patterns:
