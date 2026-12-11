@@ -1,6 +1,8 @@
 import unittest
 
-from main import _formatar_data, extrair_campos_pdf
+from pathlib import Path
+
+from main import BrowserSession, _formatar_data, extrair_campos_pdf
 
 
 class PublicadorParsingTests(unittest.TestCase):
@@ -37,6 +39,39 @@ VALOR ESTIMADO: R$ 607.820,99
     def test_rejects_invalid_date(self):
         with self.assertRaises(ValueError):
             _formatar_data("2026-99-99")
+
+    def test_only_authenticated_ecrie_paths_trigger_automation_attach(self):
+        self.assertTrue(
+            BrowserSession._is_authenticated_url(
+                "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx"
+            )
+        )
+        self.assertTrue(
+            BrowserSession._is_authenticated_url(
+                "https://portal.ecrie.com.br/Sistema/Autenticado/Inicio.aspx"
+            )
+        )
+        self.assertFalse(
+            BrowserSession._is_authenticated_url("https://ecrie.com.br/Sistema/Default.aspx")
+        )
+        self.assertFalse(
+            BrowserSession._is_authenticated_url("https://example.com/Sistema/Autenticado/")
+        )
+
+    def test_system_chromium_uses_local_debugging_and_temporary_profile(self):
+        profile = Path("/tmp/publicador-test-profile")
+        command = BrowserSession._build_chromium_command(
+            "/usr/bin/chromium",
+            profile,
+            9234,
+        )
+        self.assertEqual(command[0], "/usr/bin/chromium")
+        self.assertIn(f"--user-data-dir={profile}", command)
+        self.assertIn("--remote-debugging-address=127.0.0.1", command)
+        self.assertIn("--remote-debugging-port=9234", command)
+        self.assertEqual(command[-1], "https://ecrie.com.br/Sistema/Default.aspx")
+        self.assertFalse(any("enable-automation" in item for item in command))
+        self.assertFalse(any(item.startswith("--headless") for item in command))
 
 
 if __name__ == "__main__":
