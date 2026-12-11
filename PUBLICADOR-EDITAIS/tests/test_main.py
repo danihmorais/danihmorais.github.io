@@ -5,7 +5,7 @@ from docx import Document as WordDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from main import (
     BrowserSession,
@@ -15,6 +15,7 @@ from main import (
     _confirmacao_gravacao,
     _formatar_conteudo_aviso,
     _formatar_data,
+    _abrir_painel_anexo,
     _url_gerenciar,
     AttachmentData,
     extrair_campos_pdf,
@@ -320,6 +321,25 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertEqual(command[-1], "https://ecrie.com.br/Sistema/Default.aspx")
         self.assertFalse(any("enable-automation" in item for item in command))
         self.assertFalse(any(item.startswith("--headless") for item in command))
+
+
+class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_clicks_link_that_triggers_the_attachment_panel_postback(self):
+        link = Mock()
+        link.wait_for = AsyncMock()
+        link.click = AsyncMock()
+        page = Mock()
+        page.locator.return_value.first = link
+        page.wait_for_load_state = AsyncMock()
+
+        await _abrir_painel_anexo(page)
+
+        page.locator.assert_called_once_with(
+            'a[id$="lnkDivAnexo"], a[href*="lnkDivAnexo"]'
+        )
+        link.wait_for.assert_awaited_once_with(state="visible", timeout=20000)
+        link.click.assert_awaited_once_with(timeout=20000)
+        page.wait_for_load_state.assert_awaited_once_with("load", timeout=10000)
 
 
 if __name__ == "__main__":
