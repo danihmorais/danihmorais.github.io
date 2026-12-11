@@ -320,8 +320,6 @@ async function usePdf(file) {
   $("data").value = todayISO();
   $("hora").value = currentPublicationHour();
   setText("file-name", file.name);
-  $("titulo-anexo").value = file.name.replace(/\.pdf$/i, "");
-  $("data-anexo").value = todayISO();
   $("pdf-file").disabled = true;
   $("file-card").setAttribute("aria-busy", "true");
   $("pdf-reading").hidden = false;
