@@ -123,7 +123,7 @@ PROCESSO ADMINISTRATIVO: Nº 100/2026
             """
 PREGÃO ELETRÔNICO Nº 12345/2026
 PROCESSO ADMINISTRATIVO Nº 1234/2026
-"""
+""",
             "edital.pdf",
         )
         self.assertEqual(result["numero"], "")
