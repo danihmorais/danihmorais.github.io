@@ -704,7 +704,8 @@ def extrair_campos_pdf(
     valor = last(
         r"VALOR\s+(?:TOTAL\s+)?ESTIMADO(?:\s+TOTAL)?"
         r"(?:\s+DA\s+CONTRATA[CÇ][ÃA]O)?\s*[:\-]?\s*"
-        r"(R?\$?\s*[\d.]+,\d{2})"
+        r"(R?\$?\s*[\d.]+,\d{2})",
+        first_page,
     )
 
     session_match = re.search(
