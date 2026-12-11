@@ -33,7 +33,7 @@ VALOR ESTIMADO TOTAL DA CONTRATAÇÃO: R$ 607.820,99
         )
         self.assertEqual(
             result["titulo"],
-            "Processo Administrativo nº 44/2026 - Modalidade nº 12/2026",
+            "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
         )
         self.assertEqual(result["numero"], "12/2026")
         self.assertEqual(result["processo"], "44/2026")
@@ -56,7 +56,7 @@ PROCESSO ADMINISTRATIVO: Nº 10000/2026
         self.assertEqual(result["processo"], "10000/2026")
         self.assertEqual(
             result["titulo"],
-            "Processo Administrativo nº 10000/2026 - Modalidade nº 12345/2026",
+            "Processo Administrativo nº 10000/2026 - Dispensa Eletrônica nº 12345/2026",
         )
 
     def test_uses_required_title_template_when_pdf_has_no_metadata_text(self):
