@@ -2,7 +2,7 @@ import RFB from "./vendor/novnc/core/rfb.js";
 
 const API_BASE = String(window.PUBLICADOR_CONFIG?.API_BASE_URL || "").replace(/\/+$/, "");
 const $ = (id) => document.getElementById(id);
-const state = { token: null, authenticated: false, file: null, licitacaoId: null, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full", pdfReading: false };
+const state = { token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full", pdfReading: false };
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -68,6 +68,10 @@ function setSelect(id, options, placeholder) {
   select.disabled = false;
 }
 
+function updateCreateButton() {
+  $("create-button").disabled = !state.authenticated || !state.file || !state.avisoFile;
+}
+
 function enableFileStep(connected) {
   state.authenticated = connected;
   $("login-state").textContent = connected ? "Conectado" : "Desconectado";
@@ -75,7 +79,7 @@ function enableFileStep(connected) {
   $("file-card").classList.toggle("locked", !connected);
   $("file-state").textContent = connected ? "Pronto para receber PDF" : "Aguardando conexão";
   $("file-state").classList.toggle("ok", connected);
-  for (const id of ["pdf-file","titulo","objeto","numero","processo","data","hora","data-sessao","hora-sessao","setor","tipo","status","ano","dotacao","valor"]) {
+  for (const id of ["pdf-file","aviso-file","titulo","objeto","numero","processo","data","hora","data-sessao","hora-sessao","setor","tipo","status","ano","dotacao","valor"]) {
     $(id).disabled = !connected;
   }
   if (connected) {
@@ -84,7 +88,7 @@ function enableFileStep(connected) {
   } else {
     $("data").value ||= todayISO();
   }
-  $("create-button").disabled = !connected || !state.file;
+  updateCreateButton();
 }
 
 function updateRemoteFocusZoom() {
@@ -102,17 +106,19 @@ function updateRemoteFocusZoom() {
   const screenHeight = screen.clientHeight;
   if (!screenWidth || !screenHeight) return false;
 
-  const horizontalPadding = 24;
-  const verticalPadding = 24;
-  const left = Math.max(0, Number(measuredFocus.x) - horizontalPadding);
-  const top = Math.max(0, Number(measuredFocus.y) - verticalPadding);
+  const leftPadding = 24;
+  const topPadding = 40;
+  const rightPadding = 8;
+  const bottomPadding = 24;
+  const left = Math.max(0, Number(measuredFocus.x) - leftPadding);
+  const top = Math.max(0, Number(measuredFocus.y) - topPadding);
   const right = Math.min(
     display.width,
-    Number(measuredFocus.x) + Number(measuredFocus.width) + horizontalPadding
+    Number(measuredFocus.x) + Number(measuredFocus.width) + rightPadding
   );
   const bottom = Math.min(
     display.height,
-    Number(measuredFocus.y) + Number(measuredFocus.height) + verticalPadding
+    Number(measuredFocus.y) + Number(measuredFocus.height) + bottomPadding
   );
   const regionWidth = Math.max(1, right - left);
   const regionHeight = Math.max(1, bottom - top);
@@ -144,7 +150,7 @@ function updateRemoteFocusZoom() {
     display.width - viewportWidth,
     Math.round(Number(measuredFocus.x) + Number(measuredFocus.width) / 2 - viewportWidth / 2)
   ));
-  const lowerOffset = 95;
+  const lowerOffset = 110;
   const targetY = Math.max(0, Math.min(
     display.height - viewportHeight,
     Math.round(
@@ -351,9 +357,43 @@ async function usePdf(file) {
     $("file-card").removeAttribute("aria-busy");
     $("pdf-file").disabled = !state.authenticated;
   }
+  updateCreateButton();
+}
+
+function useAvisoPdf(file) {
+  state.avisoFile = null;
+  $("aviso-file-name").textContent = "";
+  notice("aviso-notice", "");
+
+  if (!file) {
+    updateCreateButton();
+    return;
+  }
+  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+    $("aviso-file").value = "";
+    notice("aviso-notice", "O AVISO DE LICITAÇÃO deve ser enviado em PDF.", "error");
+    updateCreateButton();
+    return;
+  }
+  if (file.size > 40 * 1024 * 1024) {
+    $("aviso-file").value = "";
+    notice("aviso-notice", "O PDF do AVISO DE LICITAÇÃO excede o limite de 40 MB.", "error");
+    updateCreateButton();
+    return;
+  }
+
+  state.avisoFile = file;
+  $("aviso-file-name").textContent = file.name;
+  notice(
+    "aviso-notice",
+    "AVISO selecionado. O texto integral será extraído e inserido no conteúdo do cadastro.",
+    "success"
+  );
+  updateCreateButton();
 }
 
 $("pdf-file").addEventListener("change", (event) => usePdf(event.target.files?.[0]));
+$("aviso-file").addEventListener("change", (event) => useAvisoPdf(event.target.files?.[0]));
 $("dropzone").addEventListener("dragover", (event) => { event.preventDefault(); $("dropzone").classList.add("drag"); });
 $("dropzone").addEventListener("dragleave", () => $("dropzone").classList.remove("drag"));
 $("dropzone").addEventListener("drop", (event) => {
@@ -362,8 +402,23 @@ $("dropzone").addEventListener("drop", (event) => {
   const file = event.dataTransfer.files?.[0];
   if (file) usePdf(file);
 });
+$("aviso-dropzone").addEventListener("dragover", (event) => {
+  event.preventDefault();
+  $("aviso-dropzone").classList.add("drag");
+});
+$("aviso-dropzone").addEventListener("dragleave", () => $("aviso-dropzone").classList.remove("drag"));
+$("aviso-dropzone").addEventListener("drop", (event) => {
+  event.preventDefault();
+  $("aviso-dropzone").classList.remove("drag");
+  const file = event.dataTransfer.files?.[0];
+  if (file) useAvisoPdf(file);
+});
 
 $("create-button").addEventListener("click", async () => {
+  if (!state.file || !state.avisoFile) {
+    notice("create-notice", "Selecione o Edital em PDF e o AVISO DE LICITAÇÃO em PDF antes do cadastro.", "error");
+    return;
+  }
   const metadata = {
     titulo: $("titulo").value.trim(),
     objeto: $("objeto").value.trim(),
@@ -390,6 +445,7 @@ $("create-button").addEventListener("click", async () => {
   notice("create-notice", "Enviando o cadastro da licitação ao eCrie…");
   const form = new FormData();
   form.append("metadata_json", JSON.stringify(metadata));
+  form.append("aviso", state.avisoFile, state.avisoFile.name);
   try {
     const result = await api("/api/cadastrar", { method: "POST", body: form });
     if (result.status === "pending_id") {
@@ -416,8 +472,8 @@ $("create-button").addEventListener("click", async () => {
     if (error.message.includes("identificador não foi confirmado") || error.message.includes("não retornou o identificador")) {
       $("create-button").textContent = "Cadastro enviado · confira o navegador";
     } else {
-      $("create-button").disabled = false;
       $("create-button").textContent = "Cadastrar licitação";
+      updateCreateButton();
     }
   }
 });
@@ -469,6 +525,7 @@ async function endSession() {
   state.rfb = null;
   state.token = null;
   state.file = null;
+  state.avisoFile = null;
   state.licitacaoId = null;
   $("login-button").disabled = false;
   $("login-button").textContent = "Abrir Chromium convencional";
@@ -477,6 +534,9 @@ async function endSession() {
   $("remote-wrap").hidden = true;
   $("file-name").textContent = "";
   $("pdf-file").value = "";
+  $("aviso-file").value = "";
+  $("aviso-file-name").textContent = "";
+  notice("aviso-notice", "");
   $("created-summary").hidden = true;
   $("attachment-card").classList.add("locked");
   $("attachment-state").textContent = "Aguardando cadastro";
