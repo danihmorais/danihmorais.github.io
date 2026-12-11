@@ -6,7 +6,7 @@ function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
 }
-const state = { token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full", pdfReading: false };
+const state = { token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, creationCompleted: false, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full", pdfReading: false };
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -95,17 +95,8 @@ function showCreatedSummary(message, manageUrl = "") {
   }
 }
 
-function updateAttachmentOptions(options) {
-  const hasOptions = Array.isArray(options) && options.length > 0;
-  setSelect("tipo-anexo", options, hasOptions ? "Selecione o tipo de documento" : "Opções ainda não carregadas");
-  $("tipo-anexo").disabled = !hasOptions;
-  $("reload-attachment-options").hidden = hasOptions || !state.licitacaoId;
-  $("attach-button").disabled = !state.file || !hasOptions;
-  return hasOptions;
-}
-
 function updateCreateButton() {
-  $("create-button").disabled = !state.authenticated || !state.file || !state.avisoFile;
+  $("create-button").disabled = !state.authenticated || !state.file || !state.avisoFile || state.creationCompleted;
 }
 
 function enableFileStep(connected) {
@@ -431,6 +422,7 @@ $("aviso-dropzone").addEventListener("drop", (event) => {
 });
 
 $("create-button").addEventListener("click", async () => {
+  if (state.creationCompleted) return;
   if (!state.file || !state.avisoFile) {
     notice("create-notice", "Selecione o Edital em PDF e o AVISO DE LICITAÇÃO em Word (.docx) antes do cadastro.", "error");
     return;
@@ -441,9 +433,9 @@ $("create-button").addEventListener("click", async () => {
     numero: $("numero").value.trim(),
     processo: $("processo").value.trim(),
     data: $("data").value,
-    hora: $("hora").value,
+    hora: $("hora").value.trim(),
     data_sessao: $("data-sessao").value,
-    hora_sessao: $("hora-sessao").value,
+    hora_sessao: $("hora-sessao").value.trim(),
     setor: $("setor").value,
     tipo: $("tipo").value,
     status: $("status").value,
@@ -456,8 +448,15 @@ $("create-button").addEventListener("click", async () => {
     notice("create-notice", "Preencha os campos obrigatórios e selecione as opções do eCrie.", "error");
     return;
   }
+  const validTime = (value) => /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value);
+  if (!validTime(metadata.hora) || (metadata.hora_sessao && !validTime(metadata.hora_sessao))) {
+    notice("create-notice", "Informe os horários no formato 24 horas (HH:MM), por exemplo, 14:30.", "error");
+    return;
+  }
+
   $("create-button").disabled = true;
   setText("create-button", "Cadastrando…");
+  notice("attachment-notice", "");
   notice("create-notice", "Enviando o cadastro da licitação ao eCrie…");
   const form = new FormData();
   form.append("metadata_json", JSON.stringify(metadata));
@@ -465,97 +464,70 @@ $("create-button").addEventListener("click", async () => {
   try {
     const result = await api("/api/cadastrar", { method: "POST", body: form });
     if (result.status === "pending_id") {
-      state.licitacaoId = null;
+      state.creationCompleted = true;
       showCreatedSummary(result.message);
-      $("create-button").disabled = true;
       setText("create-button", "Cadastro enviado · confira no eCrie");
       notice("create-notice", result.message, "info");
       return;
     }
+
     state.licitacaoId = result.licitacao_id;
+    state.creationCompleted = true;
     showCreatedSummary(
       "Licitação cadastrada. Identificador interno do eCrie: " + state.licitacaoId + ".",
       result.gerenciar_url
     );
-    $("attachment-card").classList.remove("locked");
-    setText("attachment-state", "Licitação cadastrada");
-    $("attachment-state").classList.add("ok");
-    const optionsLoaded = updateAttachmentOptions(result.attachment_options);
-    for (const id of ["titulo-anexo","data-anexo","hora-anexo","observacao-anexo"]) $(id).disabled = false;
-    if (optionsLoaded) {
-      notice("create-notice", "Cadastro concluído. Selecione o tipo de documento e envie o PDF.", "success");
-    } else {
-      notice("create-notice", result.message || "A licitação foi cadastrada, mas as opções de anexo ainda não foram carregadas. O cadastro não será repetido.", "info");
+    notice("create-notice", "Cadastro confirmado. Enviando automaticamente o PDF como tipo Edital…", "info");
+    setText("create-button", "Anexando Edital…");
+
+    const attachmentForm = new FormData();
+    attachmentForm.append("metadata_json", JSON.stringify({
+      titulo_anexo: state.file.name.replace(/\.pdf$/i, ""),
+      observacao: "",
+      data_anexo: todayISO(),
+      hora_anexo: currentPublicationHour()
+    }));
+    attachmentForm.append("file", state.file, state.file.name);
+
+    try {
+      const attachmentResult = await api("/api/anexar", { method: "POST", body: attachmentForm });
+      if (attachmentResult.status === "attached") {
+        showCreatedSummary(
+          "Licitação " + state.licitacaoId + " cadastrada e Edital anexado automaticamente.",
+          result.gerenciar_url
+        );
+        notice(
+          "attachment-notice",
+          "PDF " + attachmentResult.filename + " anexado à licitação como Edital.",
+          "success"
+        );
+        notice("create-notice", "Cadastro concluído.", "success");
+        setText("create-button", "Cadastro e anexo concluídos");
+      } else {
+        notice(
+          "attachment-notice",
+          attachmentResult.message || "O envio do PDF foi submetido. Confira os anexos no gerenciamento antes de qualquer nova tentativa.",
+          "info"
+        );
+        setText("create-button", "Cadastro concluído · confira o anexo");
+      }
+    } catch (attachmentError) {
+      notice(
+        "attachment-notice",
+        "A licitação foi cadastrada, mas o PDF não pôde ser anexado automaticamente: " + attachmentError.message + " Confira o gerenciamento antes de qualquer novo envio.",
+        "error"
+      );
+      setText("create-button", "Cadastro concluído · anexo pendente");
     }
   } catch (error) {
     notice("create-notice", error.message, "error");
     if (error.message.includes("identificador não foi confirmado") || error.message.includes("não retornou o identificador")) {
-      setText("create-button", "Cadastro enviado · confira o navegador");
+      state.creationCompleted = true;
+      setText("create-button", "Cadastro enviado · confira o eCrie");
     } else {
       setText("create-button", "Cadastrar licitação");
       updateCreateButton();
     }
-  }
-});
-
-$("reload-attachment-options").addEventListener("click", async () => {
-  if (!state.licitacaoId) return;
-  const button = $("reload-attachment-options");
-  if (!button) return;
-  button.disabled = true;
-  button.textContent = "Carregando opções…";
-  notice("attachment-notice", "Abrindo o gerenciamento da licitação e consultando novamente os tipos de anexo…");
-  try {
-    const result = await api("/api/opcoes-anexo", { method: "POST" });
-    const optionsLoaded = updateAttachmentOptions(result.attachment_options);
-    if (optionsLoaded) {
-      notice("attachment-notice", "As opções de anexo foram carregadas. Selecione o tipo de documento e envie o PDF.", "success");
-    } else {
-      notice("attachment-notice", result.message || "O eCrie ainda não disponibilizou as opções de anexo. O cadastro permanece confirmado.", "info");
-    }
-  } catch (error) {
-    notice("attachment-notice", error.message, "error");
-  } finally {
-    button.disabled = false;
-    button.textContent = "Recarregar opções de anexo";
-  }
-});
-
-$("attach-button").addEventListener("click", async () => {
-  if (!state.file || !state.licitacaoId) return;
-  const metadata = {
-    tipo_anexo: $("tipo-anexo").value,
-    titulo_anexo: $("titulo-anexo").value.trim(),
-    observacao: $("observacao-anexo").value.trim(),
-    data_anexo: $("data-anexo").value,
-    hora_anexo: $("hora-anexo").value
-  };
-  if (!metadata.tipo_anexo || !metadata.titulo_anexo || !metadata.data_anexo) {
-    notice("attachment-notice", "Selecione o tipo de documento e confira o título e a data do anexo.", "error");
-    return;
-  }
-  $("attach-button").disabled = true;
-  setText("attach-button", "Enviando PDF…");
-  notice("attachment-notice", "Anexando o PDF à licitação cadastrada…");
-  const form = new FormData();
-  form.append("metadata_json", JSON.stringify(metadata));
-  form.append("file", state.file, state.file.name);
-  try {
-    const result = await api("/api/anexar", { method: "POST", body: form });
-    if (result.status === "attached") {
-      notice("attachment-notice", "PDF " + result.filename + " enviado para a licitação " + result.licitacao_id + ".", "success");
-      setText("attachment-state", "PDF enviado");
-      $("attachment-state").classList.add("ok");
-      setText("attach-button", "PDF enviado");
-    } else {
-      notice("attachment-notice", result.message, "info");
-      $("attach-button").disabled = true;
-      setText("attach-button", "Envio submetido · confira no eCrie");
-    }
-  } catch (error) {
-    notice("attachment-notice", error.message, "error");
-    $("attach-button").disabled = false;
-    setText("attach-button", "Tentar anexar novamente");
   }
 });
 
@@ -570,6 +542,7 @@ async function endSession() {
   state.file = null;
   state.avisoFile = null;
   state.licitacaoId = null;
+  state.creationCompleted = false;
   $("login-button").disabled = false;
   setText("login-button", "Acessar eCrie");
   $("login-form").hidden = false;
@@ -584,15 +557,7 @@ async function endSession() {
   setText("created-summary-text", "");
   $("manage-link").hidden = true;
   $("manage-link").removeAttribute("href");
-  $("reload-attachment-options").hidden = true;
-  $("reload-attachment-options").disabled = false;
-  setText("reload-attachment-options", "Recarregar opções de anexo");
-  $("titulo-anexo").value = "";
-  $("attachment-card").classList.add("locked");
-  setText("attachment-state", "Aguardando cadastro");
-  $("attachment-state").classList.remove("ok");
-  $("attach-button").disabled = true;
-  setText("attach-button", "Anexar PDF à licitação");
+  notice("attachment-notice", "");
   enableFileStep(false);
   notice("login-notice", "Acesso encerrado.", "info");
 }
