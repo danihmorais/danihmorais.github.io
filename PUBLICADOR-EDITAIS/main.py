@@ -1066,8 +1066,8 @@ async def _find_licitacao_id(
 
     content = html.unescape(await page.content())
     patterns = (
-        r"Gerenciar\.aspx[^\"'<>\\s]*?[?&](?:id|idlicitacao|licitacaoid)=([0-9]+)",
-        r"(?:idlicitacao|licitacaoid|id_licitacao)\\s*[:=]\\s*[\"']?([0-9]+)",
+        r"Gerenciar\.aspx[^\"'<>\s]*?[?&](?:id|idlicitacao|licitacaoid)=([0-9]+)",
+        r"(?:idlicitacao|licitacaoid|id_licitacao)\s*[:=]\s*["']?([0-9]+)",
     )
     for pattern in patterns:
         matches = re.findall(pattern, content, re.IGNORECASE)
