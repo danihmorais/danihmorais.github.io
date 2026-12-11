@@ -97,7 +97,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           logo = Path("site/PUBLICADOR-EDITAIS/assets/logo.png")
-          if not logo.is_file() or not logo.read_bytes().startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+          if not logo.is_file() or not logo.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
               raise SystemExit("PUBLICADOR-EDITAIS/assets/logo.png ausente ou não é um PNG válido.")
           PY
           cp -r FIORIILICSVTOWORD/. site/FIORIILICSVTOWORD/
