@@ -16,7 +16,7 @@ from main import (
     _formatar_conteudo_aviso,
     _formatar_data,
     _url_gerenciar,
-    ANEXO_TITULO_PADRAO,
+    AttachmentData,
     extrair_campos_pdf,
 )
 
@@ -298,8 +298,13 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         with self.assertRaises(ValueError):
             _url_gerenciar("69571/2026")
 
-    def test_attachment_title_is_always_edital(self):
-        self.assertEqual(ANEXO_TITULO_PADRAO, "Edital")
+    def test_attachment_preserves_the_document_name_as_title(self):
+        attachment = AttachmentData(
+            tipo_anexo="973",
+            titulo_anexo="edital-proteses-dentarias",
+            data_anexo="11/12/2026",
+        )
+        self.assertEqual(attachment.titulo_anexo, "edital-proteses-dentarias")
 
     def test_system_chromium_uses_local_debugging_and_temporary_profile(self):
         profile = Path("/tmp/publicador-test-profile")
