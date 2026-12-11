@@ -216,7 +216,7 @@ function createRemoteViewer(token, focus) {
       $("remote-state").textContent = "Janela conectada · foco no login";
     } else {
       await focusRemoteLogin(false);
-      if (state.remoteViewMode !== "focus") showRemoteFullScreen();
+      if (state.remoteViewMode === "full") showRemoteFullScreen();
     }
     setRemoteZoomControls(true);
   });
