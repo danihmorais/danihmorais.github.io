@@ -468,10 +468,14 @@ class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result["width"], 610)
         self.assertTrue(result["has_branding"])
+        self.assertTrue(result["has_challenge"])
         script = page.evaluate.await_args.args[0]
-        self.assertIn("bras[aã]o", script)
+        self.assertIn('img, svg, [role="img"]', script)
+        self.assertIn('[class*="brasao" i]', script)
+        self.assertIn('[id*="brasao" i]', script)
         self.assertIn("recaptcha", script)
-        self.assertIn("fieldLabels", script)
+        self.assertIn('input[id$="txtUsuario"]', script)
+        self.assertIn('input[id$="txtPalavra"]', script)
 
 
 if __name__ == "__main__":
