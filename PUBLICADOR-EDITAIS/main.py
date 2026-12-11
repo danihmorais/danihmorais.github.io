@@ -1358,7 +1358,7 @@ async def _pesquisar_lista_licitacoes(page: Page, titulo: str) -> dict[str, obje
             continue
         if field.get("type", "").casefold() in {"password", "hidden", "checkbox", "radio", "file", "submit", "button"}:
             continue
-        searchable = " ".join(
+        direct = " ".join(
             [
                 field.get("id", ""),
                 field.get("name", ""),
@@ -1366,20 +1366,26 @@ async def _pesquisar_lista_licitacoes(page: Page, titulo: str) -> dict[str, obje
                 field.get("title", ""),
                 field.get("ariaLabel", ""),
                 " ".join(field.get("labels") or []),
-                field.get("context", ""),
             ]
         )
-        normalized = _normalizar_texto_modalidade(searchable)
+        normalized_direct = _normalizar_texto_modalidade(direct)
+        normalized_context = _normalizar_texto_modalidade(field.get("context", ""))
         score = 0
-        if "titulo" in normalized:
-            score += 100
-        if "pesquisa" in normalized or "buscar" in normalized or "filtro" in normalized:
+        if "titulo" in normalized_direct:
+            score += 150
+        elif "titulo" in normalized_context and re.search(
+            r"pesquis|buscar|consulta|filtro|titulo", normalized_direct
+        ):
+            score += 70
+        if "id" in normalized_direct and "titulo" not in normalized_direct:
+            score -= 80
+        if re.search(r"pesquis|buscar|consulta|filtro", normalized_direct):
             score += 15
-        if "licitacao" in normalized:
+        if "licitacao" in normalized_direct:
             score += 10
         if field.get("type", "").casefold() == "search":
             score += 10
-        if score:
+        if score > 0:
             candidates.append((score, field))
 
     diagnostics = {
@@ -1449,6 +1455,21 @@ async def _pesquisar_lista_licitacoes(page: Page, titulo: str) -> dict[str, obje
     except PlaywrightTimeoutError:
         pass
     await page.wait_for_timeout(1000)
+    result_tables = await page.locator("table").evaluate_all(
+        """(tables) => tables.slice(0, 5).map(table => {
+            const rows = Array.from(table.querySelectorAll("tr"));
+            const header = rows.find(row =>
+                Array.from(row.querySelectorAll(":scope > th")).length > 0
+            ) || rows[0];
+            return {
+                headers: Array.from(header?.querySelectorAll(":scope > th, :scope > td") || [])
+                    .map(cell => (cell.innerText || "").trim()),
+                rows: rows.slice(header ? 1 : 0, 13).map(row =>
+                    (row.innerText || "").trim().slice(0, 350)
+                )
+            };
+        })"""
+    )
 
     return {
         "searched": True,
@@ -1456,6 +1477,7 @@ async def _pesquisar_lista_licitacoes(page: Page, titulo: str) -> dict[str, obje
         "field": selected,
         "action": action,
         "after_url": page.url,
+        "result_tables": result_tables,
     }
 
 async def _find_licitacao_id(
@@ -1496,6 +1518,7 @@ async def _find_licitacao_id(
                     );
                     const idIndex = headers.findIndex(header =>
                         /^(id|codigo|identificador)$/.test(header) ||
+                        header.includes("codigo da licitacao") ||
                         header.includes("id da licitacao") ||
                         header.includes("id licitacao")
                     );
