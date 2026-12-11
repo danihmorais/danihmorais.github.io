@@ -3,6 +3,9 @@ import unittest
 
 from docx import Document as WordDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
@@ -14,6 +17,7 @@ from main import (
     _id_por_titulo_em_linhas,
     _confirmacao_gravacao,
     _formatar_conteudo_aviso,
+    _formatar_paragrafo_word,
     _formatar_data,
     _abrir_painel_anexo,
     _options_anexo,
@@ -267,6 +271,54 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertIn("<table", result)
         self.assertIn("<td><p>Item</p></td>", result)
         self.assertIn("<td><p>Descrição</p></td>", result)
+
+    def test_word_conversion_preserves_inherited_paragraph_styles_and_character_spacing(self):
+        document = WordDocument()
+        heading_style = document.styles["Heading 1"]
+        heading_style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        heading_style.paragraph_format.left_indent = 20 * 12700
+        heading = document.add_paragraph()
+        heading.style = heading_style
+        run = heading.add_run("PREFEITURA MUNICIPAL")
+        spacing = OxmlElement("w:spacing")
+        spacing.set(qn("w:val"), "-10")
+        run._r.get_or_add_rPr().append(spacing)
+
+        result = _formatar_paragrafo_word(heading)
+
+        self.assertIn("<h1", result)
+        self.assertIn("text-align:center", result)
+        self.assertIn("margin-left:20pt", result)
+        self.assertIn("letter-spacing:-0.5pt", result)
+        self.assertIn("<strong>", result)
+
+    def test_word_conversion_preserves_clickable_hyperlinks(self):
+        document = WordDocument()
+        paragraph = document.add_paragraph("Consulte o ")
+        relationship_id = paragraph.part.relate_to(
+            "https://example.com/licitacao",
+            RT.HYPERLINK,
+            is_external=True,
+        )
+        hyperlink = OxmlElement("w:hyperlink")
+        hyperlink.set(qn("r:id"), relationship_id)
+        run = OxmlElement("w:r")
+        run_properties = OxmlElement("w:rPr")
+        underline = OxmlElement("w:u")
+        underline.set(qn("w:val"), "single")
+        run_properties.append(underline)
+        run.append(run_properties)
+        text_node = OxmlElement("w:t")
+        text_node.text = "portal"
+        run.append(text_node)
+        hyperlink.append(run)
+        paragraph._p.append(hyperlink)
+
+        result = _formatar_paragrafo_word(paragraph)
+
+        self.assertIn('<a href="https://example.com/licitacao">', result)
+        self.assertIn("<u>", result)
+        self.assertIn("portal", result)
 
     def test_rejects_invalid_aviso_word_document(self):
         with self.assertRaisesRegex(ValueError, "Word"):
