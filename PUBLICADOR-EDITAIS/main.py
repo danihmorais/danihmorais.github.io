@@ -664,7 +664,6 @@ class LicitacaoData(BaseModel):
 
 
 class AttachmentData(BaseModel):
-    tipo_anexo: str = Field(min_length=1, max_length=80)
     titulo_anexo: str = Field(min_length=1, max_length=250)
     observacao: str = Field(default="", max_length=2000)
     data_anexo: str
@@ -680,6 +679,15 @@ def _formatar_data(value: str) -> str:
         except ValueError:
             pass
     raise ValueError("Data inválida. Informe uma data válida.")
+
+
+def _formatar_hora(value: str) -> str:
+    hora = (value or "").strip()
+    if not hora:
+        return ""
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", hora):
+        raise ValueError("Hora inválida. Informe o horário no formato 24 horas (HH:MM).")
+    return hora
 
 
 def _valor_estilo_word(run, paragraph, attribute: str):
@@ -1052,6 +1060,15 @@ def _url_gerenciar(licitacao_id: str) -> str:
     if not identifier.isdigit():
         raise ValueError("O identificador da licitação deve conter somente números.")
     return f"{LICITACAO_URL}?id={identifier}"
+
+
+def _valor_tipo_anexo_edital(options: list[dict[str, str | bool]]) -> str:
+    for option in options:
+        label = str(option.get("label") or "").strip().casefold()
+        value = str(option.get("value") or "").strip()
+        if label == "edital" and value:
+            return value
+    raise ValueError("O tipo de documento exato “Edital” não foi disponibilizado pelo eCrie.")
 
 
 async def _options_anexo(page: Page) -> list[dict[str, str | bool]]:
@@ -2100,16 +2117,18 @@ async def cadastrar(
 
             data = LicitacaoData.model_validate_json(metadata_json)
             publication_date = _formatar_data(data.data)
+            publication_hour = _formatar_hora(data.hora)
             session_date = _formatar_data(data.data_sessao) if data.data_sessao else ""
+            session_hour = _formatar_hora(data.hora_sessao)
             await page.goto(LICITACAO_URL, wait_until="domcontentloaded")
             if not await session.refresh_authentication():
                 raise HTTPException(status_code=401, detail="A sessão expirou. Entre novamente.")
 
             prefix = "ctl00$cphConteudoPagina$"
             await _fill(page, prefix + "txtData", publication_date)
-            await _fill(page, prefix + "txtHora", data.hora)
+            await _fill(page, prefix + "txtHora", publication_hour)
             await _fill(page, prefix + "txtDataSessao", session_date)
-            await _fill(page, prefix + "txtHoraSessao", data.hora_sessao)
+            await _fill(page, prefix + "txtHoraSessao", session_hour)
             await _fill(page, prefix + "txtTitulo", data.titulo)
             await _fill(page, prefix + "txtObjeto", data.objeto)
             await _fill(page, prefix + "txtNumero", data.numero)
@@ -2182,21 +2201,10 @@ async def cadastrar(
             session.licitacao_id = licitacao_id
             session.creation_pending = False
             manage_url = _url_gerenciar(licitacao_id)
-            attachment_options = await _carregar_opcoes_anexo(page, licitacao_id)
             return {
-                "status": "created" if attachment_options else "created_options_pending",
+                "status": "created",
                 "licitacao_id": licitacao_id,
                 "gerenciar_url": manage_url,
-                "attachment_options": attachment_options,
-                "message": (
-                    ""
-                    if attachment_options
-                    else (
-                        f"A licitação {licitacao_id} foi cadastrada. O eCrie ainda não disponibilizou "
-                        "as opções de anexo; o cadastro não será repetido. Use o link de gerenciamento "
-                        "ou tente recarregar as opções."
-                    )
-                ),
             }
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=exc.errors()) from exc
@@ -2259,16 +2267,37 @@ async def anexar(
             raise HTTPException(status_code=413, detail="O PDF excede o limite de 40 MB.")
         try:
             attachment = AttachmentData.model_validate_json(metadata_json)
+            attachment_date = _formatar_data(attachment.data_anexo)
+            attachment_hour = _formatar_hora(attachment.hora_anexo)
             await page.goto(
                 f"{LICITACAO_URL}?id={session.licitacao_id}",
                 wait_until="domcontentloaded",
             )
+            await _abrir_painel_anexo(page)
+            await page.wait_for_function(
+                """({fieldId, fieldName}) => {
+                    const byId = document.getElementById(fieldId);
+                    const select = byId && byId.tagName === "SELECT" && byId.name === fieldName
+                        ? byId
+                        : Array.from(document.querySelectorAll("select")).find(
+                            (element) => element.name === fieldName
+                        );
+                    return select && select.options.length > 1;
+                }""",
+                arg={
+                    "fieldId": ATTACHMENT_SELECT_ID,
+                    "fieldName": ATTACHMENT_SELECT_NAME,
+                },
+                timeout=25000,
+            )
+            attachment_options = await _options_anexo(page)
+            edital_value = _valor_tipo_anexo_edital(attachment_options)
             prefix = "ctl00$cphConteudoPagina$"
-            await _fill(page, prefix + "txtDataAnexo", _formatar_data(attachment.data_anexo))
-            await _fill(page, prefix + "txtHoraAnexo", attachment.hora_anexo)
+            await _fill(page, prefix + "txtDataAnexo", attachment_date)
+            await _fill(page, prefix + "txtHoraAnexo", attachment_hour)
             await _fill(page, prefix + "txtTituloAnexo", attachment.titulo_anexo)
             await _fill(page, prefix + "txtObservacaoAnexo", attachment.observacao)
-            await _select(page, prefix + "ddlTipoLicitacaoAnexo", attachment.tipo_anexo, required=True)
+            await _select(page, prefix + "ddlTipoLicitacaoAnexo", edital_value, required=True)
             visible = page.locator(f'input[name="{prefix}chkVisivelAnexo"]')
             if await visible.count() and not await visible.is_checked():
                 await visible.check()

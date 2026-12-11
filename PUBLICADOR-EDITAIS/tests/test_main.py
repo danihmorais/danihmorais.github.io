@@ -21,6 +21,8 @@ from main import (
     ATTACHMENT_SELECT_NAME,
     _url_gerenciar,
     AttachmentData,
+    _formatar_hora,
+    _valor_tipo_anexo_edital,
     extrair_campos_pdf,
 )
 
@@ -288,6 +290,24 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         with self.assertRaises(ValueError):
             _formatar_data("2026-99-99")
 
+    def test_accepts_and_rejects_24_hour_times(self):
+        self.assertEqual(_formatar_hora("09:30"), "09:30")
+        self.assertEqual(_formatar_hora("23:59"), "23:59")
+        self.assertEqual(_formatar_hora(""), "")
+        for value in ("12:30 PM", "24:00", "09:60", "9:30"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                _formatar_hora(value)
+
+    def test_attachment_type_is_the_exact_edital_option(self):
+        options = [
+            {"value": "1473", "label": "Anexos do Edital"},
+            {"value": "883", "label": "EDITAL - RERRATIFICAÇÃO 01"},
+            {"value": "760", "label": "Edital"},
+        ]
+        self.assertEqual(_valor_tipo_anexo_edital(options), "760")
+        with self.assertRaisesRegex(ValueError, "exato"):
+            _valor_tipo_anexo_edital(options[:2])
+
     def test_only_authenticated_ecrie_paths_trigger_automation_attach(self):
         self.assertTrue(
             BrowserSession._is_authenticated_url(
@@ -320,7 +340,6 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
 
     def test_attachment_preserves_the_document_name_as_title(self):
         attachment = AttachmentData(
-            tipo_anexo="973",
             titulo_anexo="edital-proteses-dentarias",
             data_anexo="11/12/2026",
         )
@@ -334,6 +353,19 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertIn('href="./assets/logo.png"', page)
         self.assertIn('src="./assets/logo.png"', page)
         self.assertTrue((app_dir / "assets" / "logo.png").is_file())
+
+    def test_frontend_automatically_attaches_edital_and_uses_24_hour_fields(self):
+        app_dir = Path(__file__).resolve().parents[1]
+        page = (app_dir / "index.html").read_text(encoding="utf-8")
+        script = (app_dir / "app.js").read_text(encoding="utf-8")
+
+        self.assertNotIn('id="attachment-card"', page)
+        self.assertIn('id="attachment-notice"', page)
+        for field_id in ("hora", "hora-sessao"):
+            self.assertIn(f'id="{field_id}" type="text"', page)
+            self.assertIn("Informe a hora no formato 24 horas (HH:MM)", page)
+        self.assertIn('api("/api/anexar"', script)
+        self.assertIn("state.creationCompleted = true", script)
 
     def test_system_chromium_uses_local_debugging_and_temporary_profile(self):
         profile = Path("/tmp/publicador-test-profile")
