@@ -2366,10 +2366,12 @@ async def anexar(
         content = await file.read()
         if len(content) > MAX_PDF_BYTES:
             raise HTTPException(status_code=413, detail="O PDF excede o limite de 40 MB.")
+        attachment_stage = "validar_metadados"
         try:
             attachment = AttachmentData.model_validate_json(metadata_json)
             attachment_date = _formatar_data(attachment.data_anexo)
             attachment_hour = _formatar_hora(attachment.hora_anexo)
+            attachment_stage = "abrir_painel_anexo"
             await page.goto(
                 f"{LICITACAO_URL}?id={session.licitacao_id}",
                 wait_until="domcontentloaded",
@@ -2450,14 +2452,20 @@ async def anexar(
             )
 
             session.attachment_pending = True
+            attachment_stage = "enviar_formulario_anexo"
             submission_details = await _submit(page, prefix + "btnAcaoAnexo")
-            body_text = await page.locator("body").inner_text()
+            attachment_stage = "verificar_resposta_e_lista"
+            try:
+                body_text = await page.locator("body").inner_text(timeout=5000)
+            except Exception:
+                body_text = ""
             verification = _avaliar_resultado_anexo(
                 file.filename or "edital.pdf",
                 body_text,
                 submission_details,
             )
-            page_diagnostics = await page.evaluate(
+            try:
+                page_diagnostics = await page.evaluate(
                 """({filename}) => {
                     const normalize = (value) => String(value || "")
                         .normalize("NFD")
@@ -2500,8 +2508,13 @@ async def anexar(
                         ))
                     };
                 }""",
-                {"filename": file.filename or "edital.pdf"},
-            )
+                    {"filename": file.filename or "edital.pdf"},
+                )
+            except Exception as diagnostic_error:
+                page_diagnostics = {
+                    "diagnostic_error": f"{type(diagnostic_error).__name__}: {diagnostic_error}",
+                    "final_url": page.url,
+                }
             diagnostic = {
                 "licitacao_id": session.licitacao_id,
                 "filename": file.filename,
@@ -2543,6 +2556,26 @@ async def anexar(
         except HTTPException:
             raise
         except Exception as exc:
+            diagnostic = {
+                "licitacao_id": session.licitacao_id,
+                "filename": file.filename,
+                "attachment_stage": attachment_stage,
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+                "final_url": page.url if page and not page.is_closed() else None,
+            }
+            if page and not page.is_closed():
+                try:
+                    diagnostic["page_excerpt"] = (
+                        await page.locator("body").inner_text(timeout=2000)
+                    )[:1800]
+                except Exception:
+                    pass
+            print(
+                "[PUBLICADOR] ERRO_INSERCAO_EDITAL "
+                + json.dumps(diagnostic, ensure_ascii=False, default=str),
+                flush=True,
+            )
             raise HTTPException(status_code=502, detail=f"Falha ao anexar o PDF: {exc}") from exc
 
 
