@@ -216,7 +216,7 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
     def test_attachment_result_accepts_filename_in_the_attachment_list(self):
         result = _avaliar_resultado_anexo(
             "Edital-Pregao.pdf",
-            "Arquivos anexados\\nEdital-Pregao.pdf",
+            "Arquivos anexados\nEdital-Pregao.pdf",
             {},
         )
         self.assertTrue(result["confirmed"])
