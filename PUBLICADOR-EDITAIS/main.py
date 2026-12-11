@@ -827,7 +827,7 @@ def _formatar_paragrafo_word(paragraph) -> str:
         contents = "&nbsp;"
 
     style_name = (paragraph.style.name or "").strip().casefold()
-    heading = re.match(r"heading\\s+([1-6])", style_name)
+    heading = re.match(r"heading\s+([1-6])", style_name)
     if heading:
         tag = "h" + heading.group(1)
     elif style_name == "title":
