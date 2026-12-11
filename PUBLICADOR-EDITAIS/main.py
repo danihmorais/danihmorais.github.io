@@ -230,7 +230,14 @@ class BrowserSession:
                     "Confira a instalação e os logs do serviço."
                 )
             targets = await self._read_cdp_targets()
-            if any(target.get("type") == "page" for target in targets):
+            if any(
+                target.get("type") == "page"
+                and (
+                    (urlparse(target.get("url", "")).hostname or "").casefold() == "ecrie.com.br"
+                    or (urlparse(target.get("url", "")).hostname or "").casefold().endswith(".ecrie.com.br")
+                )
+                for target in targets
+            ):
                 return
             await asyncio.sleep(0.25)
         raise RuntimeError(
@@ -431,7 +438,6 @@ class BrowserSession:
         self.licitacao_id = None
         self.creation_pending = False
         self.attachment_pending = False
-        self.login_focus = None
         self.touch()
         self.cleanup_task = asyncio.create_task(self._watch_idle(self.token))
         return self.token
@@ -778,7 +784,7 @@ async def iniciar(origin: str | None = Header(default=None)):
                 "token": token,
                 "message": session.status_message,
                 "viewer": "remote",
-                "focus": None,
+                "focus": session.login_focus,
             }
         except Exception as exc:
             await session.close()
