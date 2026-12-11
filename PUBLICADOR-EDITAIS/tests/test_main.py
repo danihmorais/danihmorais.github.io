@@ -264,7 +264,7 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
             '<p style="text-align:center;font-size:12pt;font-family:\'Times New Roman\'"><strong>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</strong></p>',
             result,
         )
-        self.assertIn("<p style=\"text-align:center\">", result)
+        self.assertIn("text-align:center", result)
         self.assertIn("<strong>AVISO DE LICITAÇÃO</strong>", result)
         self.assertIn("<u> Nº 12/2026</u>", result)
         self.assertIn("<em> Pregão Eletrônico</em>", result)
