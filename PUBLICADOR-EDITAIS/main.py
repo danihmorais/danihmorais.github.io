@@ -1523,7 +1523,7 @@ async def _select(page: Page, field_name: str, value: str, required: bool = Fals
         ) from exc
 
 
-async def _submit(page: Page, button_name: str) -> None:
+async def _submit(page: Page, button_name: str) -> dict[str, object]:
     button = page.locator(f'[name="{button_name}"]')
     if await button.count() == 0:
         raise ValueError(f"O botão {button_name} não foi encontrado no eCrie.")
@@ -1532,22 +1532,38 @@ async def _submit(page: Page, button_name: str) -> None:
     click_completed = False
     response = None
     response_timeout = False
+    dialog_messages: list[dict[str, str]] = []
+
+    async def capture_dialog(dialog) -> None:
+        dialog_messages.append({
+            "type": str(dialog.type),
+            "message": str(dialog.message),
+        })
+        try:
+            await dialog.accept()
+        except Exception:
+            pass
+
+    page.on("dialog", capture_dialog)
     try:
-        async with page.expect_response(
-            lambda item: (
-                item.request.method == "POST"
-                and urlparse(item.url).path.casefold() == current_path
-            ),
-            timeout=25000,
-        ) as response_info:
-            await button.first.click(timeout=20000)
-            click_completed = True
-        response = await response_info.value
-        await response.finished()
-    except PlaywrightTimeoutError:
-        if not click_completed:
-            raise
-        response_timeout = True
+        try:
+            async with page.expect_response(
+                lambda item: (
+                    item.request.method == "POST"
+                    and urlparse(item.url).path.casefold() == current_path
+                ),
+                timeout=25000,
+            ) as response_info:
+                await button.first.click(timeout=20000)
+                click_completed = True
+            response = await response_info.value
+            await response.finished()
+        except PlaywrightTimeoutError:
+            if not click_completed:
+                raise
+            response_timeout = True
+    finally:
+        page.remove_listener("dialog", capture_dialog)
 
     await page.wait_for_timeout(1200)
 
@@ -1580,7 +1596,11 @@ async def _submit(page: Page, button_name: str) -> None:
 
     details = {
         "button": button_name,
-        "save_confirmed": _confirmacao_gravacao(page_text),
+        "dialogs": dialog_messages,
+        "save_confirmed": _confirmacao_gravacao(page_text) or any(
+            _confirmacao_gravacao(item.get("message", ""))
+            for item in dialog_messages
+        ),
         "response_received": response is not None,
         "response_timeout": response_timeout,
         "http_status": response.status if response else None,
@@ -1597,11 +1617,53 @@ async def _submit(page: Page, button_name: str) -> None:
         + json.dumps(details, ensure_ascii=False),
         flush=True,
     )
+    return details
 
 
 def _confirmacao_gravacao(text: str) -> bool:
     normalized = _normalizar_texto_modalidade(text)
     return "dados gravados com sucesso" in normalized
+
+
+def _avaliar_resultado_anexo(
+    filename: str,
+    page_text: str,
+    submission_details: dict[str, object] | None = None,
+) -> dict[str, bool]:
+    details = submission_details or {}
+    normalized_text = _normalizar_texto_modalidade(page_text)
+    normalized_filename = _normalizar_texto_modalidade(filename).strip()
+    filename_seen = bool(normalized_filename and normalized_filename in normalized_text)
+    dialog_messages = details.get("dialogs") or []
+    dialog_save_confirmed = any(
+        _confirmacao_gravacao(str(item.get("message") or ""))
+        for item in dialog_messages
+        if isinstance(item, dict)
+    )
+    save_confirmed = (
+        bool(details.get("save_confirmed"))
+        or _confirmacao_gravacao(page_text)
+        or dialog_save_confirmed
+    )
+    success_hint = any(
+        phrase in normalized_text
+        for phrase in (
+            "arquivo incluido",
+            "arquivo anexado",
+            "anexo incluido",
+            "anexo cadastrado",
+            "anexo gravado",
+            "documento cadastrado",
+            "edital cadastrado",
+            "dados gravados com sucesso",
+        )
+    )
+    return {
+        "confirmed": filename_seen or save_confirmed or success_hint,
+        "filename_seen": filename_seen,
+        "save_confirmed": save_confirmed,
+        "success_hint": success_hint,
+    }
 
 
 def _id_por_titulo_em_linhas(rows: list[dict[str, str]], titulo: str) -> str | None:
@@ -2334,10 +2396,12 @@ async def anexar(
         content = await file.read()
         if len(content) > MAX_PDF_BYTES:
             raise HTTPException(status_code=413, detail="O PDF excede o limite de 40 MB.")
+        attachment_stage = "validar_metadados"
         try:
             attachment = AttachmentData.model_validate_json(metadata_json)
             attachment_date = _formatar_data(attachment.data_anexo)
             attachment_hour = _formatar_hora(attachment.hora_anexo)
+            attachment_stage = "abrir_painel_anexo"
             await page.goto(
                 f"{LICITACAO_URL}?id={session.licitacao_id}",
                 wait_until="domcontentloaded",
@@ -2378,19 +2442,139 @@ async def anexar(
                 "mimeType": "application/pdf",
                 "buffer": content,
             })
-            session.attachment_pending = True
-            await _submit(page, prefix + "btnAcaoAnexo")
-            body_text = (await page.locator("body").inner_text()).casefold()
-            filename_seen = (file.filename or "").casefold() in body_text
-            success_hint = any(
-                word in body_text
-                for word in ("gravado com sucesso", "arquivo incluído", "anexo incluído", "anexo cadastrado")
+
+            form_state = await page.evaluate(
+                """({prefix}) => {
+                    const field = (suffix) => document.querySelector(
+                        '[name="' + prefix + suffix + '"]'
+                    );
+                    const type = field("ddlTipoLicitacaoAnexo");
+                    const selectedType = type?.selectedOptions?.[0];
+                    const upload = field("fupArquivo");
+                    const file = upload?.files?.[0];
+                    return {
+                        title: field("txtTituloAnexo")?.value || "",
+                        date: field("txtDataAnexo")?.value || "",
+                        time: field("txtHoraAnexo")?.value || "",
+                        document_type_value: type?.value || "",
+                        document_type_label: selectedType?.textContent?.trim() || "",
+                        visible: Boolean(field("chkVisivelAnexo")?.checked),
+                        file_input_present: Boolean(upload),
+                        file_name: file?.name || "",
+                        file_size_bytes: file?.size || 0,
+                        file_mime_type: file?.type || ""
+                    };
+                }""",
+                {"prefix": prefix},
             )
-            if not filename_seen and not success_hint:
+            print(
+                "[PUBLICADOR] PREPARACAO_INSERCAO_EDITAL "
+                + json.dumps(
+                    {
+                        "licitacao_id": session.licitacao_id,
+                        "filename": file.filename,
+                        "file_size_bytes": len(content),
+                        "form": form_state,
+                    },
+                    ensure_ascii=False,
+                ),
+                flush=True,
+            )
+
+            session.attachment_pending = True
+            attachment_stage = "enviar_formulario_anexo"
+            submission_details = await _submit(page, prefix + "btnAcaoAnexo")
+            attachment_stage = "verificar_resposta_e_lista"
+            try:
+                body_text = await page.locator("body").inner_text(timeout=5000)
+            except Exception:
+                body_text = ""
+            verification = _avaliar_resultado_anexo(
+                file.filename or "edital.pdf",
+                body_text,
+                submission_details,
+            )
+            try:
+                page_diagnostics = await page.evaluate(
+                """({filename}) => {
+                    const normalize = (value) => String(value || "")
+                        .normalize("NFD")
+                        .replace(/[\\u0300-\\u036f]/g, "")
+                        .toLocaleLowerCase("pt-BR");
+                    const target = normalize(filename);
+                    const body = document.body?.innerText || "";
+                    const matches = (value) => target && normalize(value).includes(target);
+                    const rows = Array.from(document.querySelectorAll("tr"))
+                        .map((row) => (row.innerText || "").trim())
+                        .filter((value) => matches(value))
+                        .slice(0, 10);
+                    const links = Array.from(document.querySelectorAll("a"))
+                        .map((link) => ({
+                            text: (link.innerText || link.textContent || "").trim(),
+                            href: link.getAttribute("href") || ""
+                        }))
+                        .filter((link) => matches(link.text) || matches(link.href))
+                        .slice(0, 10);
+                    const alerts = Array.from(document.querySelectorAll(
+                        '[role="alert"], .alert, .mensagem, .msg, .validation-summary-errors, .swal2-popup'
+                    ))
+                        .map((element) => (element.innerText || "").trim())
+                        .filter(Boolean)
+                        .slice(0, 12);
+                    return {
+                        final_url: location.href,
+                        page_title: document.title,
+                        body_contains_filename: matches(body),
+                        body_excerpt: body.slice(0, 2200),
+                        matching_table_rows: rows,
+                        matching_links: links,
+                        alert_messages: alerts,
+                        tables_count: document.querySelectorAll("table").length,
+                        attachment_select_present: Boolean(document.querySelector(
+                            'select[name="ctl00$cphConteudoPagina$ddlTipoLicitacaoAnexo"]'
+                        )),
+                        upload_form_present: Boolean(document.querySelector(
+                            'input[name="ctl00$cphConteudoPagina$fupArquivo"]'
+                        ))
+                    };
+                }""",
+                    {"filename": file.filename or "edital.pdf"},
+                )
+            except Exception as diagnostic_error:
+                page_diagnostics = {
+                    "diagnostic_error": f"{type(diagnostic_error).__name__}: {diagnostic_error}",
+                    "final_url": page.url,
+                }
+            diagnostic = {
+                "licitacao_id": session.licitacao_id,
+                "filename": file.filename,
+                "file_size_bytes": len(content),
+                "verification": verification,
+                "submission": {
+                    "response_received": submission_details.get("response_received"),
+                    "response_timeout": submission_details.get("response_timeout"),
+                    "http_status": submission_details.get("http_status"),
+                    "response_url": submission_details.get("response_url"),
+                    "content_type": submission_details.get("content_type"),
+                    "redirect_location": submission_details.get("redirect_location"),
+                    "save_confirmed": submission_details.get("save_confirmed"),
+                    "dialogs": submission_details.get("dialogs"),
+                    "response_excerpt": submission_details.get("response_excerpt"),
+                    "page_excerpt": submission_details.get("page_excerpt"),
+                },
+                "page": page_diagnostics,
+            }
+            print(
+                "[PUBLICADOR] RESULTADO_INSERCAO_EDITAL "
+                + json.dumps(diagnostic, ensure_ascii=False, default=str),
+                flush=True,
+            )
+
+            if not verification["confirmed"]:
                 return {
                     "status": "check",
                     "licitacao_id": session.licitacao_id,
-                    "message": "Não foi possível confirmar automaticamente a inclusão do Edital. Verifique a lista de anexos no eCrie antes de realizar uma nova tentativa.",
+                    "message": "Não foi possível confirmar automaticamente a inclusão do Edital. O resultado detalhado foi registrado no log do Publicador; verifique a lista de anexos antes de qualquer novo envio.",
                 }
             session.attachment_pending = False
             return {
@@ -2403,6 +2587,26 @@ async def anexar(
         except HTTPException:
             raise
         except Exception as exc:
+            diagnostic = {
+                "licitacao_id": session.licitacao_id,
+                "filename": file.filename,
+                "attachment_stage": attachment_stage,
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+                "final_url": page.url if page and not page.is_closed() else None,
+            }
+            if page and not page.is_closed():
+                try:
+                    diagnostic["page_excerpt"] = (
+                        await page.locator("body").inner_text(timeout=2000)
+                    )[:1800]
+                except Exception:
+                    pass
+            print(
+                "[PUBLICADOR] ERRO_INSERCAO_EDITAL "
+                + json.dumps(diagnostic, ensure_ascii=False, default=str),
+                flush=True,
+            )
             raise HTTPException(status_code=502, detail=f"Falha ao anexar o PDF: {exc}") from exc
 
 

@@ -16,6 +16,7 @@ from main import (
     ECRIE_STATE_VALUE,
     _id_por_titulo_em_linhas,
     _confirmacao_gravacao,
+    _avaliar_resultado_anexo,
     _formatar_conteudo_aviso,
     _formatar_paragrafo_word,
     _formatar_data,
@@ -190,6 +191,45 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertTrue(_confirmacao_gravacao("Sucesso Dados gravados com sucesso."))
         self.assertTrue(_confirmacao_gravacao("DADOS GRAVADOS COM SUCESSO!"))
         self.assertFalse(_confirmacao_gravacao("Erro ao gravar os dados."))
+
+    def test_attachment_result_uses_the_ecrie_save_confirmation(self):
+        result = _avaliar_resultado_anexo(
+            "edital.pdf",
+            "Dados gravados com sucesso.",
+            {"save_confirmed": True},
+        )
+        self.assertTrue(result["confirmed"])
+        self.assertTrue(result["save_confirmed"])
+        self.assertFalse(result["filename_seen"])
+
+    def test_attachment_result_accepts_success_dialog_from_ecrie(self):
+        result = _avaliar_resultado_anexo(
+            "edital.pdf",
+            "Gerenciamento da licitação",
+            {
+                "dialogs": [{"type": "alert", "message": "Dados gravados com sucesso."}],
+            },
+        )
+        self.assertTrue(result["confirmed"])
+        self.assertTrue(result["save_confirmed"])
+
+    def test_attachment_result_accepts_filename_in_the_attachment_list(self):
+        result = _avaliar_resultado_anexo(
+            "Edital-Pregao.pdf",
+            "Arquivos anexados\nEdital-Pregao.pdf",
+            {},
+        )
+        self.assertTrue(result["confirmed"])
+        self.assertTrue(result["filename_seen"])
+
+    def test_attachment_result_remains_pending_without_evidence(self):
+        result = _avaliar_resultado_anexo(
+            "edital.pdf",
+            "Página de gerenciamento da licitação",
+            {"response_received": True, "http_status": 200},
+        )
+        self.assertFalse(result["confirmed"])
+        self.assertFalse(result["save_confirmed"])
 
     def test_listagem_id_lookup_searches_title_and_chooses_highest_matching_id(self):
         rows = [
