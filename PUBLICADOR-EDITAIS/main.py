@@ -630,7 +630,7 @@ class LicitacaoData(BaseModel):
     titulo: str = Field(min_length=1, max_length=250)
     objeto: str = Field(min_length=1, max_length=50000)
     numero: str = Field(min_length=2, max_length=3, pattern=r"^\d{2,3}$")
-    processo: str = Field(default="", max_length=3, pattern=r"^(?:\d{2,3})?$")
+    processo: str = Field(default="", max_length=80)
     data: str
     hora: str = "08:00"
     data_sessao: str = ""
@@ -944,7 +944,7 @@ def extrair_campos_pdf(
 
     processo_com_ano = normalize_number(last(
         r"(?:PROCESSO\s+ADMINISTRATIVO|PROCESSO)\s*[:\-]?\s*"
-        r"(?:N[º°O.]?\s*)?[:\-]?\s*(?<!\d)(\d{2,3}\s*/\s*\d{4})(?!\d)"
+        r"(?:N[º°O.]?\s*)?[:\-]?\s*(?<!\d)(\d{1,6}\s*/\s*\d{4})(?!\d)"
     ))
     modalidade_pattern = (
         r"(?:PREG[ÃA]O|DISPENSA|CONCORR[ÊE]NCIA|LEIL[ÃA]O|"
@@ -952,7 +952,7 @@ def extrair_campos_pdf(
         r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(?<!\d)(\d{2,3}\s*/\s*\d{4})(?!\d)"
     )
     numero_com_ano = normalize_number(last(modalidade_pattern))
-    processo = processo_com_ano.split("/", 1)[0] if processo_com_ano else ""
+    processo = processo_com_ano
     numero = numero_com_ano.split("/", 1)[0] if numero_com_ano else ""
     tipo = _detectar_tipo_licitacao(first_page, require_reference=True) or _detectar_tipo_licitacao(compact)
 
