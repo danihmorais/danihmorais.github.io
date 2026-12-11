@@ -269,8 +269,8 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertIn("<u> Nº 12/2026</u>", result)
         self.assertIn("<em> Pregão Eletrônico</em>", result)
         self.assertIn("<table", result)
-        self.assertIn("<td><p>Item</p></td>", result)
-        self.assertIn("<td><p>Descrição</p></td>", result)
+        self.assertIn('<td><p style="margin-top:0pt;margin-bottom:0pt">Item</p></td>', result)
+        self.assertIn('<td><p style="margin-top:0pt;margin-bottom:0pt">Descrição</p></td>', result)
 
     def test_word_conversion_preserves_inherited_paragraph_styles_and_character_spacing(self):
         document = WordDocument()
