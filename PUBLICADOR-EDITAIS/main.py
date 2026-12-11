@@ -296,6 +296,8 @@ class BrowserSession:
         self.display = self._allocate_display()
         self.vnc_port = self._allocate_port()
         self.cdp_port = self._allocate_port()
+        while self.cdp_port == self.vnc_port:
+            self.cdp_port = self._allocate_port()
         self.chromium_profile_dir = Path(tempfile.mkdtemp(prefix="publicador-ecrie-"))
         self.token = secrets.token_urlsafe(32)
 
