@@ -35,6 +35,8 @@ ECRIE_STATE_VALUE = "25"
 ECRIE_CITY_VALUE = "saofrancisco"
 LICITACAO_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx"
 LISTAGEM_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Listagem.aspx"
+ATTACHMENT_SELECT_ID = "cphConteudoPagina_ddlTipoLicitacaoAnexo"
+ATTACHMENT_SELECT_NAME = "ctl00$cphConteudoPagina$ddlTipoLicitacaoAnexo"
 ALLOWED_ORIGIN = "https://danihmorais.github.io"
 MAX_PDF_BYTES = 40 * 1024 * 1024
 MAX_DOCX_BYTES = 40 * 1024 * 1024
@@ -1034,14 +1036,71 @@ def _url_gerenciar(licitacao_id: str) -> str:
     return f"{LICITACAO_URL}?id={identifier}"
 
 
+async def _options_anexo(page: Page) -> list[dict[str, str | bool]]:
+    return await page.evaluate(
+        """({fieldId, fieldName}) => {
+            const byId = document.getElementById(fieldId);
+            const select = byId && byId.tagName === "SELECT" && byId.name === fieldName
+                ? byId
+                : Array.from(document.querySelectorAll("select")).find(
+                    (element) => element.name === fieldName
+                );
+            if (!select) return [];
+            return Array.from(select.options)
+                .map((option) => ({
+                    value: String(option.value || "").trim(),
+                    label: String(option.textContent || "").trim(),
+                    selected: Boolean(option.selected)
+                }))
+                .filter((option) => option.value && option.label);
+        }""",
+        {"fieldId": ATTACHMENT_SELECT_ID, "fieldName": ATTACHMENT_SELECT_NAME},
+    )
+
+
 async def _abrir_painel_anexo(page: Page) -> None:
-    link = page.locator('a[id$="lnkDivAnexo"], a[href*="lnkDivAnexo"]').first
+    selector = 'a[id$="lnkDivAnexo"], a[href*="lnkDivAnexo"], [id$="lnkDivAnexo"]'
+    link = page.locator(selector).first
     await link.wait_for(state="visible", timeout=20000)
-    await link.click(timeout=20000)
+
+    current_path = urlparse(page.url).path.casefold()
+    click_attempted = False
     try:
-        await page.wait_for_load_state("load", timeout=10000)
+        async with page.expect_response(
+            lambda response: (
+                response.request.method.upper() == "POST"
+                and urlparse(response.url).path.casefold() == current_path
+            ),
+            timeout=15000,
+        ) as response_info:
+            click_attempted = True
+            await link.click(timeout=20000)
+        response = await response_info.value
+        await response.finished()
+        print(
+            "[PUBLICADOR] Postback de anexos recebido "
+            + json.dumps(
+                {
+                    "status": response.status,
+                    "url": response.url,
+                    "content_type": response.headers.get("content-type", ""),
+                },
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
     except PlaywrightTimeoutError:
-        pass
+        if not click_attempted:
+            raise
+        print(
+            "[PUBLICADOR] O clique em lnkDivAnexo foi executado, mas não foi capturada "
+            "uma resposta POST da página; aguardando atualização do select.",
+            flush=True,
+        )
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=3000)
+        except PlaywrightTimeoutError:
+            pass
 
 
 async def _carregar_opcoes_anexo(
@@ -1049,8 +1108,10 @@ async def _carregar_opcoes_anexo(
     licitacao_id: str,
 ) -> list[dict[str, str | bool]]:
     manage_url = _url_gerenciar(licitacao_id)
-    field_name = "ctl00$cphConteudoPagina$ddlTipoLicitacaoAnexo"
-    select = page.locator(f'select[name="{field_name}"]')
+    select_args = {
+        "fieldId": ATTACHMENT_SELECT_ID,
+        "fieldName": ATTACHMENT_SELECT_NAME,
+    }
 
     try:
         await page.goto(manage_url, wait_until="domcontentloaded", timeout=30000)
@@ -1068,27 +1129,35 @@ async def _carregar_opcoes_anexo(
                 f"O eCrie redirecionou a página de gerenciamento para {page.url}."
             )
 
-        await _abrir_painel_anexo(page)
-        print(
-            f"[PUBLICADOR] Postback de anexos lnkDivAnexo executado para a licitação {licitacao_id}.",
-            flush=True,
-        )
+        options = await _options_anexo(page)
+        postback_triggered = False
+        if not options:
+            await _abrir_painel_anexo(page)
+            postback_triggered = True
+            await page.wait_for_function(
+                """({fieldId, fieldName}) => {
+                    const byId = document.getElementById(fieldId);
+                    const select = byId && byId.tagName === "SELECT" && byId.name === fieldName
+                        ? byId
+                        : Array.from(document.querySelectorAll("select")).find(
+                            (element) => element.name === fieldName
+                        );
+                    return select && Array.from(select.options).some((option) =>
+                        String(option.value || "").trim() &&
+                        String(option.textContent || "").trim()
+                    );
+                }""",
+                arg=select_args,
+                timeout=25000,
+            )
+            options = await _options_anexo(page)
 
-        await select.wait_for(state="attached", timeout=20000)
-        await page.wait_for_function(
-            """(fieldName) => {
-                const select = Array.from(document.querySelectorAll("select"))
-                    .find((element) => element.name === fieldName);
-                return select && Array.from(select.options).some((option) =>
-                    String(option.value || "").trim() &&
-                    String(option.textContent || "").trim()
-                );
-            }""",
-            arg=field_name,
-            timeout=20000,
-        )
+        if not options:
+            raise RuntimeError(
+                "O select #cphConteudoPagina_ddlTipoLicitacaoAnexo foi encontrado, "
+                "mas não apresentou opções com value e texto."
+            )
 
-        options = await _options(page, field_name)
         print(
             "[PUBLICADOR] OPCOES_ANEXO "
             + json.dumps(
@@ -1097,6 +1166,9 @@ async def _carregar_opcoes_anexo(
                     "requested_url": manage_url,
                     "final_url": page.url,
                     "page_title": await page.title(),
+                    "select_id": ATTACHMENT_SELECT_ID,
+                    "select_name": ATTACHMENT_SELECT_NAME,
+                    "postback_triggered": postback_triggered,
                     "options_count": len(options),
                     "options": options,
                 },
@@ -1111,22 +1183,39 @@ async def _carregar_opcoes_anexo(
             "licitacao_id": licitacao_id,
             "requested_url": manage_url,
             "final_url": page.url if page and not page.is_closed() else None,
+            "select_id": ATTACHMENT_SELECT_ID,
+            "select_name": ATTACHMENT_SELECT_NAME,
             "error_type": type(exc).__name__,
             "error": str(exc),
         }
         if page and not page.is_closed():
             try:
                 diagnostic["page_title"] = await page.title()
-                diagnostic["select_count"] = await select.count()
+                diagnostic["target_select"] = await page.evaluate(
+                    """({fieldId, fieldName}) => {
+                        const byId = document.getElementById(fieldId);
+                        const select = byId && byId.tagName === "SELECT" && byId.name === fieldName
+                            ? byId
+                            : Array.from(document.querySelectorAll("select")).find(
+                                (element) => element.name === fieldName
+                            );
+                        return select ? {
+                            id: select.id || "",
+                            name: select.name || "",
+                            option_count: select.options.length,
+                            options: Array.from(select.options).slice(0, 30).map((option) => ({
+                                value: option.value,
+                                label: (option.textContent || "").trim()
+                            }))
+                        } : null;
+                    }""",
+                    select_args,
+                )
                 diagnostic["selects"] = await page.locator("select").evaluate_all(
                     """(elements) => elements.map((element) => ({
                         id: element.id || "",
                         name: element.name || "",
-                        option_count: element.options.length,
-                        options: Array.from(element.options).slice(0, 30).map((option) => ({
-                            value: option.value,
-                            label: (option.textContent || "").trim()
-                        }))
+                        option_count: element.options.length
                     }))"""
                 )
                 diagnostic["body_excerpt"] = (await page.locator("body").inner_text())[:2500]
