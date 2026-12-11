@@ -61,9 +61,9 @@ function setRemoteZoomControls(connected) {
   for (const id of ["remote-zoom-out", "remote-zoom-in", "remote-zoom-reset", "remote-focus", "remote-view-full"]) {
     $(id).disabled = !connected;
   }
-  const focusMode = connected && state.remoteViewMode === "focus";
+  const zoomMode = connected && state.remoteViewMode !== "full";
   for (const id of ["remote-zoom-out", "remote-zoom-in", "remote-zoom-reset"]) {
-    $(id).disabled = !focusMode;
+    $(id).disabled = !zoomMode;
   }
 }
 
@@ -115,19 +115,57 @@ function updateRemoteFocusZoom(percent = state.remoteZoom) {
   return true;
 }
 
+function updateRemoteCenterZoom(percent = state.remoteZoom) {
+  const display = state.rfb?._display;
+  const screen = $("remote-screen");
+  if (!display || !display.width || !display.height) return false;
+
+  const screenWidth = screen.clientWidth;
+  const screenHeight = screen.clientHeight;
+  if (!screenWidth || !screenHeight) return false;
+
+  const fitScale = Math.min(
+    screenWidth / display.width,
+    screenHeight / display.height
+  );
+  const scale = Math.max(0.1, Math.min(3.2, fitScale * percent / 100));
+  const viewportWidth = Math.max(1, Math.min(display.width, Math.ceil(screenWidth / scale)));
+  const viewportHeight = Math.max(1, Math.min(display.height, Math.ceil(screenHeight / scale)));
+
+  state.rfb.scaleViewport = false;
+  state.rfb.clipViewport = true;
+  state.rfb.dragViewport = true;
+  display.viewportChangeSize(viewportWidth, viewportHeight);
+  display.scale = scale;
+
+  const targetX = Math.max(0, Math.floor((display.width - viewportWidth) / 2));
+  const targetY = Math.max(0, Math.floor((display.height - viewportHeight) / 2));
+  const current = display._viewportLoc || { x: 0, y: 0 };
+  display.viewportChangePos(targetX - current.x, targetY - current.y);
+
+  state.remoteZoom = percent;
+  state.remoteViewMode = "center";
+  $("remote-zoom-level").textContent = percent + "%";
+  setRemoteZoomControls(true);
+  return true;
+}
+
 async function focusRemoteLogin(showNotice = true) {
-  if (!state.rfb || !state.token) return;
-  try {
-    const result = await api("/api/foco-login");
-    if (result.focus) state.remoteFocus = result.focus;
-    if (!updateRemoteFocusZoom(100)) {
-      if (showNotice) notice("login-notice", "Não foi possível localizar os campos de login e o desafio para enquadrar a janela.", "info");
-      return;
-    }
+  if (!state.rfb) return;
+  if (state.remoteFocus && updateRemoteFocusZoom(100)) {
     $("remote-state").textContent = "Janela conectada · foco no login";
-    if (showNotice) notice("login-notice", "Visualização enquadrada nos campos de usuário, senha e Cloudflare. A validação continua manual.", "info");
-  } catch (error) {
-    if (showNotice) notice("login-notice", error.message, "error");
+    if (showNotice) notice("login-notice", "Visualização reenquadrada nos campos de login.", "info");
+    return;
+  }
+  if (updateRemoteCenterZoom(100)) {
+    $("remote-state").textContent = "Janela conectada · visualização centralizada";
+    if (showNotice) {
+      notice(
+        "login-notice",
+        "Visualização centralizada. Use o zoom e arraste a janela para ajustar o enquadramento.",
+        "info"
+      );
+    }
   }
 }
 
@@ -144,14 +182,17 @@ function showRemoteFullScreen() {
 }
 
 function changeRemoteZoom(step) {
-  if (!state.rfb || state.remoteViewMode !== "focus") return;
+  if (!state.rfb || state.remoteViewMode === "full") return;
   const next = Math.max(70, Math.min(180, state.remoteZoom + step));
-  if (next !== state.remoteZoom) updateRemoteFocusZoom(next);
+  if (next === state.remoteZoom) return;
+  if (state.remoteFocus && state.remoteViewMode === "focus") updateRemoteFocusZoom(next);
+  else updateRemoteCenterZoom(next);
 }
 
 function resetRemoteZoom() {
   if (!state.rfb) return;
   if (state.remoteViewMode === "focus") updateRemoteFocusZoom(100);
+  else if (state.remoteViewMode === "center") updateRemoteCenterZoom(100);
   else showRemoteFullScreen();
 }
 
@@ -417,7 +458,7 @@ async function endSession() {
   state.remoteFocus = null;
   state.remoteViewMode = "full";
   $("login-button").disabled = false;
-  $("login-button").textContent = "Abrir janela do eCrie";
+  $("login-button").textContent = "Abrir Chromium convencional";
   $("remote-wrap").hidden = true;
   $("file-name").textContent = "";
   $("pdf-file").value = "";
