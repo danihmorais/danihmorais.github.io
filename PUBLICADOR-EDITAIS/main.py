@@ -1032,6 +1032,16 @@ def _url_gerenciar(licitacao_id: str) -> str:
     return f"{LICITACAO_URL}?id={identifier}"
 
 
+async def _abrir_painel_anexo(page: Page) -> None:
+    link = page.locator('a[id$="lnkDivAnexo"], a[href*="lnkDivAnexo"]').first
+    await link.wait_for(state="visible", timeout=20000)
+    await link.click(timeout=20000)
+    try:
+        await page.wait_for_load_state("load", timeout=10000)
+    except PlaywrightTimeoutError:
+        pass
+
+
 async def _carregar_opcoes_anexo(
     page: Page,
     licitacao_id: str,
@@ -1055,6 +1065,12 @@ async def _carregar_opcoes_anexo(
             raise RuntimeError(
                 f"O eCrie redirecionou a página de gerenciamento para {page.url}."
             )
+
+        await _abrir_painel_anexo(page)
+        print(
+            f"[PUBLICADOR] Postback de anexos lnkDivAnexo executado para a licitação {licitacao_id}.",
+            flush=True,
+        )
 
         await select.wait_for(state="attached", timeout=20000)
         await page.wait_for_function(
