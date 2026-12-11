@@ -73,7 +73,7 @@ function updateRemoteFocusZoom() {
   if (!screenWidth || !screenHeight) return false;
 
   const horizontalPadding = 24;
-  const verticalPadding = 100;
+  const verticalPadding = 24;
   const left = Math.max(0, Number(measuredFocus.x) - horizontalPadding);
   const top = Math.max(0, Number(measuredFocus.y) - verticalPadding);
   const right = Math.min(
@@ -114,7 +114,7 @@ function updateRemoteFocusZoom() {
     display.width - viewportWidth,
     Math.round(Number(measuredFocus.x) + Number(measuredFocus.width) / 2 - viewportWidth / 2)
   ));
-  const lowerOffset = 65;
+  const lowerOffset = 95;
   const targetY = Math.max(0, Math.min(
     display.height - viewportHeight,
     Math.round(
