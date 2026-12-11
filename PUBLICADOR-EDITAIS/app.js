@@ -278,6 +278,8 @@ async function usePdf(file) {
     return;
   }
   state.file = file;
+  $("data").value = todayISO();
+  $("hora").value = currentPublicationHour();
   $("file-name").textContent = file.name;
   $("titulo-anexo").value = file.name.replace(/\.pdf$/i, "");
   $("data-anexo").value = todayISO();
