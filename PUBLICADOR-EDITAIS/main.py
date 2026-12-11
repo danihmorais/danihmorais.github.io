@@ -473,18 +473,22 @@ class BrowserSession:
                         'input[id$="txtPalavra"], input[name$="txtPalavra"]'
                     )).filter(visible);
                     if (fields.length < 2) return null;
+
                     const challenges = Array.from(document.querySelectorAll(
-                        'iframe, .cf-turnstile, [data-sitekey]'
+                        'iframe, .cf-turnstile, .g-recaptcha, [data-sitekey], ' +
+                        '[id*="captcha" i], [class*="captcha" i]'
                     )).filter((element) => {
                         const identity = [
                             element.getAttribute("src") || "",
                             element.getAttribute("title") || "",
                             element.getAttribute("id") || "",
-                            element.getAttribute("class") || ""
+                            element.getAttribute("class") || "",
+                            element.getAttribute("aria-label") || ""
                         ].join(" ").toLowerCase();
                         return visible(element) &&
-                            /cloudflare|turnstile|cf-chl|challenge/.test(identity);
+                            /cloudflare|turnstile|recaptcha|re-captcha|captcha|cf-chl|challenge/.test(identity);
                     });
+
                     const submit = Array.from(document.querySelectorAll(
                         'input[type="submit"], button'
                     )).filter((element) => {
@@ -494,7 +498,42 @@ class BrowserSession:
                         return visible(element) &&
                             /acessar|entrar|login/.test(label);
                     }).slice(0, 1);
-                    const elements = [...fields, ...challenges, ...submit];
+
+                    const branding = Array.from(document.querySelectorAll(
+                        'img, svg, [role="img"], [class*="logo" i], [id*="logo" i], ' +
+                        '[class*="brasao" i], [id*="brasao" i]'
+                    )).filter((element) => {
+                        const identity = [
+                            element.getAttribute("src") || "",
+                            element.getAttribute("alt") || "",
+                            element.getAttribute("title") || "",
+                            element.getAttribute("id") || "",
+                            element.getAttribute("class") || "",
+                            element.getAttribute("aria-label") || ""
+                        ].join(" ").toLowerCase();
+                        return visible(element) &&
+                            /logo|bras[aã]o|coat.?of.?arms|prefeitura|municipal|sao[-_\s]?francisco/.test(identity);
+                    });
+
+                    const fieldLabels = fields.flatMap((field) =>
+                        Array.from(field.labels || []).filter(visible)
+                    );
+                    const heading = Array.from(document.querySelectorAll(
+                        "h1, h2, h3, [role='heading']"
+                    )).filter((element) => {
+                        const label = (element.innerText || element.textContent || "").trim();
+                        return visible(element) &&
+                            /prefeitura|s[aã]o francisco|acesso ao sistema|autentica[cç][aã]o|login/i.test(label);
+                    });
+
+                    const elements = Array.from(new Set([
+                        ...branding,
+                        ...heading,
+                        ...fieldLabels,
+                        ...fields,
+                        ...challenges,
+                        ...submit
+                    ]));
                     const rects = elements.map((element) => {
                         const rect = element.getBoundingClientRect();
                         return {
@@ -514,28 +553,33 @@ class BrowserSession:
                         document.documentElement.clientHeight;
                     const chromeLeft = Math.max(0, (1440 - viewportWidth) / 2);
                     const chromeTop = Math.max(0, 900 - viewportHeight);
-                    const padding = 26;
-                    const x = Math.max(0, Math.floor(left + chromeLeft - padding));
-                    const y = Math.max(0, Math.floor(top + chromeTop - padding));
+                    const paddingX = 30;
+                    const paddingY = 34;
+                    const x = Math.max(0, Math.floor(left + chromeLeft - paddingX));
+                    const y = Math.max(0, Math.floor(top + chromeTop - paddingY));
                     const rightEdge = Math.min(
-                        1440, Math.ceil(right + chromeLeft + padding)
+                        1440, Math.ceil(right + chromeLeft + paddingX)
                     );
                     const bottomEdge = Math.min(
-                        900, Math.ceil(bottom + chromeTop + padding)
+                        900, Math.ceil(bottom + chromeTop + paddingY)
                     );
                     return {
                         x,
                         y,
                         width: Math.max(1, rightEdge - x),
                         height: Math.max(1, bottomEdge - y),
-                        has_challenge: challenges.length > 0
+                        has_challenge: challenges.length > 0,
+                        has_branding: branding.length > 0,
+                        field_count: fields.length,
+                        challenge_count: challenges.length,
+                        branding_count: branding.length
                     };
                 }""")
             except Exception:
                 return last_focus
             if focus:
                 last_focus = focus
-                if focus.get("has_challenge"):
+                if focus.get("has_challenge") and focus.get("has_branding"):
                     return focus
             await asyncio.sleep(0.5)
         return last_focus
@@ -1059,48 +1103,82 @@ async def _options_anexo(page: Page) -> list[dict[str, str | bool]]:
 
 
 async def _abrir_painel_anexo(page: Page) -> None:
-    selector = 'a[id$="lnkDivAnexo"], a[href*="lnkDivAnexo"], [id$="lnkDivAnexo"]'
-    link = page.locator(selector).first
-    await link.wait_for(state="visible", timeout=20000)
-
     current_path = urlparse(page.url).path.casefold()
-    click_attempted = False
-    try:
-        async with page.expect_response(
-            lambda response: (
-                response.request.method.upper() == "POST"
-                and urlparse(response.url).path.casefold() == current_path
-            ),
-            timeout=15000,
-        ) as response_info:
-            click_attempted = True
-            await link.click(timeout=20000)
-        response = await response_info.value
-        await response.finished()
-        print(
-            "[PUBLICADOR] Postback de anexos recebido "
-            + json.dumps(
-                {
-                    "status": response.status,
-                    "url": response.url,
-                    "content_type": response.headers.get("content-type", ""),
-                },
-                ensure_ascii=False,
-            ),
-            flush=True,
+    async with page.expect_response(
+        lambda response: (
+            response.request.method.upper() == "POST"
+            and urlparse(response.url).path.casefold() == current_path
+        ),
+        timeout=20000,
+    ) as response_info:
+        result = await page.evaluate(
+            """() => {
+                const link = document.getElementById("cphConteudoPagina_lnkDivAnexo");
+                if (!link) {
+                    return {triggered: false, reason: "link_lnkDivAnexo_nao_encontrado"};
+                }
+
+                const href = link.getAttribute("href") || "";
+                const match = href.match(
+                    /__doPostBack\\(['"]([^'"]+)['"]\\s*,\\s*['"]([^'"]*)['"]\\)/
+                );
+                if (!match) {
+                    return {
+                        triggered: false,
+                        reason: "href_sem_postback",
+                        href,
+                        hidden: !link.getClientRects().length
+                    };
+                }
+                if (match[1] !== "ctl00$cphConteudoPagina$lnkDivAnexo") {
+                    return {
+                        triggered: false,
+                        reason: "target_postback_inesperado",
+                        target: match[1],
+                        href
+                    };
+                }
+                if (typeof window.__doPostBack !== "function") {
+                    return {
+                        triggered: false,
+                        reason: "funcao___doPostBack_indisponivel",
+                        target: match[1],
+                        href
+                    };
+                }
+
+                window.__doPostBack(match[1], match[2]);
+                return {
+                    triggered: true,
+                    target: match[1],
+                    argument: match[2],
+                    href,
+                    hidden: !link.getClientRects().length
+                };
+            }"""
         )
-    except PlaywrightTimeoutError:
-        if not click_attempted:
-            raise
-        print(
-            "[PUBLICADOR] O clique em lnkDivAnexo foi executado, mas não foi capturada "
-            "uma resposta POST da página; aguardando atualização do select.",
-            flush=True,
-        )
-        try:
-            await page.wait_for_load_state("domcontentloaded", timeout=3000)
-        except PlaywrightTimeoutError:
-            pass
+        if not result or not result.get("triggered"):
+            raise RuntimeError(
+                "Não foi possível acionar o postback de anexos do eCrie: "
+                + json.dumps(result or {}, ensure_ascii=False)
+            )
+
+    response = await response_info.value
+    await response.finished()
+    print(
+        "[PUBLICADOR] Postback de anexos executado diretamente pelo __doPostBack "
+        + json.dumps(
+            {
+                "target": result.get("target"),
+                "hidden_link": result.get("hidden"),
+                "status": response.status,
+                "url": response.url,
+                "content_type": response.headers.get("content-type", ""),
+            },
+            ensure_ascii=False,
+        ),
+        flush=True,
+    )
 
 
 async def _carregar_opcoes_anexo(
