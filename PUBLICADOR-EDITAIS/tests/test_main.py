@@ -56,7 +56,7 @@ VALOR ESTIMADO TOTAL DA CONTRATAÇÃO: R$ 607.820,99
         self.assertEqual(result["data_sessao"], "2026-12-23")
         self.assertEqual(result["hora_sessao"], "09:30")
 
-    def test_extracts_numbers_from_modalidade_label_and_long_process_number(self):
+    def test_extracts_two_or_three_digit_numbers_without_the_year_in_fields(self):
         text = """
 MODALIDADE: DISPENSA ELETRÔNICA Nº 123/2026
 PROCESSO ADMINISTRATIVO: Nº 100/2026
@@ -120,7 +120,10 @@ PROCESSO ADMINISTRATIVO: Nº 100/2026
 
     def test_ignores_numbers_outside_the_two_or_three_digit_format(self):
         result = extrair_campos_pdf(
-            "PREGÃO ELETRÔNICO Nº 12345/2026\\nPROCESSO ADMINISTRATIVO Nº 1234/2026",
+            """
+PREGÃO ELETRÔNICO Nº 12345/2026
+PROCESSO ADMINISTRATIVO Nº 1234/2026
+"""
             "edital.pdf",
         )
         self.assertEqual(result["numero"], "")
