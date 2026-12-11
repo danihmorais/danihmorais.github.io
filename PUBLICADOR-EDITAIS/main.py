@@ -26,6 +26,8 @@ from playwright.async_api import Browser, BrowserContext, Page, Playwright, Time
 
 BASE_DIR = Path(__file__).resolve().parent
 LOGIN_URL = "https://ecrie.com.br/Sistema/Default.aspx"
+ECRIE_STATE_VALUE = "25"
+ECRIE_CITY_VALUE = "saofrancisco"
 LICITACAO_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx"
 ALLOWED_ORIGIN = "https://danihmorais.github.io"
 MAX_PDF_BYTES = 40 * 1024 * 1024
@@ -301,30 +303,30 @@ class BrowserSession:
         await estado.wait_for(state="visible", timeout=30000)
 
         estado_atual = await estado.input_value()
-        if estado_atual != "25":
+        if estado_atual != ECRIE_STATE_VALUE:
             async with self.page.expect_navigation(
                 wait_until="domcontentloaded",
                 timeout=30000,
             ):
-                await estado.select_option(value="25")
+                await estado.select_option(value=ECRIE_STATE_VALUE)
 
         await self.page.wait_for_function(
             """() => {
                 const select = document.querySelector("#ddlCidades");
                 return select && Array.from(select.options).some(
-                    option => option.value === "saofrancisco"
+                    option => option.value === ${ECRIE_CITY_VALUE}
                 );
             }""",
             timeout=30000,
         )
 
         cidade_atual = await cidade.input_value()
-        if cidade_atual != "saofrancisco":
+        if cidade_atual != ECRIE_CITY_VALUE:
             async with self.page.expect_navigation(
                 wait_until="domcontentloaded",
                 timeout=30000,
             ):
-                await cidade.select_option(value="saofrancisco")
+                await cidade.select_option(value=ECRIE_CITY_VALUE)
 
         usuario = self.page.locator(
             'input[id$="txtUsuario"], input[name$="txtUsuario"]'
@@ -364,7 +366,7 @@ class BrowserSession:
 
         print(
             "[PUBLICADOR] Localidade selecionada automaticamente: "
-            "São Paulo (25) / São Francisco (saofrancisco).",
+            "São Paulo ({ECRIE_STATE_VALUE}) / São Francisco ({ECRIE_CITY_VALUE}).",
             flush=True,
         )
 
