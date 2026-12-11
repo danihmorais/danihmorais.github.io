@@ -33,10 +33,11 @@ VALOR ESTIMADO TOTAL DA CONTRATAÇÃO: R$ 607.820,99
         )
         self.assertEqual(
             result["titulo"],
-            "Processo Administrativo nº 44/2026 - Modalidade nº 12/2026",
+            "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
         )
         self.assertEqual(result["numero"], "12/2026")
         self.assertEqual(result["processo"], "44/2026")
+        self.assertEqual(result["tipo"], "Pregão Eletrônico")
         self.assertIn("Contratação de empresa", result["objeto"])
         self.assertIn("fornecimento deverá ocorrer de forma parcelada", result["objeto"])
         self.assertNotIn("VALOR ESTIMADO TOTAL", result["objeto"])
@@ -51,23 +52,58 @@ PROCESSO ADMINISTRATIVO: Nº 10000/2026
 """
         result = extrair_campos_pdf(text, "edital.pdf")
         self.assertEqual(result["numero"], "12345/2026")
+        self.assertEqual(result["tipo"], "Dispensa Eletrônica")
         self.assertEqual(result["processo"], "10000/2026")
         self.assertEqual(
             result["titulo"],
-            "Processo Administrativo nº 10000/2026 - Modalidade nº 12345/2026",
+            "Processo Administrativo nº 10000/2026 - Dispensa Eletrônica nº 12345/2026",
         )
 
     def test_uses_required_title_template_when_pdf_has_no_metadata_text(self):
         result = extrair_campos_pdf("", "edital_final.pdf")
         self.assertEqual(
             result["titulo"],
-            "Processo Administrativo nº XX/XXXX - Modalidade nº XX/XXXX",
+            "Processo Administrativo nº XX/XXXX - XX nº XX/XXXX",
         )
         self.assertEqual(result["objeto"], "")
         self.assertEqual(result["numero"], "")
         self.assertEqual(result["processo"], "")
         self.assertEqual(result["data_sessao"], "")
         self.assertEqual(result["hora_sessao"], "")
+
+    def test_classifies_only_the_ten_supported_portal_types(self):
+        supported_types = [
+            "Chamada Pública",
+            "Concorrência Eletrônica",
+            "Concorrência Presencial",
+            "Dispensa",
+            "Dispensa Eletrônica",
+            "Inexigibilidade",
+            "Leilão Eletrônico",
+            "Leilão Presencial",
+            "Pregão Eletrônico",
+            "Pregão Presencial",
+        ]
+        for tipo in supported_types:
+            with self.subTest(tipo=tipo):
+                result = extrair_campos_pdf(f"{tipo} nº 12/2026", "edital.pdf")
+                self.assertEqual(result["tipo"], tipo)
+                self.assertEqual(
+                    result["titulo"],
+                    f"Processo Administrativo nº XX/XXXX - {tipo} nº 12/2026",
+                )
+
+    def test_dispensa_with_bll_reference_is_electronic(self):
+        result = extrair_campos_pdf(
+            "DISPENSA DE LICITAÇÃO Nº 12/2026. A disputa ocorrerá na plataforma BLL.",
+            "edital.pdf",
+        )
+        self.assertEqual(result["tipo"], "Dispensa Eletrônica")
+        self.assertEqual(result["numero"], "12/2026")
+
+    def test_dispensa_without_bll_or_electronic_reference_remains_dispensa(self):
+        result = extrair_campos_pdf("DISPENSA Nº 12/2026", "edital.pdf")
+        self.assertEqual(result["tipo"], "Dispensa")
 
     def test_formats_iso_date_for_ecrie(self):
         self.assertEqual(_formatar_data("2026-12-10"), "10/12/2026")

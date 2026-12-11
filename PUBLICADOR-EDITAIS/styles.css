@@ -7,3 +7,8 @@
 .remote-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;background:#eef3ee;border-top:1px solid var(--border);color:var(--muted);font-size:11px}
 .remote-screen{height:min(72vw,680px);min-height:380px}
 @media(max-width:700px){.remote-tools{align-items:flex-start;flex-direction:column;gap:8px}.remote-screen{min-height:320px;height:90vw}}
+
+.pdf-reading{display:flex;align-items:center;gap:11px;margin-top:13px;padding:12px 14px;border:1px solid #b8d8c0;border-radius:10px;background:var(--primary-soft);color:var(--text);font-size:12px;line-height:1.5}
+.pdf-reading[hidden]{display:none}
+.pdf-reading-spinner{width:17px;height:17px;flex:none;border:2px solid #b6d4be;border-top-color:var(--primary);border-radius:50%;animation:pdf-reading-spin .8s linear infinite}
+@keyframes pdf-reading-spin{to{transform:rotate(360deg)}}

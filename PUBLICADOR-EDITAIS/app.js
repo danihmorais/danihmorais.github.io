@@ -2,7 +2,7 @@ import RFB from "./vendor/novnc/core/rfb.js";
 
 const API_BASE = String(window.PUBLICADOR_CONFIG?.API_BASE_URL || "").replace(/\/+$/, "");
 const $ = (id) => document.getElementById(id);
-const state = { token: null, authenticated: false, file: null, licitacaoId: null, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full" };
+const state = { token: null, authenticated: false, file: null, licitacaoId: null, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full", pdfReading: false };
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -41,6 +41,17 @@ function selectOptionByLabel(id, options, label) {
   );
   if (!match) return false;
   $(id).value = match.value;
+  return true;
+}
+
+function selectOptionInSelect(id, label) {
+  const select = $(id);
+  const target = String(label || "").trim().toLocaleLowerCase("pt-BR");
+  const match = Array.from(select.options).find(
+    (option) => option.value && option.textContent.trim().toLocaleLowerCase("pt-BR") === target
+  );
+  if (!match) return false;
+  select.value = match.value;
   return true;
 }
 
@@ -268,7 +279,7 @@ $("login-form").addEventListener("submit", async (event) => {
 });
 
 async function usePdf(file) {
-  if (!file) return;
+  if (!file || state.pdfReading) return;
   if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
     notice("create-notice", "Selecione um arquivo PDF.", "error");
     return;
@@ -277,36 +288,55 @@ async function usePdf(file) {
     notice("create-notice", "O PDF excede o limite de 40 MB.", "error");
     return;
   }
+
   state.file = file;
+  state.pdfReading = true;
   $("data").value = todayISO();
   $("hora").value = currentPublicationHour();
   $("file-name").textContent = file.name;
   $("titulo-anexo").value = file.name.replace(/\.pdf$/i, "");
   $("data-anexo").value = todayISO();
+  $("pdf-file").disabled = true;
+  $("file-card").setAttribute("aria-busy", "true");
+  $("pdf-reading").hidden = false;
+  $("pdf-reading-message").textContent = "Lendo o PDF, extraindo os dados e identificando a modalidade. Aguarde…";
   $("create-button").disabled = true;
-  notice("create-notice", "Lendo o texto do PDF para sugerir os dados do cadastro…");
+  notice("create-notice", "");
+
   const form = new FormData();
   form.append("file", file);
   try {
     const result = await api("/api/analisar-pdf", { method: "POST", body: form });
-    $("titulo").value = result.titulo || file.name.replace(/\.pdf$/i, "");
+    $("titulo").value = result.titulo || "";
     $("objeto").value = result.objeto || "";
     $("numero").value = result.numero || "";
     $("processo").value = result.processo || "";
     $("valor").value = result.valor_estimado || "";
     $("data-sessao").value = result.data_sessao || "";
     $("hora-sessao").value = result.hora_sessao || "";
+
+    const tipoSelecionado = result.tipo ? selectOptionInSelect("tipo", result.tipo) : false;
     $("create-button").disabled = !state.authenticated;
-    notice(
-      "create-notice",
-      result.tem_texto === "true"
-        ? "Leitura concluída (" + result.paginas_lidas + " página(s)). Revise os dados antes do cadastro."
-        : "O PDF não contém texto selecionável. Preencha os campos manualmente.",
-      "info"
-    );
+
+    let message = result.tem_texto === "true"
+      ? "Leitura concluída (" + result.paginas_lidas + " página(s)). Revise os dados antes do cadastro."
+      : "O PDF não contém texto selecionável. Preencha os campos manualmente.";
+    if (result.tipo && tipoSelecionado) {
+      message += " Modalidade identificada e selecionada: " + result.tipo + ".";
+    } else if (result.tipo) {
+      message += " Modalidade identificada: " + result.tipo + ". Essa opção não foi encontrada no eCrie; selecione-a manualmente.";
+    } else if (result.tem_texto === "true") {
+      message += " Não foi possível identificar a modalidade no texto; selecione uma das opções disponíveis.";
+    }
+    notice("create-notice", message, result.tem_texto === "true" ? "success" : "info");
   } catch (error) {
     $("create-button").disabled = true;
     notice("create-notice", error.message, "error");
+  } finally {
+    state.pdfReading = false;
+    $("pdf-reading").hidden = true;
+    $("file-card").removeAttribute("aria-busy");
+    $("pdf-file").disabled = !state.authenticated;
   }
 }
 

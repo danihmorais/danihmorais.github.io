@@ -13,6 +13,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import unicodedata
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -655,6 +656,50 @@ def _formatar_data(value: str) -> str:
     raise ValueError("Data inválida. Informe uma data válida.")
 
 
+def _normalizar_texto_modalidade(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text)
+    normalized = normalized.encode("ascii", "ignore").decode("ascii").casefold()
+    return re.sub(r"\s+", " ", normalized)
+
+
+def _detectar_tipo_licitacao(text: str) -> str:
+    normalized = _normalizar_texto_modalidade(text)
+
+    if re.search(r"\bchamada\s+publica\b", normalized):
+        return "Chamada Pública"
+
+    if re.search(r"\bconcorrencia\b", normalized):
+        if re.search(r"\bconcorrencia\b.{0,80}\bpresencial\b|\bpresencial\b.{0,80}\bconcorrencia\b", normalized):
+            return "Concorrência Presencial"
+        if re.search(r"\bconcorrencia\b.{0,80}\beletronica\b|\beletronica\b.{0,80}\bconcorrencia\b", normalized):
+            return "Concorrência Eletrônica"
+
+    if re.search(r"\bdispensa\b", normalized):
+        if re.search(r"\bbll\b", normalized) or re.search(
+            r"\bdispensa\b.{0,80}\beletronica\b|\beletronica\b.{0,80}\bdispensa\b",
+            normalized,
+        ):
+            return "Dispensa Eletrônica"
+        return "Dispensa"
+
+    if re.search(r"\binexigibilidade\b", normalized):
+        return "Inexigibilidade"
+
+    if re.search(r"\bleilao\b", normalized):
+        if re.search(r"\bleilao\b.{0,80}\bpresencial\b|\bpresencial\b.{0,80}\bleilao\b", normalized):
+            return "Leilão Presencial"
+        if re.search(r"\bleilao\b.{0,80}\beletronico\b|\beletronico\b.{0,80}\bleilao\b", normalized):
+            return "Leilão Eletrônico"
+
+    if re.search(r"\bpregao\b", normalized):
+        if re.search(r"\bpregao\b.{0,80}\bpresencial\b|\bpresencial\b.{0,80}\bpregao\b", normalized):
+            return "Pregão Presencial"
+        if re.search(r"\bpregao\b.{0,80}\beletronico\b|\beletronico\b.{0,80}\bpregao\b", normalized):
+            return "Pregão Eletrônico"
+
+    return ""
+
+
 def extrair_campos_pdf(
     text: str,
     filename: str,
@@ -675,7 +720,7 @@ def extrair_campos_pdf(
         return re.sub(r"\s*/\s*", "/", value)
 
     object_match = re.search(
-        r"(?:^|\n)\s*(?:\d+(?:\.\d+)*\s*[\.\-)]?\s*)?OBJETO"
+        r"(?:^|\n)\s*(?:\d+(?:\.\d+)*\s*[.\-)]?\s*)?OBJETO"
         r"(?:\s+DA\s+CONTRATA[CÇ][ÃA]O)?\b\s*[:\-]?\s*(.*?)"
         r"(?=\s*VALOR\s+ESTIMADO\s+TOTAL\s+DA\s+CONTRATA[CÇ][ÃA]O\b)",
         first_page,
@@ -692,12 +737,12 @@ def extrair_campos_pdf(
         r"(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
     ))
     modalidade_pattern = (
-        r"(?:PREG[ÃA]O|DISPENSA|CONCORR[ÊE]NCIA|LEIL[ÃA]O"
-        r"|CHAMAMENTO\s+P[ÚU]BLICO|CREDENCIAMENTO|CONCURSO"
-        r"|DI[ÁA]LOGO\s+COMPETITIVO|MODALIDADE)"
+        r"(?:PREG[ÃA]O|DISPENSA|CONCORR[ÊE]NCIA|LEIL[ÃA]O|"
+        r"CHAMADA\s+P[ÚU]BLICA|INEXIGIBILIDADE|MODALIDADE)"
         r"[^\n]{0,100}?(?:N[º°O.]?\s*)?[:\-]?\s*(\d{1,6}\s*/\s*\d{4})"
     )
     numero = normalize_number(last(modalidade_pattern))
+    tipo = _detectar_tipo_licitacao(compact)
 
     valor = last(
         r"VALOR\s+(?:TOTAL\s+)?ESTIMADO(?:\s+TOTAL)?"
@@ -728,17 +773,19 @@ def extrair_campos_pdf(
 
     titulo = (
         f"Processo Administrativo nº {processo or 'XX/XXXX'} - "
-        f"Modalidade nº {numero or 'XX/XXXX'}"
+        f"{tipo or 'XX'} nº {numero or 'XX/XXXX'}"
     )
     return {
         "titulo": titulo[:250],
         "objeto": objeto,
         "numero": numero,
         "processo": processo,
+        "tipo": tipo,
         "data_sessao": data_sessao,
         "hora_sessao": hora_sessao,
         "valor_estimado": valor,
     }
+
 
 async def _authorized_page(token: str | None) -> Page:
     if not session.authorized(token):
@@ -767,9 +814,117 @@ async def _options(page: Page, field_name: str) -> list[dict[str, str | bool]]:
     )
 
 
+async def _fill_rich_text(page: Page, field_name: str, value: str) -> None:
+    locator = page.locator(f'textarea[name="{field_name}"]')
+    await locator.wait_for(state="attached", timeout=20000)
+
+    for _ in range(80):
+        editor_type = await page.evaluate(
+            """async ({ fieldName, content }) => {
+                const textarea = Array.from(document.querySelectorAll("textarea"))
+                    .find((element) => element.name === fieldName);
+                if (!textarea) return "missing";
+
+                const editorId = textarea.id;
+                const tiny = window.tinymce?.get?.(editorId) ||
+                    Array.from(window.tinymce?.editors || [])
+                        .find((editor) => editor.targetElm === textarea);
+                if (tiny && !tiny.removed) {
+                    tiny.setContent(content);
+                    tiny.save();
+                    tiny.fire("change");
+                    return "tinymce";
+                }
+
+                const ckeditor = Object.values(window.CKEDITOR?.instances || {})
+                    .find((editor) =>
+                        editor.name === editorId ||
+                        editor.element?.$ === textarea ||
+                        editor.element?.$?.id === editorId
+                    );
+                if (ckeditor) {
+                    await new Promise((resolve) => {
+                        ckeditor.setData(content, () => {
+                            ckeditor.updateElement();
+                            ckeditor.fire("change");
+                            resolve();
+                        });
+                    });
+                    return "ckeditor";
+                }
+
+                if (window.jQuery?.fn?.summernote) {
+                    const wrapped = window.jQuery(textarea);
+                    if (wrapped.next(".note-editor").length || wrapped.data("summernote")) {
+                        wrapped.summernote("code", content);
+                        textarea.value = content;
+                        return "summernote";
+                    }
+                }
+
+                const iframe = document.getElementById(editorId + "_ifr") ||
+                    textarea.parentElement?.querySelector("iframe") ||
+                    textarea.parentElement?.parentElement?.querySelector("iframe");
+                const iframeBody = iframe?.contentDocument?.body;
+                if (iframeBody &&
+                    (iframeBody.isContentEditable || iframeBody.getAttribute("contenteditable") === "true")) {
+                    iframeBody.innerHTML = content;
+                    iframeBody.dispatchEvent(new InputEvent("input", {
+                        bubbles: true,
+                        inputType: "insertText"
+                    }));
+                    textarea.value = content;
+                    textarea.dispatchEvent(new Event("change", { bubbles: true }));
+                    return "iframe";
+                }
+
+                const wrapper = textarea.closest(".mce-tinymce, .cke, .note-editor") ||
+                    textarea.parentElement?.parentElement ||
+                    textarea.parentElement;
+                const editable = wrapper?.querySelector('[contenteditable="true"]');
+                if (editable) {
+                    editable.innerHTML = content;
+                    editable.dispatchEvent(new InputEvent("input", {
+                        bubbles: true,
+                        inputType: "insertText"
+                    }));
+                    textarea.value = content;
+                    textarea.dispatchEvent(new Event("change", { bubbles: true }));
+                    return "contenteditable";
+                }
+
+                const style = window.getComputedStyle(textarea);
+                if (textarea.getClientRects().length && style.display !== "none" &&
+                    style.visibility !== "hidden" && !textarea.disabled) {
+                    return "textarea";
+                }
+                return "pending";
+            }""",
+            {"fieldName": field_name, "content": value},
+        )
+
+        if editor_type == "missing":
+            raise ValueError(f"O campo de conteúdo {field_name} não foi encontrado no eCrie.")
+        if editor_type == "textarea":
+            await locator.fill(value)
+            return
+        if editor_type in {"tinymce", "ckeditor", "summernote", "iframe", "contenteditable"}:
+            return
+        await page.wait_for_timeout(250)
+
+    raise ValueError(
+        "O editor visual do campo de conteúdo não foi inicializado ou não ficou disponível no eCrie."
+    )
+
+
 async def _fill(page: Page, field_name: str, value: str) -> None:
+    if value == "":
+        return
+    if field_name.endswith("txtConteudo"):
+        await _fill_rich_text(page, field_name, value)
+        return
     locator = page.locator(f'[name="{field_name}"]')
-    if await locator.count() and value != "":
+    if await locator.count():
         await locator.first.fill(value)
 
 
