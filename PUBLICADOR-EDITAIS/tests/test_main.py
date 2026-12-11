@@ -130,6 +130,16 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         result = extrair_campos_pdf(full_text, "edital.pdf", first_page_text=first_page)
         self.assertEqual(result["tipo"], "Pregão Eletrônico")
 
+
+    def test_ignores_generic_first_page_dispensa_reference_when_the_modality_is_later(self):
+        first_page = "As regras gerais sobre dispensa de licitação são aplicáveis quando cabível."
+        full_text = (
+            first_page
+            + "\nPREGÃO ELETRÔNICO Nº 18/2026\nPROCESSO ADMINISTRATIVO Nº 51/2026"
+        )
+        result = extrair_campos_pdf(full_text, "edital.pdf", first_page_text=first_page)
+        self.assertEqual(result["tipo"], "Pregão Eletrônico")
+
     def test_dispensa_eletronica_title_uses_only_dispensa(self):
         result = extrair_campos_pdf(
             "MODALIDADE: DISPENSA ELETRÔNICA Nº 12/2026",
