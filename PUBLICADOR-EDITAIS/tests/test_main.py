@@ -6,6 +6,7 @@ from main import (
     BrowserSession,
     ECRIE_CITY_VALUE,
     ECRIE_STATE_VALUE,
+    _extrair_id_licitacao_url,
     _formatar_data,
     extrair_campos_pdf,
 )
@@ -56,7 +57,7 @@ PROCESSO ADMINISTRATIVO: Nº 10000/2026
         self.assertEqual(result["processo"], "10000/2026")
         self.assertEqual(
             result["titulo"],
-            "Processo Administrativo nº 10000/2026 - Dispensa Eletrônica nº 12345/2026",
+            "Processo Administrativo nº 10000/2026 - Dispensa nº 12345/2026",
         )
 
     def test_uses_required_title_template_when_pdf_has_no_metadata_text(self):
@@ -88,9 +89,10 @@ PROCESSO ADMINISTRATIVO: Nº 10000/2026
             with self.subTest(tipo=tipo):
                 result = extrair_campos_pdf(f"{tipo} nº 12/2026", "edital.pdf")
                 self.assertEqual(result["tipo"], tipo)
+                tipo_titulo = "Dispensa" if tipo == "Dispensa Eletrônica" else tipo
                 self.assertEqual(
                     result["titulo"],
-                    f"Processo Administrativo nº XX/XXXX - {tipo} nº 12/2026",
+                    f"Processo Administrativo nº XX/XXXX - {tipo_titulo} nº 12/2026",
                 )
 
     def test_dispensa_with_bll_reference_is_electronic(self):
@@ -104,6 +106,64 @@ PROCESSO ADMINISTRATIVO: Nº 10000/2026
     def test_dispensa_without_bll_or_electronic_reference_remains_dispensa(self):
         result = extrair_campos_pdf("DISPENSA Nº 12/2026", "edital.pdf")
         self.assertEqual(result["tipo"], "Dispensa")
+
+
+    def test_prefers_the_primary_electronic_bidding_modality_over_dispensa_mentions(self):
+        text = """
+PREGÃO ELETRÔNICO Nº 18/2026
+PROCESSO ADMINISTRATIVO Nº 51/2026
+As referências legais à dispensa de licitação não alteram a modalidade deste certame.
+"""
+        result = extrair_campos_pdf(text, "edital.pdf")
+        self.assertEqual(result["tipo"], "Pregão Eletrônico")
+        self.assertEqual(
+            result["titulo"],
+            "Processo Administrativo nº 51/2026 - Pregão Eletrônico nº 18/2026",
+        )
+
+    def test_first_page_modality_overrides_later_boilerplate_mentions(self):
+        first_page = "PREGÃO ELETRÔNICO Nº 18/2026"
+        full_text = (
+            first_page
+            + "\nEste edital contém referências gerais à dispensa de licitação."
+        )
+        result = extrair_campos_pdf(full_text, "edital.pdf", first_page_text=first_page)
+        self.assertEqual(result["tipo"], "Pregão Eletrônico")
+
+
+    def test_ignores_generic_first_page_dispensa_reference_when_the_modality_is_later(self):
+        first_page = "As regras gerais sobre dispensa de licitação são aplicáveis quando cabível."
+        full_text = (
+            first_page
+            + "\nPREGÃO ELETRÔNICO Nº 18/2026\nPROCESSO ADMINISTRATIVO Nº 51/2026"
+        )
+        result = extrair_campos_pdf(full_text, "edital.pdf", first_page_text=first_page)
+        self.assertEqual(result["tipo"], "Pregão Eletrônico")
+
+    def test_dispensa_eletronica_title_uses_only_dispensa(self):
+        result = extrair_campos_pdf(
+            "MODALIDADE: DISPENSA ELETRÔNICA Nº 12/2026",
+            "edital.pdf",
+        )
+        self.assertEqual(result["tipo"], "Dispensa Eletrônica")
+        self.assertEqual(
+            result["titulo"],
+            "Processo Administrativo nº XX/XXXX - Dispensa nº 12/2026",
+        )
+
+    def test_extracts_licitacao_id_from_case_insensitive_query_parameters(self):
+        self.assertEqual(
+            _extrair_id_licitacao_url(
+                "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?ID=12345"
+            ),
+            "12345",
+        )
+        self.assertEqual(
+            _extrair_id_licitacao_url(
+                "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?IdLicitacao=9876"
+            ),
+            "9876",
+        )
 
     def test_formats_iso_date_for_ecrie(self):
         self.assertEqual(_formatar_data("2026-12-10"), "10/12/2026")
