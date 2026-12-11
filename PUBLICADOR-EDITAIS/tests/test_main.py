@@ -2,7 +2,13 @@ import unittest
 
 from pathlib import Path
 
-from main import BrowserSession, _formatar_data, extrair_campos_pdf
+from main import (
+    BrowserSession,
+    ECRIE_CITY_VALUE,
+    ECRIE_STATE_VALUE,
+    _formatar_data,
+    extrair_campos_pdf,
+)
 
 
 class PublicadorParsingTests(unittest.TestCase):
@@ -57,6 +63,10 @@ VALOR ESTIMADO: R$ 607.820,99
         self.assertFalse(
             BrowserSession._is_authenticated_url("https://example.com/Sistema/Autenticado/")
         )
+
+    def test_ecrie_location_values_are_configured(self):
+        self.assertEqual(ECRIE_STATE_VALUE, "25")
+        self.assertEqual(ECRIE_CITY_VALUE, "saofrancisco")
 
     def test_system_chromium_uses_local_debugging_and_temporary_profile(self):
         profile = Path("/tmp/publicador-test-profile")

@@ -17,7 +17,7 @@ https://danihmorais.github.io/PUBLICADOR-EDITAIS/
 - x11vnc ligado somente em `127.0.0.1`; tráfego VNC encaminhado por WebSocket autenticado.
 - Cliente noVNC 1.5.0 incluído em `vendor/novnc/` e servido pelo próprio GitHub Pages.
 
-**Teste de autenticação manual:** o Chromium é iniciado por `subprocess.Popen`, sem `playwright.chromium.launch()`. O backend não controla a página enquanto o usuário seleciona estado/cidade, informa as credenciais e resolve o desafio. O endpoint CDP é consultado localmente para reconhecer a navegação do eCrie; o Playwright só se conecta ao navegador existente depois que a URL autenticada é detectada. Depois disso, a automação existente é usada nas etapas de cadastro e anexação.
+**Teste de autenticação manual:** o Chromium é iniciado por `subprocess.Popen`, sem `playwright.chromium.launch()`. O Playwright se conecta via CDP ao navegador do sistema para selecionar automaticamente São Paulo e São Francisco. O usuário informa as credenciais e resolve o desafio manualmente. A automação existente continua com a mesma sessão para as etapas de cadastro e anexação, depois que a URL autenticada é detectada.
 
 O GitHub Pages não executa Python ou Chrome. O backend da API precisa estar ativo no servidor Ubuntu.
 
@@ -65,10 +65,10 @@ O backend principal libera CORS para `https://danihmorais.github.io`. O subapp u
 ## Fluxo de uso
 
 1. Abra o endereço do Publicador e clique em **Abrir Chromium convencional**.
-2. Na janela remota, selecione São Paulo e São Francisco.
+2. O backend conecta-se ao Chromium e seleciona automaticamente São Paulo e São Francisco.
 3. Informe usuário e senha diretamente na página do eCrie.
 4. Resolva manualmente o Cloudflare Turnstile e clique em Acessar.
-5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, o backend detecta a URL e conecta o Playwright ao Chromium que já está aberto.
+5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, o backend já estará conectado ao Chromium.
 6. Escolha o PDF. A aplicação extrai campos básicos do texto e carrega as opções de setor, modalidade, status e ano diretamente do eCrie.
 7. Revise os dados e cadastre a licitação.
 8. Escolha o tipo de anexo retornado pelo portal e envie o PDF.
@@ -85,6 +85,7 @@ O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o i
 - O Turnstile é resolvido pelo usuário na janela remota; não há bypass ou resolução automatizada.
 - O endpoint de início aceita apenas a origem do GitHub Pages e aplica intervalo entre inicializações. Use HTTPS no backend.
 - O uso de Chromium convencional é um teste diagnóstico, não uma garantia de aprovação do Cloudflare. A rede de saída, a configuração do navegador e as políticas do próprio eCrie ainda podem resultar em reprovação.
+- O enquadramento da janela é calculado a partir dos campos de login e do widget, deslocado para baixo, com zoom fixo e arraste desativado.
 - A conexão CDP continua sendo uma interface de depuração local; o fato de a automação só se conectar depois do login não garante que o portal aceite as ações automatizadas posteriores.
 - A aplicação foi construída a partir dos nomes dos campos observados nas requisições reais fornecidas. Respostas do eCrie e seletores podem variar.
 - A extração é heurística e depende de PDFs com camada de texto. Documentos digitalizados sem texto exigem preenchimento manual.

@@ -2,7 +2,7 @@ import RFB from "./vendor/novnc/core/rfb.js";
 
 const API_BASE = String(window.PUBLICADOR_CONFIG?.API_BASE_URL || "").replace(/\/+$/, "");
 const $ = (id) => document.getElementById(id);
-const state = { token: null, authenticated: false, file: null, licitacaoId: null, rfb: null, polling: null, remoteZoom: 100, remoteFocus: null, remoteViewMode: "full", remoteBaseScale: 1 };
+const state = { token: null, authenticated: false, file: null, licitacaoId: null, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full" };
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -57,116 +57,76 @@ function enableFileStep(connected) {
   $("create-button").disabled = !connected || !state.file;
 }
 
-function setRemoteZoomControls(connected) {
-  for (const id of ["remote-zoom-out", "remote-zoom-in", "remote-zoom-reset", "remote-focus", "remote-view-full"]) {
-    $(id).disabled = !connected;
-  }
-  const zoomMode = connected && state.remoteViewMode !== "full";
-  for (const id of ["remote-zoom-out", "remote-zoom-in", "remote-zoom-reset"]) {
-    $(id).disabled = !zoomMode;
-  }
-}
-
-function updateRemoteFocusZoom(percent = state.remoteZoom) {
+function updateRemoteFocusZoom() {
   const display = state.rfb?._display;
   const screen = $("remote-screen");
-  const focus = state.remoteFocus;
-  if (!display || !focus || !display.width || !display.height) return false;
-
-  const screenWidth = screen.clientWidth;
-  const screenHeight = screen.clientHeight;
-  if (!screenWidth || !screenHeight) return false;
-
-  const padding = 38;
-  const left = Math.max(0, Number(focus.x) - padding);
-  const top = Math.max(0, Number(focus.y) - padding);
-  const right = Math.min(display.width, Number(focus.x) + Number(focus.width) + padding);
-  const bottom = Math.min(display.height, Number(focus.y) + Number(focus.height) + padding);
-  const regionWidth = Math.max(1, right - left);
-  const regionHeight = Math.max(1, bottom - top);
-  const fitScale = Math.min(screenWidth / regionWidth, screenHeight / regionHeight) * 0.94;
-  const minimumScale = Math.max(screenWidth / display.width, screenHeight / display.height);
-  const baseScale = Math.max(minimumScale, Math.min(2.5, fitScale));
-  const scale = Math.max(minimumScale, Math.min(3.2, baseScale * percent / 100));
-  const viewportWidth = Math.max(1, Math.min(display.width, Math.ceil(screenWidth / scale)));
-  const viewportHeight = Math.max(1, Math.min(display.height, Math.ceil(screenHeight / scale)));
-
-  state.rfb.scaleViewport = false;
-  state.rfb.clipViewport = true;
-  state.rfb.dragViewport = true;
-  display.viewportChangeSize(viewportWidth, viewportHeight);
-  display.scale = scale;
-
-  const targetX = Math.max(0, Math.min(
-    display.width - viewportWidth,
-    Math.round(Number(focus.x) + Number(focus.width) / 2 - viewportWidth / 2)
-  ));
-  const targetY = Math.max(0, Math.min(
-    display.height - viewportHeight,
-    Math.round(Number(focus.y) + Number(focus.height) / 2 - viewportHeight / 2)
-  ));
-  const current = display._viewportLoc || { x: 0, y: 0 };
-  display.viewportChangePos(targetX - current.x, targetY - current.y);
-
-  state.remoteZoom = percent;
-  state.remoteViewMode = "focus";
-  $("remote-zoom-level").textContent = percent + "%";
-  setRemoteZoomControls(true);
-  return true;
-}
-
-function updateRemoteCenterZoom(percent = state.remoteZoom) {
-  const display = state.rfb?._display;
-  const screen = $("remote-screen");
+  const measuredFocus = state.remoteFocus || {
+    x: 300,
+    y: 340,
+    width: 840,
+    height: 400
+  };
   if (!display || !display.width || !display.height) return false;
 
   const screenWidth = screen.clientWidth;
   const screenHeight = screen.clientHeight;
   if (!screenWidth || !screenHeight) return false;
 
+  const horizontalPadding = 24;
+  const verticalPadding = 24;
+  const left = Math.max(0, Number(measuredFocus.x) - horizontalPadding);
+  const top = Math.max(0, Number(measuredFocus.y) - verticalPadding);
+  const right = Math.min(
+    display.width,
+    Number(measuredFocus.x) + Number(measuredFocus.width) + horizontalPadding
+  );
+  const bottom = Math.min(
+    display.height,
+    Number(measuredFocus.y) + Number(measuredFocus.height) + verticalPadding
+  );
+  const regionWidth = Math.max(1, right - left);
+  const regionHeight = Math.max(1, bottom - top);
   const fitScale = Math.min(
+    screenWidth / regionWidth,
+    screenHeight / regionHeight
+  );
+  const minimumScale = Math.max(
     screenWidth / display.width,
     screenHeight / display.height
   );
-  const scale = Math.max(0.1, Math.min(3.2, fitScale * percent / 100));
-  const viewportWidth = Math.max(1, Math.min(display.width, Math.ceil(screenWidth / scale)));
-  const viewportHeight = Math.max(1, Math.min(display.height, Math.ceil(screenHeight / scale)));
+  const scale = Math.max(minimumScale, Math.min(3.2, fitScale));
+  const viewportWidth = Math.max(
+    1,
+    Math.min(display.width, Math.ceil(screenWidth / scale))
+  );
+  const viewportHeight = Math.max(
+    1,
+    Math.min(display.height, Math.ceil(screenHeight / scale))
+  );
 
   state.rfb.scaleViewport = false;
   state.rfb.clipViewport = true;
-  state.rfb.dragViewport = true;
+  state.rfb.dragViewport = false;
   display.viewportChangeSize(viewportWidth, viewportHeight);
   display.scale = scale;
 
-  const targetX = Math.max(0, Math.floor((display.width - viewportWidth) / 2));
-  const targetY = Math.max(0, Math.floor((display.height - viewportHeight) / 2));
+  const targetX = Math.max(0, Math.min(
+    display.width - viewportWidth,
+    Math.round(Number(measuredFocus.x) + Number(measuredFocus.width) / 2 - viewportWidth / 2)
+  ));
+  const lowerOffset = 95;
+  const targetY = Math.max(0, Math.min(
+    display.height - viewportHeight,
+    Math.round(
+      Number(measuredFocus.y) + Number(measuredFocus.height) / 2 +
+      lowerOffset - viewportHeight / 2
+    )
+  ));
   const current = display._viewportLoc || { x: 0, y: 0 };
   display.viewportChangePos(targetX - current.x, targetY - current.y);
 
-  state.remoteZoom = percent;
-  state.remoteViewMode = "center";
-  $("remote-zoom-level").textContent = percent + "%";
-  setRemoteZoomControls(true);
+  state.remoteViewMode = "fixed-focus";
   return true;
-}
-
-async function focusRemoteLogin(showNotice = true) {
-  if (!state.rfb) return;
-  if (state.remoteFocus && updateRemoteFocusZoom(100)) {
-    $("remote-state").textContent = "Janela conectada · foco no login";
-    if (showNotice) notice("login-notice", "Visualização reenquadrada nos campos de login.", "info");
-    return;
-  }
-  if (updateRemoteCenterZoom(100)) {
-    $("remote-state").textContent = "Janela conectada · visualização centralizada";
-    if (showNotice) {
-      notice(
-        "login-notice",
-        "Visualização centralizada. Use o zoom e arraste a janela para ajustar o enquadramento.",
-        "info"
-      );
-    }
-  }
 }
 
 function showRemoteFullScreen() {
@@ -174,36 +134,13 @@ function showRemoteFullScreen() {
   state.rfb.dragViewport = false;
   state.rfb.clipViewport = false;
   state.rfb.scaleViewport = true;
-  state.remoteViewMode = "full";
-  state.remoteZoom = 100;
-  $("remote-zoom-level").textContent = "100%";
   $("remote-state").textContent = "Janela conectada · tela inteira";
-  setRemoteZoomControls(true);
-}
-
-function changeRemoteZoom(step) {
-  if (!state.rfb || state.remoteViewMode === "full") return;
-  const next = Math.max(70, Math.min(180, state.remoteZoom + step));
-  if (next === state.remoteZoom) return;
-  if (state.remoteFocus && state.remoteViewMode === "focus") updateRemoteFocusZoom(next);
-  else updateRemoteCenterZoom(next);
-}
-
-function resetRemoteZoom() {
-  if (!state.rfb) return;
-  if (state.remoteViewMode === "focus") updateRemoteFocusZoom(100);
-  else if (state.remoteViewMode === "center") updateRemoteCenterZoom(100);
-  else showRemoteFullScreen();
 }
 
 function createRemoteViewer(token, focus) {
   $("remote-wrap").hidden = false;
   $("remote-state").textContent = "Conectando…";
   state.remoteFocus = focus || null;
-  state.remoteViewMode = "full";
-  state.remoteZoom = 100;
-  $("remote-zoom-level").textContent = "100%";
-  setRemoteZoomControls(false);
   const endpoint = new URL(API_BASE + "/api/remote/" + encodeURIComponent(token));
   endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
   state.rfb?.disconnect();
@@ -212,29 +149,20 @@ function createRemoteViewer(token, focus) {
   state.rfb.resizeSession = false;
   state.rfb.showDotCursor = true;
   state.rfb.addEventListener("connect", async () => {
-    if (state.remoteFocus && updateRemoteFocusZoom(100)) {
-      $("remote-state").textContent = "Janela conectada · foco no login";
+    if (updateRemoteFocusZoom()) {
+      $("remote-state").textContent = "Janela conectada · enquadramento fixo";
     } else {
-      await focusRemoteLogin(false);
-      if (state.remoteViewMode === "full") showRemoteFullScreen();
+      showRemoteFullScreen();
     }
-    setRemoteZoomControls(true);
   });
   state.rfb.addEventListener("disconnect", () => {
     $("remote-state").textContent = "Janela desconectada";
-    setRemoteZoomControls(false);
   });
   state.rfb.addEventListener("securityfailure", () => {
     $("remote-state").textContent = "Falha na conexão da janela";
-    setRemoteZoomControls(false);
   });
 }
 
-$("remote-zoom-out").addEventListener("click", () => changeRemoteZoom(-10));
-$("remote-zoom-in").addEventListener("click", () => changeRemoteZoom(10));
-$("remote-zoom-reset").addEventListener("click", resetRemoteZoom);
-$("remote-focus").addEventListener("click", () => focusRemoteLogin(true));
-$("remote-view-full").addEventListener("click", showRemoteFullScreen);
 
 async function pollStatus() {
   if (!state.token) return;
@@ -262,7 +190,7 @@ async function pollStatus() {
       enableFileStep(false);
       notice("login-notice", result.message || "A sessão do eCrie expirou. Inicie outra sessão.", "error");
     } else if (!result.authenticated && result.message) {
-      $("remote-state").textContent = "Aguardando autenticação";
+      $("remote-state").textContent = "Aguardando login manual";
       notice("login-notice", result.message, "info");
     }
   } catch (error) {
@@ -291,7 +219,7 @@ $("login-form").addEventListener("submit", async (event) => {
   $("login-button").textContent = "Iniciando Chromium…";
   notice(
     "login-notice",
-    "Iniciando o navegador convencional do Ubuntu. O login e a verificação serão feitos manualmente na janela remota."
+    "Iniciando o Chromium e selecionando automaticamente São Paulo e São Francisco. Depois, faça o login manual na janela remota."
   );
   try {
     const result = await api("/api/iniciar", { method: "POST" });
@@ -455,8 +383,6 @@ async function endSession() {
   state.token = null;
   state.file = null;
   state.licitacaoId = null;
-  state.remoteFocus = null;
-  state.remoteViewMode = "full";
   $("login-button").disabled = false;
   $("login-button").textContent = "Abrir Chromium convencional";
   $("remote-wrap").hidden = true;
