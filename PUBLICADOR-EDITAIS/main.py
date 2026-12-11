@@ -38,6 +38,7 @@ LISTAGEM_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Listagem.asp
 ALLOWED_ORIGIN = "https://danihmorais.github.io"
 MAX_PDF_BYTES = 40 * 1024 * 1024
 MAX_DOCX_BYTES = 40 * 1024 * 1024
+ANEXO_TITULO_PADRAO = "Edital"
 SESSION_IDLE_SECONDS = 30 * 60
 
 app = FastAPI(title="Publicador de Editais", docs_url=None, redoc_url=None)
@@ -1025,6 +1026,103 @@ async def _options(page: Page, field_name: str) -> list[dict[str, str | bool]]:
     )
 
 
+def _url_gerenciar(licitacao_id: str) -> str:
+    identifier = str(licitacao_id).strip()
+    if not identifier.isdigit():
+        raise ValueError("O identificador da licitação deve conter somente números.")
+    return f"{LICITACAO_URL}?id={identifier}"
+
+
+async def _carregar_opcoes_anexo(
+    page: Page,
+    licitacao_id: str,
+) -> list[dict[str, str | bool]]:
+    manage_url = _url_gerenciar(licitacao_id)
+    field_name = "ctl00$cphConteudoPagina$ddlTipoLicitacaoAnexo"
+    select = page.locator(f'select[name="{field_name}"]')
+
+    try:
+        await page.goto(manage_url, wait_until="domcontentloaded", timeout=30000)
+        try:
+            await page.wait_for_load_state("load", timeout=10000)
+        except PlaywrightTimeoutError:
+            pass
+
+        current = urlparse(page.url)
+        if (
+            (current.hostname or "").casefold() != "ecrie.com.br"
+            or current.path.casefold().rstrip("/") != urlparse(LICITACAO_URL).path.casefold().rstrip("/")
+        ):
+            raise RuntimeError(
+                f"O eCrie redirecionou a página de gerenciamento para {page.url}."
+            )
+
+        await select.wait_for(state="attached", timeout=20000)
+        await page.wait_for_function(
+            """(fieldName) => {
+                const select = Array.from(document.querySelectorAll("select"))
+                    .find((element) => element.name === fieldName);
+                return select && Array.from(select.options).some((option) =>
+                    String(option.value || "").trim() &&
+                    String(option.textContent || "").trim()
+                );
+            }""",
+            arg=field_name,
+            timeout=20000,
+        )
+
+        options = await _options(page, field_name)
+        print(
+            "[PUBLICADOR] OPCOES_ANEXO "
+            + json.dumps(
+                {
+                    "licitacao_id": licitacao_id,
+                    "requested_url": manage_url,
+                    "final_url": page.url,
+                    "page_title": await page.title(),
+                    "options_count": len(options),
+                    "options": options,
+                },
+                ensure_ascii=False,
+                default=str,
+            ),
+            flush=True,
+        )
+        return options
+    except Exception as exc:
+        diagnostic = {
+            "licitacao_id": licitacao_id,
+            "requested_url": manage_url,
+            "final_url": page.url if page and not page.is_closed() else None,
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+        }
+        if page and not page.is_closed():
+            try:
+                diagnostic["page_title"] = await page.title()
+                diagnostic["select_count"] = await select.count()
+                diagnostic["selects"] = await page.locator("select").evaluate_all(
+                    """(elements) => elements.map((element) => ({
+                        id: element.id || "",
+                        name: element.name || "",
+                        option_count: element.options.length,
+                        options: Array.from(element.options).slice(0, 30).map((option) => ({
+                            value: option.value,
+                            label: (option.textContent || "").trim()
+                        }))
+                    }))"""
+                )
+                diagnostic["body_excerpt"] = (await page.locator("body").inner_text())[:2500]
+            except Exception:
+                pass
+        print(
+            "[PUBLICADOR] ERRO_OPCOES_ANEXO "
+            + json.dumps(diagnostic, ensure_ascii=False, default=str),
+            flush=True,
+        )
+        return []
+
+
 async def _fill_rich_text(page: Page, field_name: str, value: str) -> None:
     locator = page.locator(f'textarea[name="{field_name}"]')
     await locator.wait_for(state="attached", timeout=20000)
@@ -1900,17 +1998,22 @@ async def cadastrar(
 
             session.licitacao_id = licitacao_id
             session.creation_pending = False
-            await page.goto(f"{LICITACAO_URL}?id={licitacao_id}", wait_until="domcontentloaded")
-            attachment_options = await _options(page, prefix + "ddlTipoLicitacaoAnexo")
-            if not attachment_options:
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"A licitação {licitacao_id} foi cadastrada, mas o eCrie não carregou as opções de anexo. Não cadastre novamente.",
-                )
+            manage_url = _url_gerenciar(licitacao_id)
+            attachment_options = await _carregar_opcoes_anexo(page, licitacao_id)
             return {
-                "status": "created",
+                "status": "created" if attachment_options else "created_options_pending",
                 "licitacao_id": licitacao_id,
+                "gerenciar_url": manage_url,
                 "attachment_options": attachment_options,
+                "message": (
+                    ""
+                    if attachment_options
+                    else (
+                        f"A licitação {licitacao_id} foi cadastrada. O eCrie ainda não disponibilizou "
+                        "as opções de anexo; o cadastro não será repetido. Use o link de gerenciamento "
+                        "ou tente recarregar as opções."
+                    )
+                ),
             }
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=exc.errors()) from exc
@@ -1918,6 +2021,37 @@ async def cadastrar(
             raise
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Falha ao cadastrar a licitação: {exc}") from exc
+
+
+@app.post("/api/opcoes-anexo")
+async def recarregar_opcoes_anexo(
+    x_publicador_token: str | None = Header(default=None),
+):
+    async with session.lock:
+        page = await _authorized_page(x_publicador_token)
+        if not session.licitacao_id:
+            raise HTTPException(
+                status_code=409,
+                detail="Não há uma licitação cadastrada nesta sessão para carregar os anexos.",
+            )
+
+        licitacao_id = session.licitacao_id
+        manage_url = _url_gerenciar(licitacao_id)
+        options = await _carregar_opcoes_anexo(page, licitacao_id)
+        return {
+            "status": "options_loaded" if options else "options_pending",
+            "licitacao_id": licitacao_id,
+            "gerenciar_url": manage_url,
+            "attachment_options": options,
+            "message": (
+                ""
+                if options
+                else (
+                    f"A licitação {licitacao_id} permanece cadastrada, mas o eCrie ainda não "
+                    "carregou as opções de anexo. Abra o gerenciamento pelo link e tente novamente."
+                )
+            ),
+        }
 
 
 @app.post("/api/anexar")
@@ -1949,7 +2083,7 @@ async def anexar(
             prefix = "ctl00$cphConteudoPagina$"
             await _fill(page, prefix + "txtDataAnexo", _formatar_data(attachment.data_anexo))
             await _fill(page, prefix + "txtHoraAnexo", attachment.hora_anexo)
-            await _fill(page, prefix + "txtTituloAnexo", attachment.titulo_anexo)
+            await _fill(page, prefix + "txtTituloAnexo", ANEXO_TITULO_PADRAO)
             await _fill(page, prefix + "txtObservacaoAnexo", attachment.observacao)
             await _select(page, prefix + "ddlTipoLicitacaoAnexo", attachment.tipo_anexo, required=True)
             visible = page.locator(f'input[name="{prefix}chkVisivelAnexo"]')
