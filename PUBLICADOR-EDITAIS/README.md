@@ -17,7 +17,7 @@ https://danihmorais.github.io/PUBLICADOR-EDITAIS/
 - x11vnc ligado somente em `127.0.0.1`; tráfego VNC encaminhado por WebSocket autenticado.
 - Cliente noVNC 1.5.0 incluído em `vendor/novnc/` e servido pelo próprio GitHub Pages.
 
-**Teste de autenticação manual:** o Chromium é iniciado por `subprocess.Popen`, sem `playwright.chromium.launch()`. O backend não controla a página enquanto o usuário seleciona estado/cidade, informa as credenciais e resolve o desafio. O endpoint CDP é consultado localmente para reconhecer a navegação do eCrie; o Playwright só se conecta ao navegador existente depois que a URL autenticada é detectada. Depois disso, a automação existente é usada nas etapas de cadastro e anexação.
+**Teste de autenticação manual:** o Chromium é iniciado por `subprocess.Popen`, sem `playwright.chromium.launch()`. O Playwright se conecta via CDP ao navegador do sistema para selecionar automaticamente São Paulo e São Francisco. O usuário informa as credenciais e resolve o desafio manualmente. A automação existente continua com a mesma sessão para as etapas de cadastro e anexação, depois que a URL autenticada é detectada.
 
 O GitHub Pages não executa Python ou Chrome. O backend da API precisa estar ativo no servidor Ubuntu.
 
@@ -85,6 +85,7 @@ O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o i
 - O Turnstile é resolvido pelo usuário na janela remota; não há bypass ou resolução automatizada.
 - O endpoint de início aceita apenas a origem do GitHub Pages e aplica intervalo entre inicializações. Use HTTPS no backend.
 - O uso de Chromium convencional é um teste diagnóstico, não uma garantia de aprovação do Cloudflare. A rede de saída, a configuração do navegador e as políticas do próprio eCrie ainda podem resultar em reprovação.
+- O enquadramento da janela é calculado a partir dos campos de login e do widget, deslocado para baixo, com zoom fixo e arraste desativado.
 - A conexão CDP continua sendo uma interface de depuração local; o fato de a automação só se conectar depois do login não garante que o portal aceite as ações automatizadas posteriores.
 - A aplicação foi construída a partir dos nomes dos campos observados nas requisições reais fornecidas. Respostas do eCrie e seletores podem variar.
 - A extração é heurística e depende de PDFs com camada de texto. Documentos digitalizados sem texto exigem preenchimento manual.
