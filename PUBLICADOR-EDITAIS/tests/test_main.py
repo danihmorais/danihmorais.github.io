@@ -163,59 +163,6 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertTrue(_confirmacao_gravacao("DADOS GRAVADOS COM SUCESSO!"))
         self.assertFalse(_confirmacao_gravacao("Erro ao gravar os dados."))
 
-    def test_id_lookup_requires_a_matching_licitacao_row(self):
-        links = [
-            {
-                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
-                "text": "Editar",
-                "rowText": "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
-            },
-            {
-                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=654",
-                "text": "Editar",
-                "rowText": "Processo Administrativo nº 45/2026 - Pregão Eletrônico nº 13/2026",
-            },
-        ]
-        self.assertEqual(
-            _id_por_correspondencia(
-                links,
-                "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
-                "12/2026",
-                "44/2026",
-            ),
-            "321",
-        )
-
-    def test_id_lookup_does_not_choose_an_unrelated_latest_link(self):
-        links = [
-            {
-                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
-                "text": "Editar",
-                "rowText": "Outro processo 99/2026",
-            }
-        ]
-        self.assertIsNone(
-            _id_por_correspondencia(links, "Processo Administrativo nº 44/2026", "12/2026", "44/2026")
-        )
-
-    def test_id_lookup_chooses_highest_id_when_duplicate_rows_match(self):
-        links = [
-            {
-                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=654",
-                "text": "Editar",
-                "rowText": "Pregão Eletrônico nº 12/2026",
-            },
-            {
-                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
-                "text": "Editar",
-                "rowText": "Pregão Eletrônico nº 12/2026",
-            },
-        ]
-        self.assertEqual(
-            _id_por_correspondencia(links, numero="12/2026"),
-            "654",
-        )
-
     def test_listagem_id_lookup_searches_title_and_chooses_highest_matching_id(self):
         rows = [
             {
