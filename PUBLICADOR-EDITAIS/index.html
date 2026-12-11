@@ -38,16 +38,18 @@
       <div class="remote-wrap" id="remote-wrap" hidden>
         <div class="remote-heading"><span><i class="live-dot"></i> Janela do eCrie</span><span id="remote-state">Aguardando login…</span><button type="button" id="logout-button" class="ghost">Encerrar sessão</button></div>
         <div class="remote-tools">
-          <span>Ampliação do formulário</span>
+          <span>Foco nos campos de login</span>
           <div class="remote-zoom-actions">
             <button type="button" id="remote-zoom-out" class="zoom-button" aria-label="Diminuir zoom" title="Diminuir zoom" disabled>−</button>
             <span id="remote-zoom-level" aria-live="polite">100%</span>
             <button type="button" id="remote-zoom-in" class="zoom-button" aria-label="Aumentar zoom" title="Aumentar zoom" disabled>+</button>
-            <button type="button" id="remote-zoom-reset" class="ghost" disabled>Restaurar</button>
+            <button type="button" id="remote-zoom-reset" class="ghost" disabled>Restaurar zoom</button>
+            <button type="button" id="remote-focus" class="ghost" disabled>Reenquadrar login</button>
+            <button type="button" id="remote-view-full" class="ghost" disabled>Tela inteira</button>
           </div>
         </div>
         <div class="remote-screen" id="remote-screen"></div>
-        <div class="remote-footer">Interaja com a janela acima normalmente. A sessão é encerrada ao encerrar a sessão do Publicador.</div>
+        <div class="remote-footer">A visualização inicial mostra usuário, senha e Cloudflare. Arraste para ajustar o enquadramento; conclua a verificação manualmente. A sessão é encerrada junto com o Publicador.</div>
       </div>
     </section>
     <section class="step-card locked" id="file-card">
