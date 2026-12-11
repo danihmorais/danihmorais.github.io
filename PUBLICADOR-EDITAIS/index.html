@@ -56,6 +56,10 @@
         <div class="upload-icon">↑</div><strong>Selecione ou arraste o edital em PDF</strong>
         <span>PDF de até 40 MB · leitura do texto do edital completo</span><div class="file-name" id="file-name"></div>
       </div>
+      <div class="pdf-reading" id="pdf-reading" role="status" aria-live="polite" hidden>
+        <span class="pdf-reading-spinner" aria-hidden="true"></span>
+        <span id="pdf-reading-message">Lendo o PDF…</span>
+      </div>
       <div class="form-grid">
         <label class="wide">Título da licitação<input id="titulo" disabled maxlength="250"></label>
         <label class="wide">Objeto<textarea id="objeto" rows="3" disabled></textarea></label>
