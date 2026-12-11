@@ -2,6 +2,10 @@ import RFB from "./vendor/novnc/core/rfb.js";
 
 const API_BASE = String(window.PUBLICADOR_CONFIG?.API_BASE_URL || "").replace(/\/+$/, "");
 const $ = (id) => document.getElementById(id);
+function setText(id, value) {
+  const element = $(id);
+  if (element) element.textContent = value;
+}
 const state = { token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full", pdfReading: false };
 
 async function api(path, options = {}) {
@@ -19,6 +23,10 @@ async function api(path, options = {}) {
 
 function notice(id, message, type = "") {
   const el = $(id);
+  if (!el) {
+    console.warn("[PUBLICADOR] Área de aviso indisponível:", id);
+    return;
+  }
   el.hidden = !message;
   el.className = "notice" + (type ? " " + type : "");
   el.textContent = message;
@@ -69,9 +77,14 @@ function setSelect(id, options, placeholder) {
 }
 
 function showCreatedSummary(message, manageUrl = "") {
-  $("created-summary").hidden = false;
-  $("created-summary-text").textContent = message;
+  const summary = $("created-summary");
   const link = $("manage-link");
+  if (!summary || !link) {
+    console.warn("[PUBLICADOR] Área de resumo do cadastro indisponível.");
+    return;
+  }
+  summary.hidden = false;
+  setText("created-summary-text", message);
   if (manageUrl) {
     link.href = manageUrl;
     link.textContent = "Abrir gerenciamento da licitação no eCrie";
@@ -97,10 +110,10 @@ function updateCreateButton() {
 
 function enableFileStep(connected) {
   state.authenticated = connected;
-  $("login-state").textContent = connected ? "Conectado" : "Desconectado";
+  setText("login-state", connected ? "Conectado" : "Desconectado");
   $("login-state").classList.toggle("ok", connected);
   $("file-card").classList.toggle("locked", !connected);
-  $("file-state").textContent = connected ? "Pronto para receber PDF" : "Aguardando conexão";
+  setText("file-state", connected ? "Pronto para receber PDF" : "Aguardando conexão");
   $("file-state").classList.toggle("ok", connected);
   for (const id of ["pdf-file","aviso-file","titulo","objeto","numero","processo","data","hora","data-sessao","hora-sessao","setor","tipo","status","ano","dotacao","valor"]) {
     $(id).disabled = !connected;
@@ -248,7 +261,7 @@ async function pollStatus() {
       $("login-form").hidden = false;
       $("logout-button").hidden = true;
       $("login-button").disabled = false;
-      $("login-button").textContent = "Acessar eCrie";
+      setText("login-button", "Acessar eCrie");
       enableFileStep(false);
       notice("login-notice", result.message || "A sessão do eCrie expirou. Inicie outra sessão.", "error");
     } else if (!result.authenticated && result.message) {
@@ -265,7 +278,7 @@ async function pollStatus() {
       $("logout-button").hidden = true;
       enableFileStep(false);
       $("login-button").disabled = false;
-      $("login-button").textContent = "Acessar eCrie";
+      setText("login-button", "Acessar eCrie");
       notice("login-notice", "A sessão do Publicador expirou. Inicie outra sessão.", "error");
     }
   }
@@ -280,7 +293,7 @@ $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!API_BASE) return;
   $("login-button").disabled = true;
-  $("login-button").textContent = "Conectando…";
+  setText("login-button", "Conectando…");
   notice(
     "login-notice",
     "Conectando ao portal. Conclua o acesso na tela exibida."
@@ -290,12 +303,12 @@ $("login-form").addEventListener("submit", async (event) => {
     state.token = result.token;
     createRemoteViewer(result.token, result.focus);
     notice("login-notice", result.message, "info");
-    $("login-button").textContent = "Aguardando acesso…";
+    setText("login-button", "Aguardando acesso…");
     state.polling = setInterval(pollStatus, 1800);
     await pollStatus();
   } catch (error) {
     $("login-button").disabled = false;
-    $("login-button").textContent = "Acessar eCrie";
+    setText("login-button", "Acessar eCrie");
     notice("login-notice", error.message, "error");
   }
 });
@@ -315,13 +328,13 @@ async function usePdf(file) {
   state.pdfReading = true;
   $("data").value = todayISO();
   $("hora").value = currentPublicationHour();
-  $("file-name").textContent = file.name;
+  setText("file-name", file.name);
   $("titulo-anexo").value = file.name.replace(/\.pdf$/i, "");
   $("data-anexo").value = todayISO();
   $("pdf-file").disabled = true;
   $("file-card").setAttribute("aria-busy", "true");
   $("pdf-reading").hidden = false;
-  $("pdf-reading-message").textContent = "Lendo o PDF, extraindo os dados e identificando a modalidade. Aguarde…";
+  setText("pdf-reading-message", "Lendo o PDF, extraindo os dados e identificando a modalidade. Aguarde…");
   $("create-button").disabled = true;
   notice("create-notice", "");
 
@@ -365,7 +378,7 @@ async function usePdf(file) {
 
 function useAvisoWord(file) {
   state.avisoFile = null;
-  $("aviso-file-name").textContent = "";
+  setText("aviso-file-name", "");
   notice("aviso-notice", "");
 
   if (!file) {
@@ -386,7 +399,7 @@ function useAvisoWord(file) {
   }
 
   state.avisoFile = file;
-  $("aviso-file-name").textContent = file.name;
+  setText("aviso-file-name", file.name);
   notice(
     "aviso-notice",
     "AVISO selecionado. O conteúdo será inserido no cadastro preservando negritos, itálicos, sublinhados, alinhamentos e tabelas.",
@@ -444,7 +457,7 @@ $("create-button").addEventListener("click", async () => {
     return;
   }
   $("create-button").disabled = true;
-  $("create-button").textContent = "Cadastrando…";
+  setText("create-button", "Cadastrando…");
   notice("create-notice", "Enviando o cadastro da licitação ao eCrie…");
   const form = new FormData();
   form.append("metadata_json", JSON.stringify(metadata));
@@ -455,7 +468,7 @@ $("create-button").addEventListener("click", async () => {
       state.licitacaoId = null;
       showCreatedSummary(result.message);
       $("create-button").disabled = true;
-      $("create-button").textContent = "Cadastro enviado · confira no eCrie";
+      setText("create-button", "Cadastro enviado · confira no eCrie");
       notice("create-notice", result.message, "info");
       return;
     }
@@ -465,7 +478,7 @@ $("create-button").addEventListener("click", async () => {
       result.gerenciar_url
     );
     $("attachment-card").classList.remove("locked");
-    $("attachment-state").textContent = "Licitação cadastrada";
+    setText("attachment-state", "Licitação cadastrada");
     $("attachment-state").classList.add("ok");
     const optionsLoaded = updateAttachmentOptions(result.attachment_options);
     for (const id of ["titulo-anexo","data-anexo","hora-anexo","observacao-anexo"]) $(id).disabled = false;
@@ -477,9 +490,9 @@ $("create-button").addEventListener("click", async () => {
   } catch (error) {
     notice("create-notice", error.message, "error");
     if (error.message.includes("identificador não foi confirmado") || error.message.includes("não retornou o identificador")) {
-      $("create-button").textContent = "Cadastro enviado · confira o navegador";
+      setText("create-button", "Cadastro enviado · confira o navegador");
     } else {
-      $("create-button").textContent = "Cadastrar licitação";
+      setText("create-button", "Cadastrar licitação");
       updateCreateButton();
     }
   }
@@ -488,6 +501,7 @@ $("create-button").addEventListener("click", async () => {
 $("reload-attachment-options").addEventListener("click", async () => {
   if (!state.licitacaoId) return;
   const button = $("reload-attachment-options");
+  if (!button) return;
   button.disabled = true;
   button.textContent = "Carregando opções…";
   notice("attachment-notice", "Abrindo o gerenciamento da licitação e consultando novamente os tipos de anexo…");
@@ -521,7 +535,7 @@ $("attach-button").addEventListener("click", async () => {
     return;
   }
   $("attach-button").disabled = true;
-  $("attach-button").textContent = "Enviando PDF…";
+  setText("attach-button", "Enviando PDF…");
   notice("attachment-notice", "Anexando o PDF à licitação cadastrada…");
   const form = new FormData();
   form.append("metadata_json", JSON.stringify(metadata));
@@ -530,18 +544,18 @@ $("attach-button").addEventListener("click", async () => {
     const result = await api("/api/anexar", { method: "POST", body: form });
     if (result.status === "attached") {
       notice("attachment-notice", "PDF " + result.filename + " enviado para a licitação " + result.licitacao_id + ".", "success");
-      $("attachment-state").textContent = "PDF enviado";
+      setText("attachment-state", "PDF enviado");
       $("attachment-state").classList.add("ok");
-      $("attach-button").textContent = "PDF enviado";
+      setText("attach-button", "PDF enviado");
     } else {
       notice("attachment-notice", result.message, "info");
       $("attach-button").disabled = true;
-      $("attach-button").textContent = "Envio submetido · confira no eCrie";
+      setText("attach-button", "Envio submetido · confira no eCrie");
     }
   } catch (error) {
     notice("attachment-notice", error.message, "error");
     $("attach-button").disabled = false;
-    $("attach-button").textContent = "Tentar anexar novamente";
+    setText("attach-button", "Tentar anexar novamente");
   }
 });
 
@@ -557,28 +571,28 @@ async function endSession() {
   state.avisoFile = null;
   state.licitacaoId = null;
   $("login-button").disabled = false;
-  $("login-button").textContent = "Acessar eCrie";
+  setText("login-button", "Acessar eCrie");
   $("login-form").hidden = false;
   $("logout-button").hidden = true;
   $("remote-wrap").hidden = true;
-  $("file-name").textContent = "";
+  setText("file-name", "");
   $("pdf-file").value = "";
   $("aviso-file").value = "";
-  $("aviso-file-name").textContent = "";
+  setText("aviso-file-name", "");
   notice("aviso-notice", "");
   $("created-summary").hidden = true;
-  $("created-summary-text").textContent = "";
+  setText("created-summary-text", "");
   $("manage-link").hidden = true;
   $("manage-link").removeAttribute("href");
   $("reload-attachment-options").hidden = true;
   $("reload-attachment-options").disabled = false;
-  $("reload-attachment-options").textContent = "Recarregar opções de anexo";
+  setText("reload-attachment-options", "Recarregar opções de anexo");
   $("titulo-anexo").value = "";
   $("attachment-card").classList.add("locked");
-  $("attachment-state").textContent = "Aguardando cadastro";
+  setText("attachment-state", "Aguardando cadastro");
   $("attachment-state").classList.remove("ok");
   $("attach-button").disabled = true;
-  $("attach-button").textContent = "Anexar PDF à licitação";
+  setText("attach-button", "Anexar PDF à licitação");
   enableFileStep(false);
   notice("login-notice", "Acesso encerrado.", "info");
 }
