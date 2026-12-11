@@ -17,7 +17,7 @@ import unicodedata
 import urllib.request
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -1482,13 +1482,18 @@ async def _pesquisar_lista_licitacoes(
                         ? cellTexts[titleIndex]
                         : rowText;
                     let id = "";
+                    let idSource = "";
                     const directId = row.getAttribute("data-licitacao-id") ||
                         row.getAttribute("data-id") ||
                         row.querySelector("[data-licitacao-id]")?.getAttribute("data-licitacao-id") ||
                         row.querySelector("[data-id]")?.getAttribute("data-id") || "";
-                    if (/^\\d+$/.test(directId)) id = directId;
+                    if (/^\\d+$/.test(directId)) {
+                        id = directId;
+                        idSource = "data_attribute";
+                    }
                     if (!id && idIndex >= 0 && /^\\d+$/.test(cellTexts[idIndex] || "")) {
                         id = cellTexts[idIndex];
+                        idSource = "id_column";
                     }
                     if (!id) {
                         const hidden = Array.from(row.querySelectorAll('input[type="hidden"]'))
@@ -1496,7 +1501,10 @@ async def _pesquisar_lista_licitacoes(
                                 /licit|(^|[_$])id([_$]|$)/i.test((element.name || "") + " " + (element.id || "")) &&
                                 /^\\d+$/.test(element.value || "")
                             );
-                        if (hidden) id = hidden.value;
+                        if (hidden) {
+                            id = hidden.value;
+                            idSource = "hidden_identifier_field";
+                        }
                     }
                     const links = Array.from(row.querySelectorAll("a[href]")).map(anchor => {
                         let href = anchor.getAttribute("href") || "";
@@ -1504,7 +1512,10 @@ async def _pesquisar_lista_licitacoes(
                             const url = new URL(anchor.href, location.href);
                             for (const [key, value] of url.searchParams.entries()) {
                                 if (/^(id|idlicitacao|licitacaoid|id_licitacao)$/i.test(key) &&
-                                    /^\\d+$/.test(value) && !id) id = value;
+                                    /^\\d+$/.test(value) && !id) {
+                                    id = value;
+                                    idSource = "link_query:" + key;
+                                }
                             }
                             href = url.pathname + url.search;
                         } catch {}
@@ -1523,18 +1534,24 @@ async def _pesquisar_lista_licitacoes(
                         const match = actions.match(
                             /(?:idlicitacao|licitacaoid|id_licitacao|\\bid)\\D{0,16}(\\d+)/i
                         );
-                        if (match) id = match[1];
+                        if (match) {
+                            id = match[1];
+                            idSource = "row_action";
+                        }
                     }
                     if (!id && /^\\d+$/.test(cellTexts[0] || "")) {
                         id = cellTexts[0];
+                        idSource = "first_cell_fallback";
                     }
                     output.push({
                         title,
                         rowText,
                         id,
+                        idSource,
                         headers,
                         cells: cellTexts,
                         rowOnclick: row.getAttribute("onclick") || "",
+                        actionHandlers: actions,
                         links
                     });
                 }
