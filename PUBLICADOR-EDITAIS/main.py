@@ -462,7 +462,7 @@ class BrowserSession:
         if not self.page or self.page.is_closed():
             return None
         last_focus = None
-        for _ in range(10):
+        for _ in range(12):
             try:
                 focus = await self.page.evaluate("""() => {
                     const visible = (element) => {
@@ -473,6 +473,7 @@ class BrowserSession:
                             style.visibility !== "hidden" &&
                             Number(style.opacity) !== 0;
                     };
+
                     const fields = Array.from(document.querySelectorAll(
                         'input[id$="txtUsuario"], input[name$="txtUsuario"], ' +
                         'input[id$="txtPalavra"], input[name$="txtPalavra"]'
@@ -481,7 +482,7 @@ class BrowserSession:
 
                     const challenges = Array.from(document.querySelectorAll(
                         'iframe, .cf-turnstile, .g-recaptcha, [data-sitekey], ' +
-                        '[id*="captcha" i], [class*="captcha" i]'
+                        '[id*="captcha" i], [class*="captcha" i], [id*="turnstile" i]'
                     )).filter((element) => {
                         const identity = [
                             element.getAttribute("src") || "",
@@ -504,96 +505,42 @@ class BrowserSession:
                             /acessar|entrar|login/.test(label);
                     }).slice(0, 1);
 
-                    const fieldsBounds = fields.map((field) => field.getBoundingClientRect());
-                    const fieldsLeft = Math.min(...fieldsBounds.map((rect) => rect.left));
-                    const fieldsTop = Math.min(...fieldsBounds.map((rect) => rect.top));
-                    const fieldsRight = Math.max(...fieldsBounds.map((rect) => rect.right));
-                    const fieldsBottom = Math.max(...fieldsBounds.map((rect) => rect.bottom));
-                    const fieldsCenterX = (fieldsLeft + fieldsRight) / 2;
                     const branding = Array.from(document.querySelectorAll(
                         'img, svg, [role="img"], [class*="logo" i], [id*="logo" i], ' +
                         '[class*="brasao" i], [id*="brasao" i]'
                     )).filter((element) => {
-                        const identity = [
-                            element.getAttribute("src") || "",
-                            element.getAttribute("alt") || "",
-                            element.getAttribute("title") || "",
-                            element.getAttribute("id") || "",
-                            element.getAttribute("class") || "",
-                            element.getAttribute("aria-label") || ""
-                        ].join(" ").toLowerCase();
                         const rect = element.getBoundingClientRect();
-                        const horizontalDistance = Math.max(
-                            fieldsLeft - rect.right,
-                            rect.left - fieldsRight,
-                            0
-                        );
-                        const verticalDistance = Math.max(
-                            fieldsTop - rect.bottom,
-                            rect.top - fieldsBottom,
-                            0
-                        );
-                        const nearLoginFields =
-                            Math.hypot(horizontalDistance, verticalDistance) <= 460;
-                        return visible(element) && (
-                            /logo|bras[aã]o|coat.?of.?arms|prefeitura|municipal|sao[-_\s]?francisco/.test(identity) ||
-                            (element.tagName === "IMG" && nearLoginFields)
-                        );
-                    });
-
-                    const fieldLabels = fields.flatMap((field) =>
-                        Array.from(field.labels || []).filter(visible)
-                    );
-                    const heading = Array.from(document.querySelectorAll(
-                        "h1, h2, h3, [role='heading']"
-                    )).filter((element) => {
-                        const label = (element.innerText || element.textContent || "").trim();
-                        return visible(element) &&
-                            /prefeitura|s[aã]o francisco|acesso ao sistema|autentica[cç][aã]o|login/i.test(label);
+                        return visible(element) && rect.left < 620 && rect.top < 420;
                     });
 
                     const elements = Array.from(new Set([
                         ...branding,
-                        ...heading,
-                        ...fieldLabels,
                         ...fields,
                         ...challenges,
                         ...submit
                     ]));
-                    const rects = elements.map((element) => {
-                        const rect = element.getBoundingClientRect();
-                        return {
-                            left: rect.left,
-                            top: rect.top,
-                            right: rect.right,
-                            bottom: rect.bottom
-                        };
-                    });
-                    const left = Math.min(...rects.map((rect) => rect.left));
-                    const top = Math.min(...rects.map((rect) => rect.top));
-                    const right = Math.max(...rects.map((rect) => rect.right));
-                    const bottom = Math.max(...rects.map((rect) => rect.bottom));
-                    const viewportWidth = window.innerWidth ||
-                        document.documentElement.clientWidth;
-                    const viewportHeight = window.innerHeight ||
-                        document.documentElement.clientHeight;
-                    const chromeLeft = Math.max(0, (1440 - viewportWidth) / 2);
-                    const chromeTop = Math.max(0, 900 - viewportHeight);
-                    const paddingX = 30;
-                    const paddingY = 34;
-                    const x = Math.max(0, Math.floor(left + chromeLeft - paddingX));
-                    const y = Math.max(0, Math.floor(top + chromeTop - paddingY));
-                    const rightEdge = Math.min(
-                        1440, Math.ceil(right + chromeLeft + paddingX)
-                    );
-                    const bottomEdge = Math.min(
-                        900, Math.ceil(bottom + chromeTop + paddingY)
-                    );
+
+                    const rects = elements.map((element) => element.getBoundingClientRect());
+                    const top = Math.min(...rects.map((r) => r.top));
+                    const bottom = Math.max(...rects.map((r) => r.bottom));
+
+                    const whiteColumnRight = 635;
+                    const chromeBarHeight = window.outerHeight - window.innerHeight;
+                    const offsetY = chromeBarHeight > 0 ? chromeBarHeight : 82;
+
+                    const x = 0;
+                    const y = Math.max(0, Math.floor(offsetY + top - 28));
+                    const width = whiteColumnRight;
+
+                    const extraBottomForCloudflare = challenges.length > 0 ? 45 : 135;
+                    const targetBottom = offsetY + bottom + extraBottomForCloudflare;
+                    const height = Math.max(1, Math.min(900 - y, Math.ceil(targetBottom - y)));
+
                     return {
                         x,
                         y,
-                        width: Math.max(1, rightEdge - x),
-                        height: Math.max(1, bottomEdge - y),
+                        width,
+                        height,
                         has_challenge: challenges.length > 0,
                         has_branding: branding.length > 0,
                         field_count: fields.length,
@@ -609,7 +556,7 @@ class BrowserSession:
                     return focus
             await asyncio.sleep(0.5)
         return last_focus
-
+    
     async def _watch_idle(self, session_token: str) -> None:
         try:
             while self.token == session_token:
