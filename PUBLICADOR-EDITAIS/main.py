@@ -263,7 +263,10 @@ class BrowserSession:
                 page = next(
                     (
                         candidate for candidate in pages
-                        if (urlparse(candidate.url).hostname or "").casefold().endswith("ecrie.com.br")
+                        if (
+                            (urlparse(candidate.url).hostname or "").casefold() == "ecrie.com.br"
+                            or (urlparse(candidate.url).hostname or "").casefold().endswith(".ecrie.com.br")
+                        )
                     ),
                     None,
                 )
@@ -281,6 +284,82 @@ class BrowserSession:
             except Exception:
                 pass
             raise
+
+    async def _select_login_location(self) -> None:
+        if not self.page or self.page.is_closed():
+            raise RuntimeError("A aba do eCrie não está disponível para selecionar o município.")
+
+        estado = self.page.locator("#ddlEstados")
+        cidade = self.page.locator("#ddlCidades")
+        await estado.wait_for(state="visible", timeout=30000)
+
+        estado_atual = await estado.input_value()
+        if estado_atual != "25":
+            async with self.page.expect_navigation(
+                wait_until="domcontentloaded",
+                timeout=30000,
+            ):
+                await estado.select_option(value="25")
+
+        await self.page.wait_for_function(
+            """() => {
+                const select = document.querySelector("#ddlCidades");
+                return select && Array.from(select.options).some(
+                    option => option.value === "saofrancisco"
+                );
+            }""",
+            timeout=30000,
+        )
+
+        cidade_atual = await cidade.input_value()
+        if cidade_atual != "saofrancisco":
+            async with self.page.expect_navigation(
+                wait_until="domcontentloaded",
+                timeout=30000,
+            ):
+                await cidade.select_option(value="saofrancisco")
+
+        usuario = self.page.locator(
+            'input[id$="txtUsuario"], input[name$="txtUsuario"]'
+        ).first
+        senha = self.page.locator(
+            'input[id$="txtPalavra"], input[name$="txtPalavra"]'
+        ).first
+
+        try:
+            await usuario.wait_for(state="visible", timeout=30000)
+            await senha.wait_for(state="visible", timeout=30000)
+        except PlaywrightTimeoutError as exc:
+            diagnostico = await self.page.evaluate("""() => ({
+                url: location.href,
+                titulo: document.title,
+                estados: document.querySelector("#ddlEstados")?.value || "",
+                cidades: document.querySelector("#ddlCidades")?.value || "",
+                inputs: Array.from(document.querySelectorAll("input")).map(el => ({
+                    type: el.type,
+                    id: el.id,
+                    name: el.name,
+                    visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+                })),
+                iframes: Array.from(document.querySelectorAll("iframe")).map(el => ({
+                    src: el.src,
+                    title: el.title
+                }))
+            })""")
+            print(
+                f"[PUBLICADOR] Login não apareceu após selecionar estado/cidade: {diagnostico}",
+                flush=True,
+            )
+            raise RuntimeError(
+                "São Paulo e São Francisco foram selecionados, mas os campos de login "
+                "não apareceram. Consulte o diagnóstico nos logs do backend."
+            ) from exc
+
+        print(
+            "[PUBLICADOR] Localidade selecionada automaticamente: "
+            "São Paulo (25) / São Francisco (saofrancisco).",
+            flush=True,
+        )
 
     async def start_login(self) -> str:
         await self.close()
@@ -339,12 +418,14 @@ class BrowserSession:
             start_new_session=True,
         )
         await self._wait_for_chromium()
+        await self._connect_automation()
+        await self._select_login_location()
+        self.login_focus = await self._measure_login_focus()
 
         self.status_message = (
-            "Chromium convencional aberto. Na janela remota, selecione São Paulo e "
-            "São Francisco, informe usuário e senha, resolva o desafio Cloudflare e "
-            "clique em Acessar. A automação só será conectada depois que o eCrie "
-            "abrir uma página autenticada."
+            "São Paulo e São Francisco já foram selecionados. Na janela remota, "
+            "informe usuário e senha, resolva o desafio Cloudflare e clique em Acessar. "
+            "O Playwright não preencherá credenciais nem resolverá o desafio."
         )
         self.authenticated = False
         self.licitacao_id = None
@@ -416,7 +497,7 @@ class BrowserSession:
                         document.documentElement.clientHeight;
                     const chromeLeft = Math.max(0, (1440 - viewportWidth) / 2);
                     const chromeTop = Math.max(0, 900 - viewportHeight);
-                    const padding = 34;
+                    const padding = 26;
                     const x = Math.max(0, Math.floor(left + chromeLeft - padding));
                     const y = Math.max(0, Math.floor(top + chromeTop - padding));
                     const rightEdge = Math.min(
