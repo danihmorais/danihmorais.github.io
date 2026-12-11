@@ -19,7 +19,7 @@ PROCESSO ADMINISTRATIVO Nº 44/2026
 SESSÃO PÚBLICA: a partir das 09h30min do dia 23/12/2026.
 """
         first_page = """
-OBJETO:
+1. OBJETO:
 Contratação de empresa para fornecimento de materiais de expediente
 para atender às necessidades das unidades municipais.
 O fornecimento deverá ocorrer de forma parcelada, conforme solicitações
