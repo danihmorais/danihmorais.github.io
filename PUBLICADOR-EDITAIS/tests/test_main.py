@@ -47,7 +47,7 @@ VALOR ESTIMADO TOTAL DA CONTRATAÇÃO: R$ 607.820,99
             "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
         )
         self.assertEqual(result["numero"], "12")
-        self.assertEqual(result["processo"], "44")
+        self.assertEqual(result["processo"], "44/2026")
         self.assertEqual(result["tipo"], "Pregão Eletrônico")
         self.assertIn("Contratação de empresa", result["objeto"])
         self.assertIn("fornecimento deverá ocorrer de forma parcelada", result["objeto"])
@@ -64,7 +64,7 @@ PROCESSO ADMINISTRATIVO: Nº 100/2026
         result = extrair_campos_pdf(text, "edital.pdf")
         self.assertEqual(result["numero"], "123")
         self.assertEqual(result["tipo"], "Dispensa Eletrônica")
-        self.assertEqual(result["processo"], "100")
+        self.assertEqual(result["processo"], "100/2026")
         self.assertEqual(
             result["titulo"],
             "Processo Administrativo nº 100/2026 - Dispensa nº 123/2026",
@@ -118,7 +118,7 @@ PROCESSO ADMINISTRATIVO: Nº 100/2026
         self.assertEqual(result["tipo"], "Dispensa")
 
 
-    def test_ignores_numbers_outside_the_two_or_three_digit_format(self):
+    def test_ignores_long_modality_number_but_keeps_process_year(self):
         result = extrair_campos_pdf(
             """
 PREGÃO ELETRÔNICO Nº 12345/2026
@@ -127,10 +127,10 @@ PROCESSO ADMINISTRATIVO Nº 1234/2026
             "edital.pdf",
         )
         self.assertEqual(result["numero"], "")
-        self.assertEqual(result["processo"], "")
+        self.assertEqual(result["processo"], "1234/2026")
         self.assertEqual(
             result["titulo"],
-            "Processo Administrativo nº XX/XXXX - Pregão Eletrônico nº XX/XXXX",
+            "Processo Administrativo nº 1234/2026 - Pregão Eletrônico nº XX/XXXX",
         )
 
 
@@ -322,6 +322,15 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
             data_anexo="11/12/2026",
         )
         self.assertEqual(attachment.titulo_anexo, "edital-proteses-dentarias")
+
+
+    def test_publicador_uses_logo_png_for_brand_and_favicon(self):
+        app_dir = Path(__file__).resolve().parents[1]
+        page = (app_dir / "index.html").read_text(encoding="utf-8")
+
+        self.assertIn('href="./assets/logo.png"', page)
+        self.assertIn('src="./assets/logo.png"', page)
+        self.assertTrue((app_dir / "assets" / "logo.png").is_file())
 
     def test_system_chromium_uses_local_debugging_and_temporary_profile(self):
         profile = Path("/tmp/publicador-test-profile")
