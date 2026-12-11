@@ -445,7 +445,7 @@ class BrowserSession:
             flush=True,
         )
 
-        self.status_message = "Informe suas credenciais e conclua a verificação de segurança para continuar."
+        self.status_message = "Aguardando autenticação no eCrie."
         self.authenticated = False
         self.licitacao_id = None
         self.creation_pending = False
@@ -616,7 +616,7 @@ class BrowserSession:
             )
             if not authenticated_target:
                 self.authenticated = False
-                self.status_message = "Conclua o login no eCrie para continuar."
+                self.status_message = "Aguardando autenticação no eCrie."
                 return False
 
             try:
@@ -637,7 +637,7 @@ class BrowserSession:
             self.status_message = "Acesso conectado ao eCrie."
             self.touch()
         else:
-            self.status_message = "Conclua o login no eCrie para continuar."
+            self.status_message = "Aguardando autenticação no eCrie."
         return self.authenticated
 
 
