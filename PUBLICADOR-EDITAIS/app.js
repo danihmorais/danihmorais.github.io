@@ -217,7 +217,7 @@ async function pollStatus() {
       state.token = null;
       $("remote-wrap").hidden = true;
       $("login-button").disabled = false;
-      $("login-button").textContent = "Abrir nova sessão do eCrie";
+      $("login-button").textContent = "Abrir Chromium convencional";
       enableFileStep(false);
       notice("login-notice", result.message || "A sessão do eCrie expirou. Inicie outra sessão.", "error");
     } else if (!result.authenticated && result.message) {
@@ -232,7 +232,7 @@ async function pollStatus() {
       state.token = null;
       enableFileStep(false);
       $("login-button").disabled = false;
-      $("login-button").textContent = "Abrir nova sessão do eCrie";
+      $("login-button").textContent = "Abrir Chromium convencional";
       notice("login-notice", "A sessão do Publicador expirou. Inicie outra sessão.", "error");
     }
   }
@@ -246,29 +246,23 @@ function stopPolling() {
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!API_BASE) return;
-  const usuario = $("usuario").value.trim();
-  const senha = $("senha").value;
-  if (!usuario || !senha) return;
   $("login-button").disabled = true;
-  $("login-button").textContent = "Iniciando navegador…";
-  notice("login-notice", "Preparando uma janela segura do navegador no servidor…");
+  $("login-button").textContent = "Iniciando Chromium…";
+  notice(
+    "login-notice",
+    "Iniciando o navegador convencional do Ubuntu. O login e a verificação serão feitos manualmente na janela remota."
+  );
   try {
-    const result = await api("/api/iniciar", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ usuario, senha })
-    });
-    $("senha").value = "";
+    const result = await api("/api/iniciar", { method: "POST" });
     state.token = result.token;
     createRemoteViewer(result.token, result.focus);
     notice("login-notice", result.message, "info");
-    $("login-button").textContent = "Aguardando login…";
+    $("login-button").textContent = "Aguardando login manual…";
     state.polling = setInterval(pollStatus, 1800);
     await pollStatus();
   } catch (error) {
     $("login-button").disabled = false;
-    $("login-button").textContent = "Abrir janela do eCrie";
-    $("senha").value = "";
+    $("login-button").textContent = "Abrir Chromium convencional";
     notice("login-notice", error.message, "error");
   }
 });
@@ -422,7 +416,6 @@ async function endSession() {
   state.licitacaoId = null;
   state.remoteFocus = null;
   state.remoteViewMode = "full";
-  $("senha").value = "";
   $("login-button").disabled = false;
   $("login-button").textContent = "Abrir janela do eCrie";
   $("remote-wrap").hidden = true;
