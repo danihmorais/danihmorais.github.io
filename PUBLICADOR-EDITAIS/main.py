@@ -46,6 +46,7 @@ class BrowserSession:
         self.creation_pending = False
         self.attachment_pending = False
         self.status_message = "Aguardando autenticação."
+        self.login_focus: dict[str, int | float | bool] | None = None
         self.last_activity = time.monotonic()
         self.lock = asyncio.Lock()
         self.cleanup_task: asyncio.Task | None = None
@@ -66,6 +67,7 @@ class BrowserSession:
         self.licitacao_id = None
         self.creation_pending = False
         self.attachment_pending = False
+        self.login_focus = None
         if self.browser:
             try:
                 await self.browser.close()
@@ -267,6 +269,7 @@ class BrowserSession:
 
         await usuario.fill(username)
         await senha.fill(password)
+        self.login_focus = await self._measure_login_focus()
         self.status_message = (
             "Janela do eCrie aberta. Conclua a verificação do Cloudflare, se aparecer, "
             "e clique em Acessar dentro da janela exibida."
@@ -278,6 +281,94 @@ class BrowserSession:
         self.touch()
         self.cleanup_task = asyncio.create_task(self._watch_idle(self.token))
         return self.token
+
+
+    async def _measure_login_focus(self) -> dict[str, int | float | bool] | None:
+        if not self.page or self.page.is_closed():
+            return None
+        last_focus = None
+        for _ in range(10):
+            try:
+                focus = await self.page.evaluate("""() => {
+                    const visible = (element) => {
+                        const rect = element.getBoundingClientRect();
+                        const style = getComputedStyle(element);
+                        return rect.width > 2 && rect.height > 2 &&
+                            style.display !== "none" &&
+                            style.visibility !== "hidden" &&
+                            Number(style.opacity) !== 0;
+                    };
+                    const fields = Array.from(document.querySelectorAll(
+                        'input[id$="txtUsuario"], input[name$="txtUsuario"], ' +
+                        'input[id$="txtPalavra"], input[name$="txtPalavra"]'
+                    )).filter(visible);
+                    if (fields.length < 2) return null;
+                    const challenges = Array.from(document.querySelectorAll(
+                        'iframe, .cf-turnstile, [data-sitekey]'
+                    )).filter((element) => {
+                        const identity = [
+                            element.getAttribute("src") || "",
+                            element.getAttribute("title") || "",
+                            element.getAttribute("id") || "",
+                            element.getAttribute("class") || ""
+                        ].join(" ").toLowerCase();
+                        return visible(element) &&
+                            /cloudflare|turnstile|cf-chl|challenge/.test(identity);
+                    });
+                    const submit = Array.from(document.querySelectorAll(
+                        'input[type="submit"], button'
+                    )).filter((element) => {
+                        const label = (
+                            element.value || element.textContent || ""
+                        ).trim().toLowerCase();
+                        return visible(element) &&
+                            /acessar|entrar|login/.test(label);
+                    }).slice(0, 1);
+                    const elements = [...fields, ...challenges, ...submit];
+                    const rects = elements.map((element) => {
+                        const rect = element.getBoundingClientRect();
+                        return {
+                            left: rect.left,
+                            top: rect.top,
+                            right: rect.right,
+                            bottom: rect.bottom
+                        };
+                    });
+                    const left = Math.min(...rects.map((rect) => rect.left));
+                    const top = Math.min(...rects.map((rect) => rect.top));
+                    const right = Math.max(...rects.map((rect) => rect.right));
+                    const bottom = Math.max(...rects.map((rect) => rect.bottom));
+                    const viewportWidth = window.innerWidth ||
+                        document.documentElement.clientWidth;
+                    const viewportHeight = window.innerHeight ||
+                        document.documentElement.clientHeight;
+                    const chromeLeft = Math.max(0, (1440 - viewportWidth) / 2);
+                    const chromeTop = Math.max(0, 900 - viewportHeight);
+                    const padding = 34;
+                    const x = Math.max(0, Math.floor(left + chromeLeft - padding));
+                    const y = Math.max(0, Math.floor(top + chromeTop - padding));
+                    const rightEdge = Math.min(
+                        1440, Math.ceil(right + chromeLeft + padding)
+                    );
+                    const bottomEdge = Math.min(
+                        900, Math.ceil(bottom + chromeTop + padding)
+                    );
+                    return {
+                        x,
+                        y,
+                        width: Math.max(1, rightEdge - x),
+                        height: Math.max(1, bottomEdge - y),
+                        has_challenge: challenges.length > 0
+                    };
+                }""")
+            except Exception:
+                return last_focus
+            if focus:
+                last_focus = focus
+                if focus.get("has_challenge"):
+                    return focus
+            await asyncio.sleep(0.5)
+        return last_focus
 
     async def _watch_idle(self, session_token: str) -> None:
         try:
@@ -496,6 +587,7 @@ async def iniciar(credentials: Credentials, origin: str | None = Header(default=
                 "token": token,
                 "message": session.status_message,
                 "viewer": "remote",
+                "focus": session.login_focus,
             }
         except Exception as exc:
             credentials.senha = ""
@@ -519,6 +611,18 @@ async def status(x_publicador_token: str | None = Header(default=None)):
         "message": session.status_message,
         "licitacao_id": session.licitacao_id,
     }
+
+
+@app.get("/api/foco-login")
+async def foco_login(x_publicador_token: str | None = Header(default=None)):
+    if not session.authorized(x_publicador_token):
+        raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
+    async with session.lock:
+        focus = await session._measure_login_focus()
+        if focus:
+            session.login_focus = focus
+            session.touch()
+        return {"focus": focus}
 
 
 @app.websocket("/api/remote/{token}")
