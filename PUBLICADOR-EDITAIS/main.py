@@ -23,6 +23,10 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebS
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 from pypdf import PdfReader
+from docx import Document as WordDocument
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.table import Table as WordTable
+from docx.text.paragraph import Paragraph as WordParagraph
 from playwright.async_api import Browser, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError, async_playwright
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -32,6 +36,7 @@ ECRIE_CITY_VALUE = "saofrancisco"
 LICITACAO_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx"
 ALLOWED_ORIGIN = "https://danihmorais.github.io"
 MAX_PDF_BYTES = 40 * 1024 * 1024
+MAX_DOCX_BYTES = 40 * 1024 * 1024
 SESSION_IDLE_SECONDS = 30 * 60
 
 app = FastAPI(title="Publicador de Editais", docs_url=None, redoc_url=None)
@@ -656,35 +661,171 @@ def _formatar_data(value: str) -> str:
     raise ValueError("Data inválida. Informe uma data válida.")
 
 
-def _extrair_texto_pdf(content: bytes) -> str:
+def _valor_estilo_word(run, paragraph, attribute: str):
+    run_source = run if hasattr(run, attribute) else run.font
+    value = getattr(run_source, attribute)
+    if value is not None:
+        return value
     try:
-        reader = PdfReader(io.BytesIO(content))
-        if reader.is_encrypted and not reader.decrypt(""):
-            raise ValueError("O AVISO DE LICITAÇÃO está protegido por senha. Envie um PDF desbloqueado.")
-        text = "\n\n".join(
-            (page.extract_text() or "").strip()
-            for page in reader.pages
-        ).strip()
-    except ValueError:
-        raise
-    except Exception as exc:
-        raise ValueError(
-            "Não foi possível ler o AVISO DE LICITAÇÃO. Verifique se o PDF não está corrompido."
-        ) from exc
+        value = getattr(run.style.font, attribute)
+    except Exception:
+        value = None
+    if value is not None:
+        return value
+    try:
+        return getattr(paragraph.style.font, attribute)
+    except Exception:
+        return None
 
+
+def _formatar_run_word(run, paragraph) -> str:
+    text = html.escape(run.text, quote=False)
+    text = text.replace("\t", "&emsp;").replace("\n", "<br>")
     if not text:
-        raise ValueError(
-            "O AVISO DE LICITAÇÃO não contém texto selecionável. Envie um PDF com camada de texto."
-        )
+        return ""
+
+    tags = []
+    if _valor_estilo_word(run, paragraph, "bold"):
+        tags.append("strong")
+    if _valor_estilo_word(run, paragraph, "italic"):
+        tags.append("em")
+    underline = _valor_estilo_word(run, paragraph, "underline")
+    if underline not in (None, False):
+        tags.append("u")
+    if _valor_estilo_word(run, paragraph, "strike"):
+        tags.append("s")
+    if _valor_estilo_word(run, paragraph, "double_strike"):
+        tags.append("s")
+    if _valor_estilo_word(run, paragraph, "superscript"):
+        tags.append("sup")
+    elif _valor_estilo_word(run, paragraph, "subscript"):
+        tags.append("sub")
+
+    styles = []
+    font_name = _valor_estilo_word(run, paragraph, "name")
+    font_size = _valor_estilo_word(run, paragraph, "size")
+    all_caps = _valor_estilo_word(run, paragraph, "all_caps")
+    small_caps = _valor_estilo_word(run, paragraph, "small_caps")
+    if font_name:
+        styles.append("font-family:'" + html.escape(str(font_name), quote=True) + "'")
+    if font_size:
+        styles.append(f"font-size:{font_size.pt:g}pt")
+    if all_caps:
+        styles.append("text-transform:uppercase")
+    if small_caps:
+        styles.append("font-variant:small-caps")
+
+    for font in (run.font, run.style.font, paragraph.style.font):
+        try:
+            rgb = font.color.rgb
+        except Exception:
+            rgb = None
+        if rgb:
+            styles.append(f"color:#{rgb}")
+            break
+
+    if styles:
+        text = '<span style="' + ";".join(styles) + '">' + text + "</span>"
+    for tag in reversed(tags):
+        text = f"<{tag}>{text}</{tag}>"
     return text
 
 
-def _formatar_conteudo_aviso(text: str) -> str:
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-    escaped = html.escape(normalized, quote=False).replace("\n", "<br>\n")
+def _formatar_paragrafo_word(paragraph) -> str:
+    contents = "".join(
+        _formatar_run_word(run, paragraph)
+        for run in paragraph.runs
+    )
+    if not contents:
+        contents = "&nbsp;"
+
+    style_name = (paragraph.style.name or "").strip().casefold()
+    heading = re.match(r"heading\s+([1-6])", style_name)
+    if heading:
+        tag = "h" + heading.group(1)
+    elif style_name == "title":
+        tag = "h1"
+    elif style_name == "subtitle":
+        tag = "h2"
+    else:
+        tag = "p"
+
+    styles = []
+    alignment = paragraph.alignment
+    if alignment == WD_ALIGN_PARAGRAPH.CENTER:
+        styles.append("text-align:center")
+    elif alignment == WD_ALIGN_PARAGRAPH.RIGHT:
+        styles.append("text-align:right")
+    elif alignment == WD_ALIGN_PARAGRAPH.JUSTIFY:
+        styles.append("text-align:justify")
+
+    paragraph_format = paragraph.paragraph_format
+    for attribute, css_name in (
+        ("left_indent", "margin-left"),
+        ("right_indent", "margin-right"),
+        ("first_line_indent", "text-indent"),
+        ("space_before", "margin-top"),
+        ("space_after", "margin-bottom"),
+    ):
+        value = getattr(paragraph_format, attribute)
+        if value is not None:
+            styles.append(f"{css_name}:{value.pt:g}pt")
+    line_spacing = paragraph_format.line_spacing
+    if isinstance(line_spacing, (int, float)):
+        styles.append(f"line-height:{line_spacing:g}")
+    elif line_spacing is not None:
+        styles.append(f"line-height:{line_spacing.pt:g}pt")
+
+    style_attribute = ' style="' + ";".join(styles) + '"' if styles else ""
+    return f"<{tag}{style_attribute}>{contents}</{tag}>"
+
+
+def _formatar_tabela_word(table: WordTable) -> str:
+    rows = []
+    for row in table.rows:
+        cells = []
+        seen_cells = set()
+        for cell in row.cells:
+            cell_identity = id(cell._tc)
+            if cell_identity in seen_cells:
+                continue
+            seen_cells.add(cell_identity)
+            content = "".join(
+                _formatar_paragrafo_word(paragraph)
+                for paragraph in cell.paragraphs
+            )
+            content += "".join(
+                _formatar_tabela_word(nested_table)
+                for nested_table in cell.tables
+            )
+            cells.append("<td>" + (content or "<p>&nbsp;</p>") + "</td>")
+        rows.append("<tr>" + "".join(cells) + "</tr>")
+    return '<table style="border-collapse:collapse;width:100%" border="1"><tbody>' + "".join(rows) + "</tbody></table>"
+
+
+def _formatar_conteudo_aviso(content: bytes) -> str:
+    try:
+        document = WordDocument(io.BytesIO(content))
+        body = []
+        for block in document.iter_inner_content():
+            if isinstance(block, WordParagraph):
+                body.append(_formatar_paragrafo_word(block))
+            elif isinstance(block, WordTable):
+                body.append(_formatar_tabela_word(block))
+        formatted_body = "".join(body)
+    except Exception as exc:
+        raise ValueError(
+            "Não foi possível ler o AVISO DE LICITAÇÃO. Envie um arquivo Word (.docx) válido e não corrompido."
+        ) from exc
+
+    visible_text = html.unescape(re.sub(r"<[^>]+>", "", formatted_body)).strip()
+    if not visible_text:
+        raise ValueError(
+            "O AVISO DE LICITAÇÃO não contém texto editável. Preencha o documento Word e tente novamente."
+        )
     return (
-        "<p>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</p>"
-        "<p>" + escaped + "</p>"
+        "<p><strong>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</strong></p>"
+        + formatted_body
     )
 
 
@@ -1072,6 +1213,7 @@ async def _submit(page: Page, button_name: str) -> None:
 
     details = {
         "button": button_name,
+        "save_confirmed": _confirmacao_gravacao(page_text),
         "response_received": response is not None,
         "response_timeout": response_timeout,
         "http_status": response.status if response else None,
@@ -1098,6 +1240,104 @@ def _extrair_id_licitacao_url(url: str) -> str | None:
     return None
 
 
+def _id_por_correspondencia(
+    links: list[dict[str, str]],
+    titulo: str = "",
+    numero: str = "",
+    processo: str = "",
+) -> str | None:
+    expected = [
+        _normalizar_texto_modalidade(value).strip()
+        for value in (titulo, numero, processo)
+        if value and len(value.strip()) >= 4
+    ]
+    candidates: list[tuple[int, str]] = []
+    for link in links:
+        candidate_id = _extrair_id_licitacao_url(link.get("href", ""))
+        if not candidate_id:
+            continue
+        parsed = urlparse(link.get("href", ""))
+        if "/licitacoes/" not in parsed.path.casefold():
+            continue
+        row_text = _normalizar_texto_modalidade(
+            (link.get("rowText") or "") + " " + (link.get("text") or "")
+        )
+        score = sum(1 for value in expected if value in row_text)
+        if score:
+            candidates.append((score, candidate_id))
+
+    if not candidates:
+        return None
+    best_score = max(score for score, _ in candidates)
+    best_ids = {
+        candidate_id
+        for score, candidate_id in candidates
+        if score == best_score
+    }
+    return str(max(int(candidate_id) for candidate_id in best_ids))
+
+
+def _confirmacao_gravacao(text: str) -> bool:
+    normalized = _normalizar_texto_modalidade(text)
+    return "dados gravados com sucesso" in normalized
+
+
+async def _abrir_lista_licitacoes(page: Page) -> dict[str, object]:
+    current_url = page.url
+    controls = page.locator("a[href], button, [role='button']")
+    entries = await controls.evaluate_all(
+        """(els) => els.map((el, index) => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return {
+                index,
+                tag: el.tagName.toLowerCase(),
+                text: (el.innerText || el.textContent || el.value || "").trim(),
+                href: el.href || "",
+                visible: rect.width > 0 && rect.height > 0 &&
+                    style.display !== "none" && style.visibility !== "hidden"
+            };
+        })"""
+    )
+    target = next(
+        (
+            item for item in entries
+            if item.get("visible")
+            and _normalizar_texto_modalidade(item.get("text", "")).strip()
+            in {"licitacoes", "listar licitacoes", "consultar licitacoes", "gerenciar licitacoes"}
+        ),
+        None,
+    )
+    if not target:
+        return {"opened": False, "reason": "menu_licitacoes_nao_encontrado", "links": entries[:30]}
+
+    target_href = str(target.get("href") or "")
+    current = urlparse(current_url)
+    parsed_target = urlparse(target_href) if target_href else None
+    if (
+        parsed_target
+        and parsed_target.scheme in {"http", "https"}
+        and parsed_target.netloc.casefold() == current.netloc.casefold()
+        and "/licitacoes/" in parsed_target.path.casefold()
+        and target_href != current_url
+        and not _extrair_id_licitacao_url(target_href)
+    ):
+        await page.goto(target_href, wait_until="domcontentloaded")
+    else:
+        await controls.nth(int(target["index"])).click(timeout=10000)
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=8000)
+        except PlaywrightTimeoutError:
+            pass
+    await page.wait_for_timeout(900)
+    return {
+        "opened": True,
+        "before_url": current_url,
+        "after_url": page.url,
+        "selected_menu": target,
+    }
+
+
 async def _find_licitacao_id(
     page: Page,
     titulo: str = "",
@@ -1110,11 +1350,6 @@ async def _find_licitacao_id(
         if current_id:
             return current_id
 
-    expected = [
-        _normalizar_texto_modalidade(value).strip()
-        for value in (titulo, numero, processo)
-        if value and len(value.strip()) >= 4
-    ]
     links = await page.locator("a[href]").evaluate_all(
         """(els) => els.map((el) => ({
             href: el.href,
@@ -1123,25 +1358,9 @@ async def _find_licitacao_id(
                 el.closest("[data-licitacao-id]")?.innerText || "").trim()
         }))"""
     )
-    candidates: list[tuple[int, int, str]] = []
-    for index, link in enumerate(links):
-        parsed = urlparse(link.get("href", ""))
-        if "/licitacoes/" not in parsed.path.casefold():
-            continue
-        candidate_id = _extrair_id_licitacao_url(link.get("href", ""))
-        if not candidate_id:
-            continue
-        row_text = _normalizar_texto_modalidade(
-            (link.get("rowText") or "") + " " + (link.get("text") or "")
-        )
-        score = sum(1 for value in expected if value in row_text)
-        candidates.append((score, index, candidate_id))
-
-    matching = [item for item in candidates if item[0] > 0]
-    if matching:
-        return max(matching)[2]
-    if candidates:
-        return max(candidates)[2]
+    candidate_id = _id_por_correspondencia(links, titulo, numero, processo)
+    if candidate_id:
+        return candidate_id
 
     controls = await page.locator(
         'input[type="hidden"], [data-licitacao-id], [data-id]'
@@ -1153,6 +1372,11 @@ async def _find_licitacao_id(
             rowText: (el.closest("tr")?.innerText || "").trim()
         }))"""
     )
+    expected = [
+        _normalizar_texto_modalidade(value).strip()
+        for value in (titulo, numero, processo)
+        if value and len(value.strip()) >= 4
+    ]
     for control in controls:
         identity = (control.get("name") or "").casefold()
         value = str(control.get("value") or "").strip()
@@ -1161,19 +1385,10 @@ async def _find_licitacao_id(
         if (
             value.isdigit()
             and re.search(r"licit|id", identity)
-            and (row_matches or "licitacao" in identity)
+            and row_matches
         ):
             return value
 
-    content = html.unescape(await page.content())
-    patterns = (
-        r"/Licitacoes/Gerenciar\.aspx[^<>\s]*?[?&](?:id|idlicitacao|licitacaoid)=([0-9]+)",
-        r"(?:idlicitacao|licitacaoid|id_licitacao)\s*[:=]\s*([0-9]+)",
-    )
-    for pattern in patterns:
-        matches = re.findall(pattern, content, re.IGNORECASE)
-        if matches:
-            return matches[-1]
     return None
 
 @app.get("/api/health")
@@ -1359,16 +1574,15 @@ async def cadastrar(
                 detail="O cadastro anterior foi enviado, mas o identificador não foi confirmado. Confira o navegador antes de tentar novamente.",
             )
         try:
-            if not (aviso.filename or "").lower().endswith(".pdf"):
-                raise HTTPException(status_code=400, detail="Selecione o AVISO DE LICITAÇÃO em PDF.")
+            if not (aviso.filename or "").lower().endswith(".docx"):
+                raise HTTPException(status_code=400, detail="Selecione o AVISO DE LICITAÇÃO em Word (.docx).")
             aviso_content = await aviso.read()
-            if len(aviso_content) > MAX_PDF_BYTES:
-                raise HTTPException(status_code=413, detail="O PDF do AVISO DE LICITAÇÃO excede o limite de 40 MB.")
+            if len(aviso_content) > MAX_DOCX_BYTES:
+                raise HTTPException(status_code=413, detail="O arquivo Word do AVISO DE LICITAÇÃO excede o limite de 40 MB.")
             try:
-                aviso_text = _extrair_texto_pdf(aviso_content)
+                conteudo_aviso = _formatar_conteudo_aviso(aviso_content)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-            conteudo_aviso = _formatar_conteudo_aviso(aviso_text)
 
             data = LicitacaoData.model_validate_json(metadata_json)
             publication_date = _formatar_data(data.data)
@@ -1408,12 +1622,31 @@ async def cadastrar(
                     break
                 await page.wait_for_timeout(500)
 
+            if not licitacao_id and _confirmacao_gravacao(
+                await page.locator("body").inner_text()
+            ):
+                navigation = await _abrir_lista_licitacoes(page)
+                print(
+                    "[PUBLICADOR] eCrie confirmou a gravação; procurando o registro na listagem: "
+                    + json.dumps(navigation, ensure_ascii=False),
+                    flush=True,
+                )
+                for _ in range(10):
+                    licitacao_id = await _find_licitacao_id(
+                        page,
+                        data.titulo,
+                        data.numero,
+                        data.processo,
+                    )
+                    if licitacao_id:
+                        break
+                    await page.wait_for_timeout(700)
+
             if not licitacao_id:
                 session.status_message = (
-                    "O formulário foi enviado ao eCrie, mas o identificador ainda não pôde "
-                    "ser localizado automaticamente. Como o cadastro pode já ter sido criado, "
-                    "uma nova tentativa foi bloqueada para evitar duplicidade. Confira o registro "
-                    "no portal antes de qualquer novo envio."
+                    "O eCrie confirmou a gravação do cadastro, mas o identificador ainda não pôde "
+                    "ser localizado automaticamente. O registro não será enviado novamente. "
+                    "Confira a listagem de licitações antes de qualquer nova tentativa."
                 )
                 return {
                     "status": "pending_id",

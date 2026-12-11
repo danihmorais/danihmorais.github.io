@@ -69,8 +69,8 @@ O backend principal libera CORS para `https://danihmorais.github.io`. O subapp u
 3. Informe usuário e senha diretamente na página do eCrie.
 4. Resolva manualmente o Cloudflare Turnstile e clique em Acessar.
 5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, a aplicação identifica a autenticação, encerra a visualização remota e libera a etapa de seleção do PDF. O Chromium continua aberto no backend para executar o cadastro e o anexo.
-6. Selecione o **Edital (PDF)** e o **AVISO DE LICITAÇÃO (PDF)**. O edital é lido para extrair os dados do cadastro e será anexado à licitação após a criação. O aviso precisa conter texto selecionável; seu conteúdo integral será extraído para preencher o campo de conteúdo da publicação.
-7. O campo de conteúdo recebe primeiro a expressão **CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL** e, em seguida, todo o texto extraído do aviso, preservando as quebras de linha. O título é sugerido como `Processo Administrativo nº XX/XXXX - Modalidade nº XX/XXXX`; a hora de publicação recebe a hora local do usuário com minutos `00`, e o status padrão é `Aberto`. Revise os dados e cadastre a licitação.
+6. Selecione o **Edital (PDF)** e o **AVISO DE LICITAÇÃO (Word .docx)**. O edital é lido para extrair os dados do cadastro e será anexado à licitação após a criação. O aviso Word será convertido para HTML, mantendo negrito, itálico, sublinhado, fontes, tamanhos, cores, alinhamentos e tabelas.
+7. O campo de conteúdo recebe primeiro a expressão **CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL** e, em seguida, o conteúdo do aviso Word com sua formatação. O título é sugerido como `Processo Administrativo nº XX/XXXX - Modalidade nº XX/XXXX`; a hora de publicação recebe a hora local do usuário com minutos `00`, e o status padrão é `Aberto`. Revise os dados e cadastre a licitação.
 8. Escolha o tipo de anexo retornado pelo portal e envie o **Edital (PDF)**.
 
 O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o identificador criado e não repete automaticamente um POST incerto, para evitar duplicidade. O log do backend registra o status HTTP, o redirecionamento, a URL final e trechos da resposta do portal para diagnóstico, sem registrar credenciais ou cookies.
@@ -85,10 +85,10 @@ O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o i
 - O Turnstile é resolvido pelo usuário na janela remota; não há bypass ou resolução automatizada.
 - O endpoint de início aceita apenas a origem do GitHub Pages e aplica intervalo entre inicializações. Use HTTPS no backend.
 - O uso de Chromium convencional é um teste diagnóstico, não uma garantia de aprovação do Cloudflare. A rede de saída, a configuração do navegador e as políticas do próprio eCrie ainda podem resultar em reprovação.
-- O enquadramento da janela é calculado a partir dos campos de login e do widget, deslocado para baixo, com zoom fixo e arraste desativado.
+- O enquadramento da janela é calculado a partir dos campos de login e do widget, com o recorte deslocado para cima e para a esquerda para reduzir o conteúdo visível à direita, zoom fixo e arraste desativado.
 - A conexão CDP continua sendo uma interface de depuração local; o fato de a automação só se conectar depois do login não garante que o portal aceite as ações automatizadas posteriores.
 - A aplicação foi construída a partir dos nomes dos campos observados nas requisições reais fornecidas. Respostas do eCrie e seletores podem variar.
-- A extração é heurística e depende de PDFs com camada de texto. Documentos digitalizados sem texto exigem preenchimento manual.
+- A leitura automática dos dados do edital continua dependendo de PDF com camada de texto. O aviso deve ser enviado em Word `.docx` com texto editável.
 - A primeira versão não deve ser considerada homologada para publicação sem teste com um registro autorizado e conferência no eCrie.
 
 Não exponha Xvfb, x11vnc, a porta CDP ou o serviço FastAPI sem HTTPS. Não adicione cookies, credenciais ou tokens reais ao repositório.

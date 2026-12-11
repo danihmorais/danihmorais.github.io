@@ -1,4 +1,8 @@
+import io
 import unittest
+
+from docx import Document as WordDocument
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -8,7 +12,8 @@ from main import (
     ECRIE_CITY_VALUE,
     ECRIE_STATE_VALUE,
     _extrair_id_licitacao_url,
-    _extrair_texto_pdf,
+    _id_por_correspondencia,
+    _confirmacao_gravacao,
     _formatar_conteudo_aviso,
     _formatar_data,
     extrair_campos_pdf,
@@ -168,41 +173,102 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
             "9876",
         )
 
-    def test_extracts_text_from_all_pages_of_aviso_pdf(self):
-        reader = Mock()
-        reader.is_encrypted = False
-        first_page = Mock()
-        first_page.extract_text.return_value = "AVISO DE LICITAÇÃO Nº 12/2026"
-        second_page = Mock()
-        second_page.extract_text.return_value = "Objeto: fornecimento de materiais."
-        reader.pages = [first_page, second_page]
+    def test_confirms_ecrie_save_message_accent_insensitively(self):
+        self.assertTrue(_confirmacao_gravacao("Sucesso Dados gravados com sucesso."))
+        self.assertTrue(_confirmacao_gravacao("DADOS GRAVADOS COM SUCESSO!"))
+        self.assertFalse(_confirmacao_gravacao("Erro ao gravar os dados."))
 
-        with patch("main.PdfReader", return_value=reader):
-            result = _extrair_texto_pdf(b"%PDF-test")
-
+    def test_id_lookup_requires_a_matching_licitacao_row(self):
+        links = [
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
+                "text": "Editar",
+                "rowText": "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+            },
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=654",
+                "text": "Editar",
+                "rowText": "Processo Administrativo nº 45/2026 - Pregão Eletrônico nº 13/2026",
+            },
+        ]
         self.assertEqual(
-            result,
-            "AVISO DE LICITAÇÃO Nº 12/2026\n\nObjeto: fornecimento de materiais.",
+            _id_por_correspondencia(
+                links,
+                "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+                "12/2026",
+                "44/2026",
+            ),
+            "321",
         )
 
-    def test_rejects_aviso_pdf_without_selectable_text(self):
-        reader = Mock()
-        reader.is_encrypted = False
-        page = Mock()
-        page.extract_text.return_value = ""
-        reader.pages = [page]
-
-        with patch("main.PdfReader", return_value=reader):
-            with self.assertRaisesRegex(ValueError, "não contém texto selecionável"):
-                _extrair_texto_pdf(b"%PDF-test")
-
-    def test_formats_aviso_content_with_download_instruction_and_escaped_text(self):
-        result = _formatar_conteudo_aviso("AVISO Nº 12/2026\nObjeto: água & gás")
-        self.assertEqual(
-            result,
-            "<p>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</p>"
-            "<p>AVISO Nº 12/2026<br>\nObjeto: água &amp; gás</p>",
+    def test_id_lookup_does_not_choose_an_unrelated_latest_link(self):
+        links = [
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
+                "text": "Editar",
+                "rowText": "Outro processo 99/2026",
+            }
+        ]
+        self.assertIsNone(
+            _id_por_correspondencia(links, "Processo Administrativo nº 44/2026", "12/2026", "44/2026")
         )
+
+    def test_id_lookup_chooses_highest_id_when_duplicate_rows_match(self):
+        links = [
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=654",
+                "text": "Editar",
+                "rowText": "Pregão Eletrônico nº 12/2026",
+            },
+            {
+                "href": "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx?id=321",
+                "text": "Editar",
+                "rowText": "Pregão Eletrônico nº 12/2026",
+            },
+        ]
+        self.assertEqual(
+            _id_por_correspondencia(links, numero="12/2026"),
+            "654",
+        )
+
+    def test_formats_aviso_word_preserving_inline_styles_and_tables(self):
+        document = WordDocument()
+        paragraph = document.add_paragraph()
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        paragraph.add_run("AVISO DE LICITAÇÃO").bold = True
+        paragraph.add_run(" Nº 12/2026").underline = True
+        paragraph.add_run(" Pregão Eletrônico").italic = True
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = "Item"
+        table.cell(0, 1).text = "Descrição"
+        buffer = io.BytesIO()
+        document.save(buffer)
+
+        result = _formatar_conteudo_aviso(buffer.getvalue())
+
+        self.assertIn(
+            "<p><strong>CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL</strong></p>",
+            result,
+        )
+        self.assertIn("<p style=\"text-align:center\">", result)
+        self.assertIn("<strong>AVISO DE LICITAÇÃO</strong>", result)
+        self.assertIn("<u> Nº 12/2026</u>", result)
+        self.assertIn("<em> Pregão Eletrônico</em>", result)
+        self.assertIn("<table", result)
+        self.assertIn("<td><p>Item</p></td>", result)
+        self.assertIn("<td><p>Descrição</p></td>", result)
+
+    def test_rejects_invalid_aviso_word_document(self):
+        with self.assertRaisesRegex(ValueError, "Word"):
+            _formatar_conteudo_aviso("arquivo inválido".encode("utf-8"))
+
+    def test_rejects_aviso_word_without_editable_text(self):
+        document = WordDocument()
+        buffer = io.BytesIO()
+        document.save(buffer)
+
+        with self.assertRaisesRegex(ValueError, "não contém texto editável"):
+            _formatar_conteudo_aviso(buffer.getvalue())
 
     def test_formats_iso_date_for_ecrie(self):
         self.assertEqual(_formatar_data("2026-12-10"), "10/12/2026")
