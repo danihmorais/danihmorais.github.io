@@ -76,23 +76,18 @@ function setSelect(id, options, placeholder) {
   select.disabled = false;
 }
 
-function showCreatedSummary(message, manageUrl = "") {
-  const summary = $("created-summary");
-  const link = $("manage-link");
-  if (!summary || !link) {
-    console.warn("[PUBLICADOR] Área de resumo do cadastro indisponível.");
-    return;
-  }
-  summary.hidden = false;
-  setText("created-summary-text", message);
-  if (manageUrl) {
-    link.href = manageUrl;
-    link.textContent = "Abrir gerenciamento da licitação no eCrie";
-    link.hidden = false;
-  } else {
-    link.removeAttribute("href");
-    link.hidden = true;
-  }
+function showCompletionMessage() {
+  $("create-notice").hidden = true;
+  $("attachment-notice").hidden = true;
+  $("create-button").hidden = true;
+  $("success-notice").hidden = false;
+}
+
+function resizeObjectField() {
+  const field = $("objeto");
+  if (!field) return;
+  field.style.height = "auto";
+  field.style.height = Math.max(72, field.scrollHeight) + "px";
 }
 
 function updateCreateButton() {
@@ -333,6 +328,7 @@ async function usePdf(file) {
     const result = await api("/api/analisar-pdf", { method: "POST", body: form });
     $("titulo").value = result.titulo || "";
     $("objeto").value = result.objeto || "";
+    resizeObjectField();
     $("numero").value = result.numero || "";
     $("processo").value = result.processo || "";
     $("valor").value = result.valor_estimado || "";
@@ -455,7 +451,8 @@ $("create-button").addEventListener("click", async () => {
   $("create-button").disabled = true;
   setText("create-button", "Cadastrando…");
   notice("attachment-notice", "");
-  notice("create-notice", "Enviando o cadastro da licitação ao eCrie…");
+  notice("create-notice", "");
+  $("success-notice").hidden = true;
   const form = new FormData();
   form.append("metadata_json", JSON.stringify(metadata));
   form.append("aviso", state.avisoFile, state.avisoFile.name);
@@ -463,20 +460,14 @@ $("create-button").addEventListener("click", async () => {
     const result = await api("/api/cadastrar", { method: "POST", body: form });
     if (result.status === "pending_id") {
       state.creationCompleted = true;
-      showCreatedSummary(result.message);
-      setText("create-button", "Cadastro enviado · confira no eCrie");
-      notice("create-notice", result.message, "info");
+      setText("create-button", "Cadastro pendente de confirmação");
+      notice("create-notice", "O eCrie não confirmou automaticamente o identificador do cadastro. Verifique o portal antes de iniciar outro cadastro.", "error");
       return;
     }
 
     state.licitacaoId = result.licitacao_id;
     state.creationCompleted = true;
-    showCreatedSummary(
-      "Licitação cadastrada. Identificador interno do eCrie: " + state.licitacaoId + ".",
-      result.gerenciar_url
-    );
-    notice("create-notice", "Cadastro confirmado. Enviando automaticamente o PDF como tipo Edital…", "info");
-    setText("create-button", "Anexando Edital…");
+    setText("create-button", "Cadastrando Edital…");
 
     const attachmentForm = new FormData();
     attachmentForm.append("metadata_json", JSON.stringify({
@@ -490,29 +481,19 @@ $("create-button").addEventListener("click", async () => {
     try {
       const attachmentResult = await api("/api/anexar", { method: "POST", body: attachmentForm });
       if (attachmentResult.status === "attached") {
-        showCreatedSummary(
-          "Licitação " + state.licitacaoId + " cadastrada e Edital anexado automaticamente.",
-          result.gerenciar_url
-        );
-        notice(
-          "attachment-notice",
-          "PDF " + attachmentResult.filename + " anexado à licitação como Edital.",
-          "success"
-        );
-        notice("create-notice", "Cadastro concluído.", "success");
-        setText("create-button", "Cadastro e anexo concluídos");
+        showCompletionMessage();
       } else {
         notice(
           "attachment-notice",
-          attachmentResult.message || "O envio do PDF foi submetido. Confira os anexos no gerenciamento antes de qualquer nova tentativa.",
-          "info"
+          attachmentResult.message || "Não foi possível confirmar automaticamente a inclusão do Edital. Verifique o portal antes de realizar uma nova tentativa.",
+          "error"
         );
         setText("create-button", "Cadastro concluído · confira o anexo");
       }
     } catch (attachmentError) {
       notice(
         "attachment-notice",
-        "A licitação foi cadastrada, mas o PDF não pôde ser anexado automaticamente: " + attachmentError.message + " Confira o gerenciamento antes de qualquer novo envio.",
+        "O Edital não pôde ser anexado automaticamente: " + attachmentError.message + " Verifique o portal antes de realizar uma nova tentativa.",
         "error"
       );
       setText("create-button", "Cadastro concluído · anexo pendente");
@@ -521,7 +502,7 @@ $("create-button").addEventListener("click", async () => {
     notice("create-notice", error.message, "error");
     if (error.message.includes("identificador não foi confirmado") || error.message.includes("não retornou o identificador")) {
       state.creationCompleted = true;
-      setText("create-button", "Cadastro enviado · confira o eCrie");
+      setText("create-button", "Cadastro pendente de confirmação");
     } else {
       setText("create-button", "Cadastrar licitação");
       updateCreateButton();
@@ -551,16 +532,18 @@ async function endSession() {
   $("aviso-file").value = "";
   setText("aviso-file-name", "");
   notice("aviso-notice", "");
-  $("created-summary").hidden = true;
-  setText("created-summary-text", "");
-  $("manage-link").hidden = true;
-  $("manage-link").removeAttribute("href");
+  $("success-notice").hidden = true;
+  $("create-button").hidden = false;
   notice("attachment-notice", "");
+  notice("create-notice", "");
   enableFileStep(false);
   notice("login-notice", "Acesso encerrado.", "info");
 }
 
 $("logout-button").addEventListener("click", endSession);
+$("objeto").addEventListener("input", resizeObjectField);
+window.addEventListener("resize", resizeObjectField);
+resizeObjectField();
 
 window.addEventListener("pagehide", () => {
   stopPolling();
