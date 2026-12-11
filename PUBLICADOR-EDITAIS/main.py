@@ -34,6 +34,7 @@ LOGIN_URL = "https://ecrie.com.br/Sistema/Default.aspx"
 ECRIE_STATE_VALUE = "25"
 ECRIE_CITY_VALUE = "saofrancisco"
 LICITACAO_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx"
+LISTAGEM_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Listagem.aspx"
 ALLOWED_ORIGIN = "https://danihmorais.github.io"
 MAX_PDF_BYTES = 40 * 1024 * 1024
 MAX_DOCX_BYTES = 40 * 1024 * 1024
@@ -1282,61 +1283,202 @@ def _confirmacao_gravacao(text: str) -> bool:
     return "dados gravados com sucesso" in normalized
 
 
+def _id_por_titulo_em_linhas(rows: list[dict[str, str]], titulo: str) -> str | None:
+    expected = _normalizar_texto_modalidade(titulo).strip()
+    if len(expected) < 4:
+        return None
+
+    candidates = []
+    for row in rows:
+        row_title = _normalizar_texto_modalidade(row.get("title", "")).strip()
+        row_text = _normalizar_texto_modalidade(row.get("rowText", "")).strip()
+        if expected not in row_title and expected not in row_text:
+            continue
+        candidate_id = str(row.get("id") or "").strip()
+        if candidate_id.isdigit():
+            candidates.append(int(candidate_id))
+
+    return str(max(candidates)) if candidates else None
+
+
 async def _abrir_lista_licitacoes(page: Page) -> dict[str, object]:
-    current_url = page.url
-    controls = page.locator("a[href], button, [role='button']")
-    entries = await controls.evaluate_all(
+    before_url = page.url
+    await page.goto(LISTAGEM_URL, wait_until="domcontentloaded")
+    await page.wait_for_timeout(700)
+    try:
+        page_title = await page.title()
+    except Exception:
+        page_title = ""
+    return {
+        "requested_url": LISTAGEM_URL,
+        "before_url": before_url,
+        "after_url": page.url,
+        "page_title": page_title,
+        "opened": urlparse(page.url).path.casefold().endswith("/licitacoes/listagem.aspx"),
+    }
+
+
+async def _pesquisar_lista_licitacoes(page: Page, titulo: str) -> dict[str, object]:
+    if not urlparse(page.url).path.casefold().endswith("/licitacoes/listagem.aspx"):
+        await page.goto(LISTAGEM_URL, wait_until="domcontentloaded")
+        await page.wait_for_timeout(500)
+
+    fields = await page.locator('input:not([type="hidden"]), textarea').evaluate_all(
+        """(els) => els.map((el, index) => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            const labels = Array.from(el.labels || []).map(label =>
+                (label.innerText || label.textContent || "").trim()
+            );
+            const container = el.closest(
+                "tr, .form-group, .form-field, .row, fieldset, .input-group"
+            );
+            return {
+                index,
+                tag: el.tagName.toLowerCase(),
+                type: el.type || "",
+                id: el.id || "",
+                name: el.name || "",
+                placeholder: el.getAttribute("placeholder") || "",
+                title: el.getAttribute("title") || "",
+                ariaLabel: el.getAttribute("aria-label") || "",
+                labels,
+                context: (container?.innerText || "").trim().slice(0, 180),
+                visible: rect.width > 0 && rect.height > 0 &&
+                    style.display !== "none" && style.visibility !== "hidden",
+                disabled: !!el.disabled,
+                readOnly: !!el.readOnly
+            };
+        })"""
+    )
+
+    candidates = []
+    for field in fields:
+        if not field.get("visible") or field.get("disabled") or field.get("readOnly"):
+            continue
+        if field.get("type", "").casefold() in {"password", "hidden", "checkbox", "radio", "file", "submit", "button"}:
+            continue
+        direct = " ".join(
+            [
+                field.get("id", ""),
+                field.get("name", ""),
+                field.get("placeholder", ""),
+                field.get("title", ""),
+                field.get("ariaLabel", ""),
+                " ".join(field.get("labels") or []),
+            ]
+        )
+        normalized_direct = _normalizar_texto_modalidade(direct)
+        normalized_context = _normalizar_texto_modalidade(field.get("context", ""))
+        score = 0
+        if "titulo" in normalized_direct:
+            score += 150
+        elif "titulo" in normalized_context and re.search(
+            r"pesquis|buscar|consulta|filtro|titulo", normalized_direct
+        ):
+            score += 70
+        if "id" in normalized_direct and "titulo" not in normalized_direct:
+            score -= 80
+        if re.search(r"pesquis|buscar|consulta|filtro", normalized_direct):
+            score += 15
+        if "licitacao" in normalized_direct:
+            score += 10
+        if field.get("type", "").casefold() == "search":
+            score += 10
+        if score > 0:
+            candidates.append((score, field))
+
+    diagnostics = {
+        "url": page.url,
+        "fields": fields[:30],
+    }
+    if not candidates:
+        return {
+            "searched": False,
+            "reason": "campo_de_pesquisa_por_titulo_nao_encontrado",
+            **diagnostics,
+        }
+
+    _, selected = max(candidates, key=lambda item: item[0])
+    field_locator = page.locator('input:not([type="hidden"]), textarea').nth(
+        int(selected["index"])
+    )
+    await field_locator.fill(titulo)
+
+    button_selector = 'input[type="submit"], input[type="button"], button, [role="button"], a'
+    buttons = await page.locator(button_selector).evaluate_all(
         """(els) => els.map((el, index) => {
             const rect = el.getBoundingClientRect();
             const style = getComputedStyle(el);
             return {
                 index,
-                tag: el.tagName.toLowerCase(),
                 text: (el.innerText || el.textContent || el.value || "").trim(),
-                href: el.href || "",
+                id: el.id || "",
+                name: el.name || "",
+                title: el.getAttribute("title") || "",
+                ariaLabel: el.getAttribute("aria-label") || "",
                 visible: rect.width > 0 && rect.height > 0 &&
                     style.display !== "none" && style.visibility !== "hidden"
             };
         })"""
     )
-    target = next(
-        (
-            item for item in entries
-            if item.get("visible")
-            and _normalizar_texto_modalidade(item.get("text", "")).strip()
-            in {"licitacoes", "listar licitacoes", "consultar licitacoes", "gerenciar licitacoes"}
-        ),
-        None,
-    )
-    if not target:
-        return {"opened": False, "reason": "menu_licitacoes_nao_encontrado", "links": entries[:30]}
+    search_buttons = []
+    for button in buttons:
+        if not button.get("visible"):
+            continue
+        label = _normalizar_texto_modalidade(
+            " ".join(
+                (
+                    button.get("text", ""),
+                    button.get("id", ""),
+                    button.get("name", ""),
+                    button.get("title", ""),
+                    button.get("ariaLabel", ""),
+                )
+            )
+        )
+        if re.search(r"pesquis|buscar|consultar|filtrar|localizar|procurar", label):
+            search_buttons.append(button)
 
-    target_href = str(target.get("href") or "")
-    current = urlparse(current_url)
-    parsed_target = urlparse(target_href) if target_href else None
-    if (
-        parsed_target
-        and parsed_target.scheme in {"http", "https"}
-        and parsed_target.netloc.casefold() == current.netloc.casefold()
-        and "/licitacoes/" in parsed_target.path.casefold()
-        and target_href != current_url
-        and not _extrair_id_licitacao_url(target_href)
-    ):
-        await page.goto(target_href, wait_until="domcontentloaded")
+    if search_buttons:
+        selected_button = search_buttons[0]
+        await page.locator(button_selector).nth(
+            int(selected_button["index"])
+        ).click(timeout=10000)
+        action = {"type": "click", "button": selected_button}
     else:
-        await controls.nth(int(target["index"])).click(timeout=10000)
-        try:
-            await page.wait_for_load_state("domcontentloaded", timeout=8000)
-        except PlaywrightTimeoutError:
-            pass
-    await page.wait_for_timeout(900)
-    return {
-        "opened": True,
-        "before_url": current_url,
-        "after_url": page.url,
-        "selected_menu": target,
-    }
+        await field_locator.press("Enter")
+        action = {"type": "enter"}
 
+    try:
+        await page.wait_for_load_state("domcontentloaded", timeout=5000)
+    except PlaywrightTimeoutError:
+        pass
+    await page.wait_for_timeout(1000)
+    result_tables = await page.locator("table").evaluate_all(
+        """(tables) => tables.slice(0, 5).map(table => {
+            const rows = Array.from(table.querySelectorAll("tr"));
+            const header = rows.find(row =>
+                Array.from(row.querySelectorAll(":scope > th")).length > 0
+            ) || rows[0];
+            return {
+                headers: Array.from(header?.querySelectorAll(":scope > th, :scope > td") || [])
+                    .map(cell => (cell.innerText || "").trim()),
+                rows: rows.slice(header ? 1 : 0, 13).map(row =>
+                    (row.innerText || "").trim().slice(0, 350)
+                )
+            };
+        })"""
+    )
+
+    return {
+        "searched": True,
+        "title": titulo,
+        "field": selected,
+        "action": action,
+        "after_url": page.url,
+        "result_tables": result_tables,
+    }
 
 async def _find_licitacao_id(
     page: Page,
@@ -1345,7 +1487,97 @@ async def _find_licitacao_id(
     processo: str = "",
 ) -> str | None:
     current_path = urlparse(page.url).path.casefold()
-    if "licitacoes" in current_path or "licitacao" in current_path:
+    if current_path.endswith("/licitacoes/listagem.aspx"):
+        rows = await page.locator("tr, [role='row']").evaluate_all(
+            """(elements) => {
+                const normalize = (value) => (value || "")
+                    .normalize("NFD")
+                    .replace(/[\\u0300-\\u036f]/g, "")
+                    .toLowerCase()
+                    .replace(/\\s+/g, " ")
+                    .trim();
+                const rows = [];
+                for (const row of elements) {
+                    const cells = Array.from(row.querySelectorAll(":scope > td, :scope > th"));
+                    if (!cells.length || cells.some(cell => cell.tagName === "TH")) continue;
+                    const table = row.closest("table");
+                    const tableRows = table ? Array.from(table.querySelectorAll("tr")) : [];
+                    const headerRow = tableRows.find(candidate =>
+                        Array.from(candidate.querySelectorAll(":scope > th")).length > 0
+                    ) || tableRows.find(candidate => {
+                        const headerText = normalize(candidate.innerText);
+                        return headerText.includes("titulo") &&
+                            /(^|\\s)(id|codigo|identificador)(\\s|$)/.test(headerText);
+                    });
+                    const headers = headerRow
+                        ? Array.from(headerRow.querySelectorAll(":scope > th, :scope > td"))
+                            .map(cell => normalize(cell.innerText))
+                        : [];
+                    const titleIndex = headers.findIndex(header =>
+                        header.includes("titulo") || header.includes("nome da licitacao")
+                    );
+                    const idIndex = headers.findIndex(header =>
+                        /^(id|codigo|identificador)$/.test(header) ||
+                        header.includes("codigo da licitacao") ||
+                        header.includes("id da licitacao") ||
+                        header.includes("id licitacao")
+                    );
+                    const rowText = (row.innerText || "").trim();
+                    const title = titleIndex >= 0 && cells[titleIndex]
+                        ? (cells[titleIndex].innerText || "").trim()
+                        : rowText;
+                    let id = "";
+                    if (!id) {
+                        const directId = row.getAttribute("data-licitacao-id") ||
+                            row.getAttribute("data-id") ||
+                            row.querySelector("[data-licitacao-id]")?.getAttribute("data-licitacao-id") ||
+                            row.querySelector("[data-id]")?.getAttribute("data-id") || "";
+                        if (/^\\d+$/.test(directId)) id = directId;
+                    }
+                    if (!id && idIndex >= 0 && cells[idIndex]) {
+                        const value = (cells[idIndex].innerText || "").trim();
+                        if (/^\\d+$/.test(value)) id = value;
+                    }
+                    if (!id) {
+                        const hidden = row.querySelector(
+                            'input[type="hidden"][name*="licit" i], input[type="hidden"][id*="licit" i]'
+                        );
+                        const value = (hidden?.value || "").trim();
+                        if (/^\\d+$/.test(value)) id = value;
+                    }
+                    if (!id) {
+                        for (const anchor of row.querySelectorAll("a[href]")) {
+                            try {
+                                const url = new URL(anchor.href, location.href);
+                                for (const [key, value] of url.searchParams.entries()) {
+                                    if (/^(id|idlicitacao|licitacaoid|id_licitacao)$/i.test(key) && /^\\d+$/.test(value)) {
+                                        id = value;
+                                        break;
+                                    }
+                                }
+                            } catch {}
+                            if (id) break;
+                        }
+                    }
+                    if (!id) {
+                        const actionText = [
+                            row.getAttribute("onclick") || "",
+                            ...Array.from(row.querySelectorAll("[onclick]"))
+                                .map(element => element.getAttribute("onclick") || "")
+                        ].join(" ");
+                        const match = actionText.match(/(?:idlicitacao|licitacaoid|id_licitacao|\\bid)\\D{0,16}(\\d+)/i);
+                        if (match) id = match[1];
+                    }
+                    rows.push({ title, rowText, id });
+                }
+                return rows;
+            }"""
+        )
+        candidate_id = _id_por_titulo_em_linhas(rows, titulo)
+        if candidate_id:
+            return candidate_id
+
+    if current_path.endsWith("/gerenciar.aspx"):
         current_id = _extrair_id_licitacao_url(page.url)
         if current_id:
             return current_id
@@ -1626,9 +1858,13 @@ async def cadastrar(
                 await page.locator("body").inner_text()
             ):
                 navigation = await _abrir_lista_licitacoes(page)
+                search = await _pesquisar_lista_licitacoes(page, data.titulo)
                 print(
-                    "[PUBLICADOR] eCrie confirmou a gravação; procurando o registro na listagem: "
-                    + json.dumps(navigation, ensure_ascii=False),
+                    "[PUBLICADOR] eCrie confirmou a gravação; consultando a Listagem.aspx pelo título: "
+                    + json.dumps(
+                        {"navigation": navigation, "search": search},
+                        ensure_ascii=False,
+                    ),
                     flush=True,
                 )
                 for _ in range(10):

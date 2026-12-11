@@ -13,6 +13,7 @@ from main import (
     ECRIE_STATE_VALUE,
     _extrair_id_licitacao_url,
     _id_por_correspondencia,
+    _id_por_titulo_em_linhas,
     _confirmacao_gravacao,
     _formatar_conteudo_aviso,
     _formatar_data,
@@ -230,6 +231,60 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
             _id_por_correspondencia(links, numero="12/2026"),
             "654",
         )
+
+    def test_listagem_id_lookup_searches_title_and_chooses_highest_matching_id(self):
+        rows = [
+            {
+                "title": "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+                "rowText": "321 Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+                "id": "321",
+            },
+            {
+                "title": "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+                "rowText": "654 Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+                "id": "654",
+            },
+            {
+                "title": "Processo Administrativo nº 45/2026 - Pregão Eletrônico nº 13/2026",
+                "rowText": "999 Processo Administrativo nº 45/2026 - Pregão Eletrônico nº 13/2026",
+                "id": "999",
+            },
+        ]
+
+        self.assertEqual(
+            _id_por_titulo_em_linhas(
+                rows,
+                "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+            ),
+            "654",
+        )
+
+    def test_listagem_id_lookup_does_not_return_id_for_different_title(self):
+        rows = [
+            {
+                "title": "Processo Administrativo nº 45/2026 - Pregão Eletrônico nº 13/2026",
+                "rowText": "999 Processo Administrativo nº 45/2026 - Pregão Eletrônico nº 13/2026",
+                "id": "999",
+            }
+        ]
+
+        self.assertIsNone(
+            _id_por_titulo_em_linhas(
+                rows,
+                "Processo Administrativo nº 44/2026 - Pregão Eletrônico nº 12/2026",
+            )
+        )
+
+    def test_listagem_id_lookup_ignores_non_numeric_ids(self):
+        rows = [
+            {
+                "title": "Pregão Eletrônico nº 12/2026",
+                "rowText": "ABC Pregão Eletrônico nº 12/2026",
+                "id": "ABC",
+            }
+        ]
+
+        self.assertIsNone(_id_por_titulo_em_linhas(rows, "Pregão Eletrônico nº 12/2026"))
 
     def test_formats_aviso_word_preserving_inline_styles_and_tables(self):
         document = WordDocument()
