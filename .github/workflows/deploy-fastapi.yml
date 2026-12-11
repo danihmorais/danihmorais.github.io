@@ -253,11 +253,19 @@ jobs:
           PY
 
           echo 'Validando /files2 e CORS...'
-          curl --fail --silent --show-error --retry 3 --retry-delay 2 --max-time 30 \
+          if timeout --signal=TERM 10s curl --fail --silent --show-error --max-time 9 \
             --header "Origin: $ORIGIN" \
             --dump-header "$HEADERS_FILE" \
             --output "$BODY_FILE" \
-            "$BASE_URL/files2"
+            "$BASE_URL/files2"; then
+            :
+          else
+            files2_status=$?
+            if [ "$files2_status" -eq 124 ] || [ "$files2_status" -eq 28 ]; then
+              echo 'A validação de /files2 e CORS excedeu o limite de 10 segundos.'
+            fi
+            exit "$files2_status"
+          fi
           grep -Eiq '^access-control-allow-origin:.*https://danihmorais\.github\.io' "$HEADERS_FILE" || {
             echo 'CORS não está configurado corretamente em /files2.'
             cat "$HEADERS_FILE"
