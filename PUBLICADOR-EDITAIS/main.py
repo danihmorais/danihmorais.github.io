@@ -439,6 +439,11 @@ class BrowserSession:
         await self._connect_automation()
         await self._select_login_location()
         self.login_focus = await self._measure_login_focus()
+        print(
+            "[PUBLICADOR] RECORTE_LOGIN "
+            + json.dumps(self.login_focus or {}, ensure_ascii=False),
+            flush=True,
+        )
 
         self.status_message = (
             "São Paulo e São Francisco já foram selecionados. Na janela remota, "
@@ -518,10 +523,18 @@ class BrowserSession:
                             element.getAttribute("aria-label") || ""
                         ].join(" ").toLowerCase();
                         const rect = element.getBoundingClientRect();
-                        const imageCenterX = (rect.left + rect.right) / 2;
-                        const nearLoginFields = rect.bottom <= fieldsTop + 20 &&
-                            fieldsTop - rect.bottom <= 380 &&
-                            Math.abs(imageCenterX - fieldsCenterX) <= 420;
+                        const horizontalDistance = Math.max(
+                            fieldsLeft - rect.right,
+                            rect.left - fieldsRight,
+                            0
+                        );
+                        const verticalDistance = Math.max(
+                            fieldsTop - rect.bottom,
+                            rect.top - fieldsBottom,
+                            0
+                        );
+                        const nearLoginFields =
+                            Math.hypot(horizontalDistance, verticalDistance) <= 460;
                         return visible(element) && (
                             /logo|bras[aã]o|coat.?of.?arms|prefeitura|municipal|sao[-_\s]?francisco/.test(identity) ||
                             (element.tagName === "IMG" && nearLoginFields)
