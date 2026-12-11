@@ -21,13 +21,14 @@
     <section class="intro">
       <span class="kicker">SÃO FRANCISCO · PUBLICAÇÃO DE LICITAÇÕES</span>
       <h2>Do PDF ao portal, sem refazer o cadastro manualmente.</h2>
-      <p>Conecte-se ao eCrie, confira os dados extraídos do edital e acompanhe o cadastro e o anexo na janela remota do navegador.</p>
+      <p>Conecte-se ao eCrie, confira os dados extraídos do edital e faça o cadastro e o anexo do PDF.</p>
     </section>
     <section class="step-card" id="login-card">
       <div class="step-heading">
         <span class="step-number">1</span>
         <div><h3>Conectar ao eCrie</h3><p>O navegador convencional do Ubuntu será aberto para login manual.</p></div>
         <span class="state" id="login-state">Desconectado</span>
+        <button type="button" id="logout-button" class="ghost" hidden>Encerrar sessão</button>
       </div>
       <form id="login-form" class="login-form">
         <p class="login-instructions">O Publicador selecionará automaticamente São Paulo e São Francisco. Na janela remota, informe seu usuário e sua senha, conclua a verificação do Cloudflare e clique em Acessar.</p>
@@ -35,7 +36,7 @@
       </form>
       <div class="notice info" id="login-notice">O Publicador selecionará São Paulo e São Francisco automaticamente. Você fará o login e resolverá a verificação manualmente.</div>
       <div class="remote-wrap" id="remote-wrap" hidden>
-        <div class="remote-heading"><span><i class="live-dot"></i> Janela do eCrie</span><span id="remote-state">Aguardando login…</span><button type="button" id="logout-button" class="ghost">Encerrar sessão</button></div>
+        <div class="remote-heading"><span><i class="live-dot"></i> Janela do eCrie</span><span id="remote-state">Aguardando login…</span></div>
         <div class="remote-tools">
           <span>Enquadramento fixo nos campos de login e na verificação.</span>
         </div>
@@ -46,13 +47,13 @@
     <section class="step-card locked" id="file-card">
       <div class="step-heading">
         <span class="step-number">2</span>
-        <div><h3>Selecionar edital em PDF</h3><p>O sistema lê o texto das primeiras páginas para sugerir os dados do cadastro.</p></div>
+        <div><h3>Selecionar edital em PDF</h3><p>O sistema extrai os dados do rodapé, da sessão pública e o objeto integral da página 1.</p></div>
         <span class="state" id="file-state">Aguardando conexão</span>
       </div>
       <div class="dropzone" id="dropzone">
         <input type="file" id="pdf-file" accept="application/pdf,.pdf" disabled>
         <div class="upload-icon">↑</div><strong>Selecione ou arraste o edital em PDF</strong>
-        <span>PDF de até 40 MB · processamento no backend da aplicação</span><div class="file-name" id="file-name"></div>
+        <span>PDF de até 40 MB · leitura do texto do edital completo</span><div class="file-name" id="file-name"></div>
       </div>
       <div class="form-grid">
         <label class="wide">Título da licitação<input id="titulo" disabled maxlength="250"></label>
