@@ -200,6 +200,7 @@ def _opcoes_chamada_ia_etapa(
                 incluir_pagamento_etapas,
             ),
             "reasoning_effort": "high",
+            "mcp_knowledge_base": True,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
         }
     if tipo == "geracao_unificada":
@@ -209,6 +210,7 @@ def _opcoes_chamada_ia_etapa(
                 incluir_pagamento_etapas,
             ),
             "reasoning_effort": "high",
+            "mcp_knowledge_base": True,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
         }
     return {}
