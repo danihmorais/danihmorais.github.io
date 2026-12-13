@@ -155,7 +155,7 @@ def verificar_documentos_gerados(
 
     secretarias = str(dados_usuario.get("{{SECRETARIAS}}") or "").strip()
     if secretarias:
-        unidades = [unidade.strip() for unidade in secretarias.split(",") if unidade.strip()]
+        unidades = [unidade.strip() for unidade in re.split(r"[;,\n]+", secretarias) if unidade.strip()]
         for unidade in unidades:
             documentos_com_unidade = [
                 tipo for tipo in ("DFD", "ETP", "TR")
