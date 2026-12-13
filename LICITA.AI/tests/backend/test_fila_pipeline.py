@@ -983,7 +983,7 @@ class TestPipelineUnificado(unittest.TestCase):
             bloco: {campo: f"Texto de {campo}." for campo in definicao["properties"]}
             for bloco, definicao in schema.items()
         }
-        resposta["TR"]["REQUISITOS_TR"] = "Não há documentos adicionais"
+        resposta["TR"]["REQUISITOS_TR"] = []
         return resposta
 
     def test_pipeline_sem_amostra_nao_pede_amostra_tr_a_ia(self):
@@ -1122,7 +1122,7 @@ class TestIAExtracaoTotalTR(unittest.TestCase):
         valor_aproximado = pipeline._calcular_valor_estimado_aproximado(
             {"{{ITENS}}": "[]"}, documentos, total_anterior_ia=total
         )
-        self.assertEqual(valor_aproximado, "R$ 305,00")
+        self.assertEqual(valor_aproximado, "")
 
     def test_ia_nao_usa_soma_parcial_quando_nao_confirma_todos_os_itens(self):
         from unittest.mock import patch
@@ -1141,7 +1141,7 @@ class TestIAExtracaoTotalTR(unittest.TestCase):
 
         self.assertIsNone(total)
 
-    def test_divergencia_entre_soma_da_tabela_e_total_declarado_aciona_fallback_ia(self):
+    def test_total_declarado_em_tr_anterior_nao_define_estimativa_atual(self):
         from decimal import Decimal
         import fila_pipeline_unificado as pipeline
 
@@ -1159,7 +1159,7 @@ class TestIAExtracaoTotalTR(unittest.TestCase):
             pipeline._calcular_valor_estimado_aproximado(
                 {"{{ITENS}}": "[]"}, documentos, total_anterior_ia=Decimal("190.00")
             ),
-            "R$ 200,00",
+            "",
         )
 
 
@@ -1181,7 +1181,7 @@ class TestMontagemDiretaWorker(unittest.TestCase):
                 for nome, campos in pipeline._FASE_PREPARATORIA_CAMPOS.items()
             }
             resposta["DFD"]["OBJETO"] = "Objeto original"
-            resposta["TR"]["REQUISITOS_TR"] = "Não há documentos adicionais"
+            resposta["TR"]["REQUISITOS_TR"] = []
             chamadas_ia = []
 
             def chamar_ia(*args, **kwargs):
