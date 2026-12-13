@@ -28,7 +28,7 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 | `LICITA_LITELLM_WEB_SEARCH_MODE` | Modo de pesquisa web nativa: `auto` (padrão), `unsloth`, `chat` ou `responses`. Não configura nem contrata um mecanismo externo. |
 | `LICITA_UNSLOTH_RAG_KB_ID` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
 | `LICITA_UNSLOTH_RAG_TOP_K` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
-| `AI_TIMEOUT_SECONDS` | Timeout geral das chamadas de IA. O valor recomendado para a configuração atual é 1200 segundos. |
+| `LICITA_QUEUE_AI_TIMEOUT` | Timeout geral das chamadas de IA. O valor recomendado para a configuração atual é 1200 segundos. |
 | `VITE_API_URL` | URL-base da API usada na compilação do front-end. |
 
 A API e a fila usam a API Chat Completions do LiteLLM para as etapas comuns. As etapas de elaboração e consulta jurídica enviam `reasoning_effort: "high"`; o parâmetro solicita raciocínio ao gateway, que o traduz conforme o provedor e o modelo. O campo `reasoning_content` é conteúdo de resposta padronizado pelo LiteLLM, não um parâmetro de entrada. Modelos personalizados devem estar identificados no gateway com `model_info.supports_reasoning: true` quando suportarem raciocínio; consulte `/model_group/info` e configure `reasoning_effort_levels` quando o deployment aceitar somente níveis específicos.
