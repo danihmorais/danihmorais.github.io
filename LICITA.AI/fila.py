@@ -216,7 +216,7 @@ def _extrair_nomes_documentos_adicionais(valor) -> list[str]:
         normalizado = re.sub(r"\s+", " ", texto).strip().casefold()
         return bool(re.fullmatch(
             r"(?:(?:a|esta)\s+contrata[cç][aã]o\s+)?"
-            r"(?:n[aã]o\s+(?:h[aá]|existem|existe|foi|foram|se\s+(?:exige|exigem|identifica|identificam))|"
+            r"(?:n[aã]o\s+(?:h[aá]|existem|existe|foi|foram(?:\s+identificad[oa]s?)?|se\s+(?:exige|exigem|identifica|identificam))|"
             r"nenhum(?:a)?|sem)\s+(?:h[aá]\s+)?"
             r"(?:documentos?|exig[eê]ncias?|documenta[cç][aã]o)\s+"
             r"(?:adicional|adicionais|complementar|complementares)"
