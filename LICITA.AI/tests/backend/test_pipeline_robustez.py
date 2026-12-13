@@ -312,6 +312,15 @@ class TestAuditoriaMarcasEmLotes(unittest.TestCase):
         self.assertNotIn('"valor":', json.dumps(lotes_recebidos, ensure_ascii=False))
 
 
+class TestClassificacaoDeFalhasDeTransporte(unittest.TestCase):
+    def test_stream_sem_finish_reason_e_retentavel(self):
+        from fila_pipeline import ErroRetentavel
+
+        self.assertFalse(pipeline._classificar_erro_permanente(
+            ErroRetentavel("stream terminou sem informar finish_reason")
+        ))
+
+
 class TestErroPermanenteNaoRepete(unittest.TestCase):
     def _executar(self, erro, tentativas=1):
         with tempfile.TemporaryDirectory() as diretorio:
