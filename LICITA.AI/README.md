@@ -115,7 +115,7 @@ Não confie em `X-Forwarded-For` de clientes que não pertençam a `LICITA_TRUST
 | --- | --- |
 | `LICITA_QUEUE_HEARTBEAT_SECONDS` | Intervalo do heartbeat de jobs em processamento. Padrão: 45 segundos. |
 | `LICITA_QUEUE_STALE_PROCESSING_SECONDS` | Tempo sem heartbeat para considerar um job órfão. Padrão: 300 segundos. |
-| `LICITA_QUEUE_SHUTDOWN_TIMEOUT_SECONDS` | Tempo máximo de espera para encerramento gracioso do worker. Padrão: 1250 segundos. |
+O cancelamento de um pedido em processamento interrompe a conexão HTTP ativa com o provedor de IA, quando houver, e é verificado novamente antes de avançar para a próxima etapa ou enviar os documentos.\n\n| `LICITA_QUEUE_SHUTDOWN_TIMEOUT_SECONDS` | Tempo máximo de espera para encerramento gracioso do worker. Padrão: 1250 segundos. |
 | `LICITA_QUEUE_WORKERS` | Quantidade de workers concorrentes da fila, limitada a 1–4. Padrão: 1; aumente somente após validar concorrência de inferência, memória e estabilidade do LiteLLM e dos servidores de inferência. |
 | `LICITA_OCR_CONCURRENCY` | Concorrência máxima de processamentos de contexto/OCR. Limitada a 2. Padrão: 1. |
 
