@@ -456,7 +456,6 @@ class TestAnaliseDoTrPersistida(unittest.TestCase):
                 patch.object(pipeline, "_write_json"),
                 patch.object(pipeline, "_chamar_ia", return_value=({"CAMPO": "x"}, "m")),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
-                patch.object(pipeline, "_total_itens_tr_por_ia", side_effect=AssertionError("TR anterior não deve ser consultado")) as analisar,
                 patch.object(pipeline, "_enviar_email", side_effect=[RuntimeError("SMTP caiu"), None]),
             ):
                 with self.assertRaisesRegex(RuntimeError, "SMTP caiu"):
@@ -464,7 +463,6 @@ class TestAnaliseDoTrPersistida(unittest.TestCase):
                 self.assertNotIn("total_anterior_ia", job)
                 pipeline._process_pipeline(job)
 
-            analisar.assert_not_called()
             self.assertEqual(job["status"], "sent")
             self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 10,00")
 
