@@ -638,7 +638,7 @@ async def gerar_ia_item(request: Request, req: IAItemRequest):
         for indice, item in enumerate(req.itens, start=1):
             itens_originais.append({
                 "numero": str(item.get("numero") if item.get("numero") is not None else indice),
-                "nome": re.sub(r"\\s+", " ", str(item.get("descricao") or item.get("nome") or "")).strip(),
+                "nome": re.sub(r"\s+", " ", str(item.get("descricao") or item.get("nome") or "")).strip(),
             })
         try:
             _, auditoria_segura = _aplicar_auditoria_marcas(
