@@ -479,6 +479,8 @@ _TOKENS_TECNICOS_PROTEGIDOS = frozenset({
     "ram", "recondicionado", "resistente", "resolução", "resolucao", "ssd", "tb",
     "tela", "touch", "un", "usb", "volts", "w", "wi-fi", "wifi", "wireless",
     "original", "compatível", "compativel", "universal", "recarregável", "recarregavel",
+    "toner", "cartucho", "tinta", "resma", "papel", "cadeira", "luva", "caderno",
+    "caneta", "bateria", "notebook", "computador", "monitor", "teclado", "mouse", "impressora",
 })
 
 
