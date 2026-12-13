@@ -54,7 +54,7 @@ class CancelamentoIATests(unittest.TestCase):
         servidor = ThreadingHTTPServer(("127.0.0.1", 0), ServidorLento)
         servidor_thread = threading.Thread(target=servidor.serve_forever, daemon=True)
         servidor_thread.start()
-        cliente = httpx.Client(timeout=15)
+        cliente = httpx.Client(timeout=15, trust_env=False)
         resultado = {}
 
         def chamar_provedor():
