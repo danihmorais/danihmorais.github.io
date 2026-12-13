@@ -10,16 +10,42 @@ import smtplib
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-import unicodedata
 
 logger = logging.getLogger(__name__)
 
+from cancelamento_ia import contexto_job
+
 from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
 from fila_pipeline import ErroPermanente, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
-from montador_variaveis import amostra_exigida, arredondar_valor_estimado_decimal, calcular_valor_estimado_decimal
+from montador_variaveis import amostra_exigida
 from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA, REGRAS_GERAIS_SYSTEM_PROMPT
+from integridade_financeira import (
+    _calcular_valor_estimado_aproximado,
+    _extrair_total_itens_tr_anterior,
+    _normalizar_rotulo_financeiro,
+    _parse_valor_documento,
+    _total_explicito_tr,
+    _total_itens_tabela_tr,
+)
+from schemas_pipeline import (
+    _FASE_PREPARATORIA_CAMPOS,
+    _FASE_PREPARATORIA_SYSTEM_PROMPT,
+    _JSON_ESTRUTURADO_SYSTEM_PROMPT,
+    _campos_documento,
+    _campo_documento_valido,
+    _json_schema_auditoria_marcas,
+    _json_schema_correcao_documento,
+    _json_schema_documento,
+    _json_schema_fase_preparatoria,
+    _json_schema_itens_tr,
+    _json_schema_pagamento_etapas,
+    _requisitos_tr_validos,
+    _response_format_estrito,
+    _schema_campo_documento,
+    _schema_objeto_estrito,
+)
 
 
 class JobCancelado(Exception):
@@ -77,197 +103,6 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _normalizar_rotulo_financeiro(valor: str) -> str:
-    texto = unicodedata.normalize("NFKD", str(valor or ""))
-    texto = "".join(char for char in texto if not unicodedata.combining(char))
-    return re.sub(r"\s+", " ", texto.casefold()).strip()
-
-
-def _parse_valor_documento(valor) -> Decimal | None:
-    """
-    Converte valores monetários de tabelas/documentos. Números já tipados (JSON) são
-    usados como estão: "2.125" em texto é 2125 (milhar brasileiro), mas o número
-    JSON 2.125 vale dois reais e doze centavos.
-    """
-    if isinstance(valor, bool):
-        return None
-    if isinstance(valor, (int, float, Decimal)):
-        try:
-            numero = Decimal(str(valor))
-        except InvalidOperation:
-            return None
-        return numero if numero.is_finite() and numero > 0 else None
-
-    texto = re.sub(r"[^0-9,.-]", "", str(valor or ""))
-    if not texto or not re.search(r"\d", texto):
-        return None
-
-    if "," in texto and "." in texto and texto.rfind(".") > texto.rfind(","):
-        # Formato 1,234.56: vírgula de milhar e ponto decimal.
-        texto = texto.replace(",", "")
-    elif "," in texto:
-        # No padrão brasileiro, a vírgula é o separador decimal.
-        texto = texto.replace(".", "").replace(",", ".")
-    elif texto.count(".") > 1:
-        texto = texto.replace(".", "")
-    elif "." in texto:
-        parte_decimal = texto.rsplit(".", 1)[-1]
-        if len(parte_decimal) == 3:
-            texto = texto.replace(".", "")
-
-    try:
-        numero = Decimal(texto)
-    except InvalidOperation:
-        return None
-    return numero if numero.is_finite() and numero > 0 else None
-
-
-def _total_itens_tabela_tr(texto: str) -> Decimal | None:
-    """Soma os totais de linhas de tabelas com cabeçalhos identificáveis no TR."""
-    linhas = str(texto or "").splitlines()
-    total_itens = Decimal("0")
-    encontrou_linhas = False
-    cabecalho = None
-
-    for linha in linhas:
-        if "|" not in linha:
-            cabecalho = None
-            continue
-        celulas = [parte.strip() for parte in linha.strip().strip("|").split("|")]
-        rotulos = [_normalizar_rotulo_financeiro(parte) for parte in celulas]
-        indice_qtd = next(
-            (i for i, rotulo in enumerate(rotulos) if re.search(r"\b(qtd|qtde|quantidade|quant)\b", rotulo)),
-            None,
-        )
-        indice_total = next(
-            (i for i, rotulo in enumerate(rotulos) if "total" in rotulo and ("valor" in rotulo or "preco" in rotulo or "vlr" in rotulo or "r$" in rotulo or rotulo == "total")),
-            None,
-        )
-        indice_unitario = next(
-            (i for i, rotulo in enumerate(rotulos) if ("unit" in rotulo) and any(p in rotulo for p in ("valor", "preco", "vlr", "r$"))),
-            None,
-        )
-        indice_descricao = next(
-            (i for i, rotulo in enumerate(rotulos) if any(p in rotulo for p in ("descricao", "especificacao", "objeto", "produto", "material", "servico"))),
-            None,
-        )
-
-        if indice_qtd is not None and (indice_total is not None or indice_unitario is not None) and indice_descricao is not None:
-            cabecalho = (indice_qtd, indice_total, indice_unitario, indice_descricao, len(celulas))
-            continue
-
-        if not cabecalho:
-            continue
-
-        indice_qtd, indice_total, indice_unitario, indice_descricao, _ = cabecalho
-        if len(celulas) <= max(indice_qtd, indice_descricao, indice_total if indice_total is not None else 0, indice_unitario if indice_unitario is not None else 0):
-            continue
-
-        linha_normalizada = " ".join(rotulos)
-        if any(palavra in linha_normalizada for palavra in ("valor total estimado", "total geral", "subtotal", "total dos itens")):
-            cabecalho = None
-            continue
-        # Cabeçalhos repetidos (quebra de página) caem no teste de quantidade numérica abaixo;
-        # uma descrição que apenas cite a palavra "quantidade" continua sendo linha de item.
-
-        descricao = celulas[indice_descricao] if indice_descricao < len(celulas) else ""
-        qtd = _parse_valor_documento(celulas[indice_qtd]) if indice_qtd < len(celulas) else None
-        if not descricao or qtd is None:
-            # Depois de uma linha separadora ou seção textual, não carregue o cabeçalho
-            # antigo para outra tabela que esteja no mesmo documento.
-            continue
-
-        valor_linha = None
-        if indice_total is not None and indice_total < len(celulas):
-            valor_linha = _parse_valor_documento(celulas[indice_total])
-        if valor_linha is None and indice_unitario is not None and indice_unitario < len(celulas):
-            valor_unitario = _parse_valor_documento(celulas[indice_unitario])
-            if valor_unitario is not None:
-                valor_linha = (qtd * valor_unitario).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-        if valor_linha is not None:
-            total_itens += valor_linha
-            encontrou_linhas = True
-
-    return total_itens if encontrou_linhas and total_itens > 0 else None
-
-
-def _total_explicito_tr(texto: str) -> Decimal | None:
-    """Busca um total declarado, apenas em linhas rotuladas explicitamente como total."""
-    padrao_rotulo = re.compile(
-        r"\b(total dos itens|valor total estimado(?: da contratacao)?|valor estimado total|"
-        r"valor total da contratacao|total geral|valor global estimado)\b"
-    )
-    padrao_valor = re.compile(
-        r"(?i)(?:R\$\s*)?(-?\d{1,3}(?:\.\d{3})*(?:,\d{2})|-?\d+(?:[.,]\d{2}))(?![\d,.]*\s*%)"
-    )
-    for linha in str(texto or "").splitlines():
-        linha_normalizada = _normalizar_rotulo_financeiro(linha)
-        if not padrao_rotulo.search(linha_normalizada):
-            continue
-        encontrados = padrao_valor.findall(linha)
-        for candidato in reversed(encontrados):
-            valor = _parse_valor_documento(candidato)
-            if valor is not None:
-                return valor
-    return None
-
-
-def _extrair_total_itens_tr_anterior(documentos_anteriores: list[dict] | None) -> Decimal | None:
-    """Usa somente o TR anterior; DFD/ETP e valores citados em outros documentos são ignorados."""
-    for documento in documentos_anteriores or []:
-        if not isinstance(documento, dict) or str(documento.get("tipo") or "").strip().upper() != "TR":
-            continue
-        texto = str(documento.get("texto") or "").strip()
-        if not texto:
-            continue
-        total_tabela = _total_itens_tabela_tr(texto)
-        total_explicito = _total_explicito_tr(texto)
-        # Se os itens identificados não fecham com o total expresso no documento,
-        # não aceite uma soma possivelmente parcial: permita análise contextual pela IA.
-        if total_tabela is not None and total_explicito is not None and total_tabela != total_explicito:
-            continue
-        total = total_tabela if total_tabela is not None else total_explicito
-        if total is not None and total > 0:
-            return total
-    return None
-
-
-def _calcular_valor_estimado_aproximado(
-    dados_usuario: dict,
-    documentos_anteriores: list[dict] | None = None,
-    total_anterior_ia: Decimal | None = None,
-) -> str:
-    """
-    Calcula valor arredondado, cerca de 5% acima do total-base.
-    Havendo TR anterior com total de itens extraível, ele prevalece sobre os itens do wizard.
-    """
-    total_anterior = _extrair_total_itens_tr_anterior(documentos_anteriores)
-    if total_anterior is None:
-        total_anterior = total_anterior_ia
-    try:
-        total = total_anterior if total_anterior is not None else calcular_valor_estimado_decimal(dados_usuario)
-    except (ArithmeticError, TypeError, ValueError):
-        return ""
-
-    if not total.is_finite() or total <= 0:
-        return ""
-
-    total = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    alvo = total * Decimal("1.05")
-
-    # Arredonda para cima em incrementos compatíveis com a ordem de grandeza:
-    # R$ 1.296 -> dezenas; R$ 12.962 -> centenas; R$ 129.628 -> milhares.
-    aproximado = arredondar_valor_estimado_decimal(alvo).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-
-    centavos = int((aproximado * 100).to_integral_value(rounding=ROUND_HALF_UP))
-    inteiro, fracao = divmod(centavos, 100)
-    inteiro_formatado = f"{inteiro:,}".replace(",", ".")
-    return f"R$ {inteiro_formatado},{fracao:02d}"
-
-
 def _marcador_cancelamento(job: dict):
     return QUEUE_DIR / f"{job.get('job_id', '')}.cancel"
 
@@ -299,247 +134,6 @@ def _concluir_cancelamento(job: dict, processing_path) -> None:
     processing_path.unlink(missing_ok=True)
     _artifact_path(job["job_id"]).unlink(missing_ok=True)
     marcador.unlink(missing_ok=True)
-
-
-# Esquema estrito exigido pela montagem unificada DFD + ETP + TR.
-_FASE_PREPARATORIA_CAMPOS = {
-    "DFD": (
-        "OBJETO",
-        "TIPO_OBJ",
-        "JUSTIFICATIVA",
-        "ESTIMATIVA_QUANTIDADES",
-        "RESULTADOS_ESPERADOS",
-    ),
-    "ETP": (
-        "REQUISITOS_ETP",
-        "SUBCONTRATACAO_ETP",
-        "ME_EPP_ETP",
-        "JUSTIFICATIVA_PAC",
-        "MERCADO",
-        "SOLUCAO",
-        "CRITERIOS_SUSTENTABILIDADE",
-        "PROVIDENCIAS_CONT",
-        "CORRELATAS_INTER",
-        "JUSTIFICATIVA_ESTIMATIVA",
-        "GARANTIAS_ETP",
-        "VISTORIA_ETP",
-        "AMOSTRA_ETP",
-        "PARCELAMENTO",
-        "CONCLUSAO",
-    ),
-    "TR": (
-        "REQUISITOS_TR",
-        "OBRIGACOES_CONTRATADA",
-        "GARANTIAS_TR",
-        "EXECUCAO",
-        "PRAZO_EXEC",
-        "LOCAL",
-        "AMOSTRA_TR",
-    ),
-}
-
-
-def _campos_documento(
-    nome: str,
-    exigir_amostra_tr: bool = True,
-    incluir_pagamento_etapas: bool = False,
-) -> tuple[str, ...]:
-    campos = list(_FASE_PREPARATORIA_CAMPOS[nome])
-    if nome == "TR":
-        if incluir_pagamento_etapas:
-            campos.insert(campos.index("AMOSTRA_TR"), "PAGAMENTO")
-        if not exigir_amostra_tr:
-            campos.remove("AMOSTRA_TR")
-    return tuple(campos)
-
-
-_FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
-    "Você é um especialista sênior em planejamento de contratações públicas brasileiras. A etapa anterior já realizou a consulta jurídica e a pesquisa web; use os resultados e documentos de referência inseridos no prompt, sem nova pesquisa.",
-    REGRAS_GERAIS_SYSTEM_PROMPT,
-    DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA,
-    "Priorize a Lei nº 14.133/2021, a LC nº 123/2006 e fontes oficiais identificadas. Diferencie obrigação legal de recomendação e preserve a proporcionalidade e a competitividade. Não crie exigências de habilitação sem base jurídica e relação concreta com o objeto.",
-    "Na revisão documental, preserve a redação adequada e os campos sem problema; corrija somente o campo afetado por erro objetivo, omissão relevante, contradição ou incompatibilidade. Se não houver base segura, mantenha o dado original e não invente solução. No TR, mantenha os documentos adicionais do ETP com os mesmos nomes e na mesma ordem.",
-    "Responda exclusivamente com objeto JSON válido conforme o esquema solicitado, sem Markdown, cercas de código, comentários ou texto externo. Nas etapas de geração, todos os campos textuais devem conter strings não vazias. Nas revisões, retorne somente o objeto correcoes previsto no esquema, com exatamente todas as propriedades permitidas: use null para cada campo sem alteração e o texto final integral para cada campo corrigido. Não retorne lista de correções nem lista vazia."
-]).strip()
-
-
-def _json_schema_fase_preparatoria(
-    exigir_amostra_tr: bool = True,
-    incluir_pagamento_etapas: bool = False,
-) -> dict:
-    """Contrato JSON Schema estrito para a resposta integrada DFD/ETP/TR.
-
-    Sem exigência de amostra, AMOSTRA_TR sai do contrato: o texto é fixo e não passa pela IA.
-    """
-    blocos = {}
-    for nome in _FASE_PREPARATORIA_CAMPOS:
-        campos = _campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas)
-        blocos[nome] = {
-            "type": "object",
-            "properties": {campo: {"type": "string"} for campo in campos},
-            "required": list(campos),
-            "additionalProperties": False,
-        }
-
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "fase_preparatoria",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": blocos,
-                "required": list(_FASE_PREPARATORIA_CAMPOS),
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
-def _json_schema_documento(
-    nome: str,
-    exigir_amostra_tr: bool = True,
-    incluir_pagamento_etapas: bool = False,
-) -> dict:
-    if nome not in _FASE_PREPARATORIA_CAMPOS:
-        raise ErroPermanente("Documento sem esquema JSON configurado.")
-    campos = _campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas)
-    bloco = {
-        "type": "object",
-        "properties": {campo: {"type": "string", "minLength": 1} for campo in campos},
-        "required": list(campos),
-        "additionalProperties": False,
-    }
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "documento_" + nome.casefold(),
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": {nome: bloco},
-                "required": [nome],
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
-_JSON_ESTRUTURADO_SYSTEM_PROMPT = "\n\n".join([
-    "Você é um assistente jurídico-administrativo especializado em contratações públicas brasileiras.",
-    REGRAS_GERAIS_SYSTEM_PROMPT,
-    "Esta é uma tarefa de redação ou extração sobre o texto fornecido. Não use ferramentas nem faça pesquisa. Responda exclusivamente com objeto JSON válido conforme o esquema solicitado, sem Markdown, cercas de código ou texto externo."
-]).strip()
-
-
-def _response_format_estrito(nome: str, schema: dict) -> dict:
-    """Envelope response_format (json_schema estrito) no formato OpenAI-compatível."""
-    return {"type": "json_schema", "json_schema": {"name": nome, "strict": True, "schema": schema}}
-
-
-def _json_schema_correcao_documento(
-    nome: str,
-    exigir_amostra_tr: bool = True,
-    incluir_pagamento_etapas: bool = False,
-) -> dict:
-    """Schema estrito com uma única propriedade por campo revisável."""
-    if nome not in _FASE_PREPARATORIA_CAMPOS:
-        raise ErroPermanente("Documento sem esquema de revisão configurado.")
-    campos = list(_campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas))
-    return _response_format_estrito(
-        "correcoes_documento_" + nome.casefold(),
-        {
-            "type": "object",
-            "properties": {
-                "correcoes": {
-                    "type": "object",
-                    "properties": {
-                        campo: {"type": ["string", "null"], "minLength": 1}
-                        for campo in campos
-                    },
-                    "required": campos,
-                    "additionalProperties": False,
-                }
-            },
-            "required": ["correcoes"],
-            "additionalProperties": False,
-        },
-    )
-
-
-def _json_schema_pagamento_etapas() -> dict:
-    """Contrato JSON Schema estrito da revisão do pagamento por etapas."""
-    return _response_format_estrito(
-        "pagamento_etapas",
-        {
-            "type": "object",
-            "properties": {"PAGAMENTO": {"type": "string"}},
-            "required": ["PAGAMENTO"],
-            "additionalProperties": False,
-        },
-    )
-
-
-def _json_schema_itens_tr() -> dict:
-    """Contrato JSON Schema estrito da extração de itens de um TR anterior.
-
-    Os campos são texto (como aparecem no documento) ou null quando não informados; a soma é
-    refeita em Python com aritmética decimal.
-    """
-    texto_ou_nulo = {"type": ["string", "null"]}
-    item = {
-        "type": "object",
-        "properties": {
-            "numero": texto_ou_nulo,
-            "descricao": texto_ou_nulo,
-            "quantidade": texto_ou_nulo,
-            "valor_unitario": texto_ou_nulo,
-            "valor_total": texto_ou_nulo,
-        },
-        "required": ["numero", "descricao", "quantidade", "valor_unitario", "valor_total"],
-        "additionalProperties": False,
-    }
-    return _response_format_estrito(
-        "itens_tr_anterior",
-        {
-            "type": "object",
-            "properties": {
-                "todos_itens_identificados": {"type": "boolean"},
-                "itens": {"type": "array", "items": item},
-            },
-            "required": ["todos_itens_identificados", "itens"],
-            "additionalProperties": False,
-        },
-    )
-
-
-def _schema_objeto_estrito(propriedades: dict, obrigatorios: list[str], nome: str) -> dict:
-    return _response_format_estrito(
-        nome,
-        {
-            "type": "object",
-            "properties": propriedades,
-            "required": obrigatorios,
-            "additionalProperties": False,
-        },
-    )
-
-
-def _json_schema_auditoria_marcas() -> dict:
-    item = _schema_objeto_estrito(
-        {
-            "numero": {"type": "string", "minLength": 1},
-            "nome_revisado": {"type": "string", "minLength": 1},
-            "motivo": {"type": "string", "minLength": 1},
-        },
-        ["numero", "nome_revisado", "motivo"],
-        "item_auditoria_marca",
-    )["json_schema"]["schema"]
-    return _schema_objeto_estrito(
-        {"itens": {"type": "array", "items": item}},
-        ["itens"],
-        "auditoria_marcas",
-    )
 
 
 def _opcoes_chamada_ia_etapa(
@@ -606,6 +200,7 @@ def _opcoes_chamada_ia_etapa(
                 incluir_pagamento_etapas,
             ),
             "reasoning_effort": "high",
+            "mcp_knowledge_base": True,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
         }
     if tipo == "geracao_unificada":
@@ -615,6 +210,7 @@ def _opcoes_chamada_ia_etapa(
                 incluir_pagamento_etapas,
             ),
             "reasoning_effort": "high",
+            "mcp_knowledge_base": True,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
         }
     return {}
@@ -693,7 +289,7 @@ def _validar_json_unificado(
             )
         invalidos = [
             str(chave) for chave, valor in bloco.items()
-            if not isinstance(valor, str) or not valor.strip()
+            if not _campo_documento_valido(str(chave), valor)
         ]
         if invalidos:
             raise RuntimeError(
@@ -830,7 +426,7 @@ def _validar_json_documento(
         )
     invalidos = [
         str(chave) for chave, valor in bloco.items()
-        if not isinstance(valor, str) or not valor.strip()
+        if not _campo_documento_valido(str(chave), valor)
     ]
     if invalidos:
         raise RuntimeError(f"O bloco {nome} contém campos não textuais ou vazios: {', '.join(invalidos)}.")
@@ -861,7 +457,7 @@ def _validar_json_correcao_documento(
     for campo, valor in correcoes.items():
         if valor is None:
             continue
-        if not isinstance(valor, str) or not valor.strip():
+        if not _campo_documento_valido(campo, valor):
             raise RuntimeError(f"A revisão retornou valor vazio ou inválido para o campo {campo}.")
         aplicadas[campo] = valor
 
@@ -889,7 +485,25 @@ def _validar_pesquisa_habilitacao(resultado: dict) -> dict:
     texto = pesquisa.strip()
     limite = 12_000
     if len(texto) > limite:
-        texto = texto[:limite].rsplit(" ", 1)[0] + "\n[Pesquisa resumida pelo limite de contexto.]"
+        marcador = "\n[Trecho intermediário resumido para preservar as fontes consultadas.]\n"
+        secao_fontes = re.search(
+            r"(?im)^\s*FONTES(?: OFICIAIS)? CONSULTADAS\s*:?.*$",
+            texto,
+        )
+        if secao_fontes:
+            cabecalho = texto[secao_fontes.start():secao_fontes.end()]
+            restante_fontes = texto[secao_fontes.end():]
+            limite_fontes = min(5_500, limite // 2)
+            fontes = cabecalho + restante_fontes[-max(0, limite_fontes - len(cabecalho)):]
+            limite_inicio = max(0, limite - len(fontes) - len(marcador))
+            inicio = texto[:secao_fontes.start()].strip()
+            if len(inicio) > limite_inicio:
+                inicio = inicio[:limite_inicio].rsplit("\n", 1)[0]
+            texto = inicio + marcador + fontes
+        else:
+            metade = (limite - len(marcador)) // 2
+            inicio = texto[:metade].rsplit("\n", 1)[0]
+            texto = inicio + marcador + texto[-metade:]
     return {"PESQUISA": texto}
 
 
@@ -1116,6 +730,11 @@ def _montar_dados_ia_final(resultados: dict) -> dict:
 
 
 def _process_pipeline(job: dict) -> None:
+    with contexto_job(str(job.get("job_id") or "")):
+        _process_pipeline_impl(job)
+
+
+def _process_pipeline_impl(job: dict) -> None:
     if job.get("retry_mode") == "email_only":
         _process_email_only_retry(job)
         return
@@ -1155,7 +774,7 @@ def _process_pipeline(job: dict) -> None:
         _write_json(_job_path(job["job_id"], ".processing"), job)
 
         prompt_processado = _substituir_contextos(prompt, dados_usuario, resultados)
-        if not etapa_id.startswith("REVISAO_") and etapa_id != "REVISAO_FINAL" and etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_json"}:
+        if etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_json"}:
             prompt_processado = _adicionar_documentos_de_referencia(prompt_processado, documentos_anteriores)
 
         limite_prompt = limite_prompt_chars()
@@ -1252,43 +871,9 @@ def _process_pipeline(job: dict) -> None:
 
     dados_ia_final = _montar_dados_ia_final(resultados)
 
-    total_anterior_ia = None
-    if job.get("total_anterior_ia"):
-        try:
-            total_anterior_ia = Decimal(str(job["total_anterior_ia"]))
-        except InvalidOperation:
-            total_anterior_ia = None
-    possui_tr_anterior = any(
-        isinstance(documento, dict)
-        and str(documento.get("tipo") or "").strip().upper() == "TR"
-        and str(documento.get("texto") or "").strip()
-        for documento in documentos_anteriores
-    )
-    # A análise por IA é persistida: uma nova tentativa (ex.: falha de SMTP) não repete a chamada
-    # nem arrisca obter um valor diferente do da tentativa anterior.
-    if (
-        possui_tr_anterior
-        and not job.get("analise_valor_tr_concluida")
-        and _extrair_total_itens_tr_anterior(documentos_anteriores) is None
-    ):
-        _iniciar_etapa(job, "ANALISE_VALOR_TR")
-        _write_json(_job_path(job["job_id"], ".processing"), job)
-        total_anterior_ia, modelo_analise = _total_itens_tr_por_ia(
-            documentos_anteriores, modelo, temperatura
-        )
-        if modelo_analise:
-            modelo = modelo_analise
-            job["resolved_model"] = modelo_analise
-        job["analise_valor_tr_concluida"] = True
-        job["total_anterior_ia"] = str(total_anterior_ia) if total_anterior_ia is not None else None
-        _finalizar_etapa(job, "ANALISE_VALOR_TR", "completed")
-        _write_json(_job_path(job["job_id"], ".processing"), job)
-    valor_estimado_aproximado = _calcular_valor_estimado_aproximado(
-        dados_usuario, documentos_anteriores, total_anterior_ia=total_anterior_ia
-    )
-    if valor_estimado_aproximado:
-        # O valor aproximado é derivado dos itens, com margem de 5% e arredondamento para cima.
-        dados_ia_final["VALOR_ESTIMADO_APROXIMADO"] = valor_estimado_aproximado
+    valor_estimado_atual = _calcular_valor_estimado_aproximado(dados_usuario)
+    if valor_estimado_atual:
+        dados_ia_final["VALOR_ESTIMADO_APROXIMADO"] = valor_estimado_atual
     _gerar_documentos_e_enviar(job, dados_usuario, dados_ia_final)
 
 

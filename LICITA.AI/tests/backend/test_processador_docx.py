@@ -344,5 +344,67 @@ class ProcessadorDocxTests(unittest.TestCase):
         self.assertEqual(paragraph.runs[2].font.name, "Times New Roman")
 
 
+    def test_markdown_de_ia_e_convertido_em_negrito_e_lista_no_docx(self):
+        doc = Document()
+        paragrafo = doc.add_paragraph("{{CAMPO}}")
+        replace_text_in_paragraph(
+            paragrafo,
+            {"{{CAMPO}}": "**Título**\n- primeiro item\n- segundo item"},
+        )
+
+        self.assertEqual(
+            [item.text for item in doc.paragraphs],
+            ["Título", "• primeiro item", "• segundo item"],
+        )
+        self.assertTrue(doc.paragraphs[0].runs[0].bold)
+
+    def test_cabecalho_de_tabela_e_repetido_e_em_negrito(self):
+        from docx.oxml.ns import qn
+
+        doc = Document()
+        paragrafo = doc.add_paragraph("{{ITENS}}")
+        replace_text_in_paragraph(
+            paragrafo,
+            {"{{ITENS}}": "__TABLE__" + json.dumps([{"Item": 1, "Descrição": "Caneta"}])},
+        )
+
+        tabela = doc.tables[0]
+        self.assertIsNotNone(tabela.rows[0]._tr.trPr.find(qn("w:tblHeader")))
+        self.assertTrue(tabela.rows[0].cells[0].paragraphs[0].runs[0].bold)
+        self.assertIsNotNone(tabela.rows[1]._tr.trPr.find(qn("w:cantSplit")))
+
+    def test_modificar_documento_corrige_afirmacao_de_pesquisa_nao_realizada(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            origem = Path(temp_dir) / "modelo.docx"
+            destino = Path(temp_dir) / "resultado.docx"
+            doc = Document()
+            doc.add_paragraph(
+                "O valor foi obtido por consultas informais de preços na internet "
+                "e por contratações anteriores."
+            )
+            doc.save(origem)
+
+            modificar_documento(str(origem), str(destino), {})
+            resultado = Document(destino)
+
+        texto = "\n".join(paragrafo.text for paragrafo in resultado.paragraphs)
+        self.assertIn("soma exata dos valores dos itens", texto)
+        self.assertIn("Não foi aplicado acréscimo", texto)
+        self.assertNotIn("consultas informais", texto)
+
+    def test_titulos_sao_mantidos_com_o_paragrafo_seguinte(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            origem = Path(temp_dir) / "modelo.docx"
+            destino = Path(temp_dir) / "resultado.docx"
+            doc = Document()
+            doc.add_paragraph("Justificativa da necessidade", style="Heading 1")
+            doc.add_paragraph("Texto explicativo.")
+            doc.save(origem)
+
+            modificar_documento(str(origem), str(destino), {})
+            resultado = Document(destino)
+
+        self.assertTrue(resultado.paragraphs[0].paragraph_format.keep_with_next)
+
 if __name__ == "__main__":
     unittest.main()

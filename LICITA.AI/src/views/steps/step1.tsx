@@ -240,10 +240,10 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
     setImportandoPdf(true);
     try {
       const [pdfModule, workerModule] = await Promise.all([
-        import("@bundled-es-modules/pdfjs-dist/build/pdf.js"),
-        import("@bundled-es-modules/pdfjs-dist/build/pdf.worker.js?url"),
+        import("pdfjs-dist/build/pdf.mjs"),
+        import("pdfjs-dist/build/pdf.worker.mjs?url"),
       ]);
-      const pdfjs: any = (pdfModule as any).default || pdfModule;
+      const pdfjs: any = pdfModule;
       const pdfWorkerUrl: string = (workerModule as any).default || String(workerModule);
       pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
       if (arquivo.size > 100 * 1024 * 1024) {

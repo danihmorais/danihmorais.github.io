@@ -16,12 +16,12 @@ import tempfile
 import uuid
 import zipfile
 from datetime import datetime, timezone
-from decimal import Decimal
 from email.message import EmailMessage
 from pathlib import Path
 
 import config
-from montador_variaveis import amostra_exigida, arredondar_valor_estimado_decimal, calcular_valor_estimado_decimal, filtrar_chaves_docx, formatar_moeda, montar_variaveis_fixas, total_linha_item, valor_decimal, validar_consistencia_dados
+from cancelamento_ia import cancelar_chamadas_ativas
+from montador_variaveis import amostra_exigida, calcular_valor_estimado_decimal, filtrar_chaves_docx, formatar_moeda, montar_variaveis_fixas, total_linha_item, valor_decimal, validar_consistencia_dados
 from processador_docx import extrair_placeholders_documento, modificar_documento
 
 logger = logging.getLogger(__name__)
@@ -212,21 +212,44 @@ MARCADOR_NEGRITO_FECHA = "[[/LICITA_BOLD]]"
 
 
 def _extrair_nomes_documentos_adicionais(valor) -> list[str]:
-    texto = _normalizar_texto_gerado(valor) if isinstance(valor, str) else ""
-    texto = texto.strip()
-    if not texto or re.fullmatch(
-        r"(?is)(?:n[aã]o\s+h[aá]|nenhum|nenhuma|n[aã]o\s+foram\s+identificados)\s+documentos?\s+adicionais?\s*[.!]?",
-        texto,
-    ):
-        return []
+    def sem_documentos(texto: str) -> bool:
+        normalizado = re.sub(r"\s+", " ", texto).strip().casefold()
+        return bool(re.fullmatch(
+            r"(?:(?:a|esta)\s+contrata[cç][aã]o\s+)?"
+            r"(?:n[aã]o\s+(?:h[aá]|existem|existe|foi|foram(?:\s+identificad[oa]s?)?|se\s+(?:exige|exigem|identifica|identificam))|"
+            r"nenhum(?:a)?|sem)\s+(?:h[aá]\s+)?"
+            r"(?:documentos?|exig[eê]ncias?|documenta[cç][aã]o)\s+"
+            r"(?:adicional|adicionais|complementar|complementares)"
+            r"(?:\s+(?:para|nesta)\s+(?:(?:a|esta)\s+)?contrata[cç][aã]o)?[.!;]*",
+            normalizado,
+        ))
 
     nomes = []
     vistos = set()
-    for linha in re.split(r"\r?\n+", texto):
+
+    if isinstance(valor, list):
+        entradas = [
+            str(item.get("nome") or "").strip()
+            for item in valor
+            if isinstance(item, dict)
+        ]
+    else:
+        texto = _normalizar_texto_gerado(valor) if isinstance(valor, str) else ""
+        texto = texto.strip()
+        if not texto or sem_documentos(texto):
+            return []
+        entradas = re.split(r"\r?\n+", texto)
+
+    for linha in entradas:
         nome = linha.strip()
-        if not nome or re.fullmatch(r"(?i)documentos?\s+adicionais?\s*:?", nome):
+        if not nome or sem_documentos(nome) or re.fullmatch(r"(?i)documentos?\s+adicionais?\s*:?", nome):
             continue
 
+        nome = re.split(
+            r"(?i)\s*(?:—|–|-)?\s*(?:justificativa|fundamenta[cç][aã]o)\s*:\s*",
+            nome,
+            maxsplit=1,
+        )[0]
         nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)\-–—:]\s*)", "", nome)
         nome = re.sub(
             r"^\s*\(?\s*documento\s*(?:n[ºo.]?\s*)?(?:\d{1,3}|xx)\s*\)?\s*(?:[-–—:.)]\s*)?",
@@ -263,7 +286,12 @@ def _canonical_placeholder(chave: str) -> str:
     return f"{{{{{nome}}}}}"
 
 
-def _resolver_placeholders(modificacoes: dict) -> None:
+def _resolver_placeholders(modificacoes: dict, chaves_protegidas: set[str] | None = None) -> None:
+    protegidas = {
+        _canonical_placeholder(chave)
+        for chave in (chaves_protegidas or set())
+        if isinstance(chave, str)
+    }
     valores = {
         _canonical_placeholder(chave): valor
         for chave, valor in modificacoes.items()
@@ -273,7 +301,7 @@ def _resolver_placeholders(modificacoes: dict) -> None:
     def resolver_texto(texto: str, pilha: frozenset[str]) -> str:
         def substituir(match: re.Match[str]) -> str:
             chave = _canonical_placeholder(match.group(1))
-            if chave not in valores or chave in pilha:
+            if chave not in valores or chave in pilha or chave in protegidas:
                 return match.group(0)
             valor = valores[chave]
             if not isinstance(valor, str):
@@ -282,6 +310,8 @@ def _resolver_placeholders(modificacoes: dict) -> None:
         return PLACEHOLDER_RE.sub(substituir, texto)
 
     for chave, valor in list(valores.items()):
+        if chave in protegidas:
+            continue
         if isinstance(valor, str):
             valores[chave] = resolver_texto(valor, frozenset({chave}))
     for chave, valor in valores.items():
@@ -325,16 +355,18 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
     temp_dir = Path(tempfile.mkdtemp(prefix=f"fase_prep_{session_id}_"))
     try:
         modificacoes = filtrar_chaves_docx(montar_variaveis_fixas(dados_usuario))
+        chaves_ia = set()
         pagamento_tipo = str(dados_usuario.get("PAGAMENTO_TIPO", "")).strip().upper()
         for chave, valor in dados_ia.items():
             chave_docx = chave if chave.startswith("{{") and chave.endswith("}}") else f"{{{{{chave}}}}}"
-            if chave_docx == "{{PRAZO REFAZIMENTO}}":
+            if chave_docx in {"{{PRAZO REFAZIMENTO}}", "{{VALOR_ESTIMADO_APROXIMADO}}"}:
                 continue
             if chave_docx == "{{PAGAMENTO}}" and pagamento_tipo != "POR_ETAPAS":
                 continue
             if chave_docx == "{{AMOSTRA_TR}}" and not amostra_exigida(dados_usuario):
                 # Sem amostra o item do TR é o texto fixo do montador; a IA não o reescreve.
                 continue
+            chaves_ia.add(chave_docx)
             modificacoes[chave_docx] = (
                 _normalizar_texto_gerado(valor)
                 if isinstance(valor, str) and not valor.startswith("__TABLE__")
@@ -342,7 +374,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
             )
 
         requisitos_tr = modificacoes.get("{{REQUISITOS_TR}}")
-        if isinstance(requisitos_tr, str):
+        if isinstance(requisitos_tr, (str, list)):
             requisitos_tr_formatados, proximo_documento = _formatar_documentos_adicionais(requisitos_tr)
             modificacoes["{{REQUISITOS_TR}}"] = requisitos_tr_formatados
             modificacoes["{{XX}}"] = (
@@ -363,7 +395,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
             ][datetime.now().month - 1]
 
-        _resolver_placeholders(modificacoes)
+        _resolver_placeholders(modificacoes, chaves_protegidas=chaves_ia)
 
         itens_json = modificacoes.get("{{ITENS}}")
         if not _valor_vazio(itens_json):
@@ -396,15 +428,12 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 eh_dfd = nome_modelo.startswith("dfd")
                 eh_etp = nome_modelo.startswith("etp")
 
-                # A estimativa global é arredondada em qualquer documento que utilize
-                # esses campos. A tabela do TR continua preservando os preços de cada item.
-                valor_estimado_global = modificacoes_documento.get("{{VALOR_ESTIMADO_APROXIMADO}}")
-                if _valor_vazio(valor_estimado_global):
-                    total_itens = calcular_valor_estimado_decimal(dados_usuario)
-                    if total_itens > 0:
-                        valor_estimado_global = formatar_moeda(
-                            arredondar_valor_estimado_decimal(total_itens * Decimal("1.05"))
-                        )
+                total_itens = calcular_valor_estimado_decimal(dados_usuario)
+                valor_estimado_global = (
+                    formatar_moeda(total_itens)
+                    if total_itens > 0
+                    else None
+                )
                 if not _valor_vazio(valor_estimado_global):
                     modificacoes_documento["{{VALOR_ESTIMADO}}"] = valor_estimado_global
                     modificacoes_documento["{{VALOR_ESTIMADO_APROXIMADO}}"] = valor_estimado_global
@@ -585,6 +614,8 @@ def cancel_job(job_id: str, origem: str) -> str:
                 json.dump({"requested_at": _utc_now(), "requested_by": origem}, handle)
         except FileExistsError:
             pass
+
+        cancelar_chamadas_ativas(job_id)
 
         # Se o worker caiu ou ficou abandonado, não deixe o pedido eternamente em
         # "cancelling". O marcador permanece para que um worker ainda vivo também

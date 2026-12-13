@@ -1,7 +1,7 @@
 import smtplib
 import unittest
 
-from fila_pipeline import ErroPermanente
+from fila_pipeline import ErroPermanente, JSONCorrompidoError
 from fila_pipeline_unificado import _classificar_erro_permanente
 
 
@@ -11,6 +11,13 @@ class TestRetryClassification(unittest.TestCase):
         self.assertTrue(_classificar_erro_permanente(ValueError("campo inválido")))
         self.assertTrue(_classificar_erro_permanente(TypeError("tipo inválido")))
         self.assertTrue(_classificar_erro_permanente(RuntimeError("falha ao montar DOCX")))
+
+    def test_json_estrito_corrompido_e_retentavel(self):
+        self.assertFalse(
+            _classificar_erro_permanente(
+                JSONCorrompidoError("A resposta não respeitou o schema JSON estrito.")
+            )
+        )
 
     def test_erros_de_transporte_e_rate_limit_sao_retentaveis(self):
         self.assertFalse(_classificar_erro_permanente(TimeoutError("timeout")))

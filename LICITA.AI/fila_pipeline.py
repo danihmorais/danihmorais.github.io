@@ -11,6 +11,8 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
+from cancelamento_ia import cliente_ia_ativo
+
 from prompts_compartilhados import DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA
 
 
@@ -155,28 +157,32 @@ def _resumir_lotes_para_prompt(valor) -> dict:
     }
 
 
-def _resumir_documento_para_prompt(documento, campos: tuple[str, ...], limite_total: int = 8000) -> dict:
+def _resumir_documento_para_prompt(
+    documento,
+    campos: tuple[str, ...],
+    limite_total: int = 8000,
+    limites_campos: dict[str, int] | None = None,
+) -> dict:
     if not isinstance(documento, dict):
         return {}
     resumo = {}
     restante = limite_total
+    limites = limites_campos or {}
     for campo in campos:
         valor = documento.get(campo)
-        if valor is None:
+        if valor is None or restante <= 0:
             continue
         texto = str(valor).strip()
         if not texto:
             continue
-        if len(texto) > restante:
-            if restante <= 0:
-                break
-            texto = texto[:max(0, restante - 24)] + " [trecho resumido]"
+        cota = min(restante, max(0, int(limites.get(campo, restante))))
+        if len(texto) > cota:
+            if cota <= 24:
+                continue
+            texto = texto[:cota - 24].rsplit(" ", 1)[0] + " [trecho resumido]"
         resumo[campo] = texto
         restante -= len(texto)
-        if restante <= 0:
-            break
     return resumo
-
 
 def _dados_para_prompt(dados_usuario: dict, *, resumir_itens: bool = True) -> dict:
     """Sanitiza os dados e, nas etapas documentais, resume listas extensas de itens e lotes."""
@@ -273,7 +279,17 @@ def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str,
                 "AMOSTRA_ETP", "VISTORIA_ETP",
                 "PARCELAMENTO", "CONCLUSAO",
             ),
-            limite_total=8000,
+            limite_total=20_000,
+            limites_campos={
+                "REQUISITOS_ETP": 5_000,
+                "SUBCONTRATACAO_ETP": 1_500,
+                "GARANTIAS_ETP": 2_500,
+                "SOLUCAO": 2_000,
+                "AMOSTRA_ETP": 1_500,
+                "VISTORIA_ETP": 1_500,
+                "PARCELAMENTO": 3_000,
+                "CONCLUSAO": 1_500,
+            },
         ), ensure_ascii=False, indent=2)
 
     # Passada única: marcadores contidos nos próprios dados inseridos não são reexpandidos.
@@ -449,19 +465,49 @@ def _tokenizar(nome: str) -> list[str]:
     return re.sub(r"\s+", " ", str(nome or "").strip()).lower().split()
 
 
-def _somente_remove_tokens(original: str, revisado: str) -> bool:
-    origem = _tokenizar(original)
-    destino = _tokenizar(revisado)
-    if not origem or not destino:
+_TOKENS_TECNICOS_PROTEGIDOS = frozenset({
+    "a", "ac", "acrílico", "aço", "a4", "azul", "bivolt", "branco", "bluetooth",
+    "cm", "cor", "cpu", "displayport", "dpi", "gb", "hd", "hdmi", "hdd", "hz",
+    "ips", "kg", "lcd", "led", "litros", "mb", "mhz", "mm", "m2", "m.2", "mp",
+    "não", "nao", "ohms", "oled", "polegadas", "preto", "processador", "pro",
+    "ram", "recondicionado", "resistente", "resolução", "resolucao", "ssd", "tb",
+    "tela", "touch", "un", "usb", "volts", "w", "wi-fi", "wifi", "wireless",
+    "original", "compatível", "compativel", "universal", "recarregável", "recarregavel",
+})
+
+
+def _token_parece_marca(token: str, indice_original: int) -> bool:
+    limpo = re.sub(r"^[^\w]+|[^\w]+$", "", token, flags=re.UNICODE)
+    normalizado = limpo.casefold()
+    if indice_original == 0 or len(limpo) < 2 or re.search(r"\d", limpo):
         return False
+    if normalizado in _TOKENS_TECNICOS_PROTEGIDOS:
+        return False
+    return limpo.isupper() or (limpo[0].isupper() and limpo[1:].islower())
+
+
+def _somente_remove_tokens(original: str, revisado: str) -> bool:
+    origem_bruta = re.sub(r"\s+", " ", str(original or "").strip()).split()
+    origem = [token.casefold() for token in origem_bruta]
+    destino = _tokenizar(revisado)
+    if not origem or not destino or len(destino) >= len(origem):
+        return False
+
     cursor = 0
+    removidos = []
     for token in destino:
         try:
             indice = origem.index(token, cursor)
         except ValueError:
             return False
+        removidos.extend(range(cursor, indice))
         cursor = indice + 1
-    return len(destino) < len(origem)
+    removidos.extend(range(cursor, len(origem)))
+
+    return bool(removidos) and all(
+        _token_parece_marca(origem_bruta[indice], indice)
+        for indice in removidos
+    )
 
 
 def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict, dict]:
@@ -584,6 +630,7 @@ def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, m
     payload_stream = {**payload, "stream": True}
     partes_texto = []
     uso = {}
+    finish_reason = None
 
     try:
         with client.stream("POST", url, headers=headers, json=payload_stream) as response:
@@ -610,6 +657,8 @@ def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, m
                 for escolha in evento.get("choices") or []:
                     if not isinstance(escolha, dict):
                         continue
+                    if escolha.get("finish_reason") is not None:
+                        finish_reason = str(escolha["finish_reason"])
                     delta = escolha.get("delta") or {}
                     conteudo = delta.get("content")
                     if isinstance(conteudo, str):
@@ -632,10 +681,16 @@ def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, m
             f"Falha ao receber o streaming de pesquisa nativa do Unsloth ({type(exc).__name__}): {exc}"
         ) from exc
 
+    if finish_reason is None:
+        raise RuntimeError(
+            "O streaming de pesquisa do Unsloth terminou sem informar finish_reason; "
+            "a resposta não será considerada completa."
+        )
+
     return {
         "choices": [{
             "message": {"content": "".join(partes_texto)},
-            "finish_reason": "stop",
+            "finish_reason": finish_reason,
         }],
         "model": modelo,
         "usage": uso,
@@ -823,7 +878,7 @@ def _chamar_ia(
     if mcp_knowledge_base:
         payload["tools"] = [_ferramenta_mcp_knowledge_base()]
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
-    with httpx.Client(timeout=_timeout_ia()) as client:
+    with httpx.Client(timeout=_timeout_ia()) as client, cliente_ia_ativo(client):
         if _modelo_automatico(modelo):
             try:
                 lista_modelos = client.get(f"{base_url}/models", headers=headers)
@@ -994,9 +1049,9 @@ def _chamar_ia(
             resultado = _extrair_json(content)
         except JSONCorrompidoError as erro_json:
             if response_format is not None:
-                raise ErroPermanente(
-                    "A IA não respeitou o schema JSON estrito da etapa. O resultado não será reparado "
-                    "automaticamente para evitar alteração do conteúdo jurídico."
+                raise JSONCorrompidoError(
+                    "A IA não respeitou o schema JSON estrito da etapa. A geração será tentada novamente "
+                    "antes de encerrar o pedido."
                 ) from erro_json
             payload_correcao = {
                 "model": modelo_resolvido,

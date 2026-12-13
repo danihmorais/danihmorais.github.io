@@ -28,7 +28,7 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 | `LICITA_LITELLM_WEB_SEARCH_MODE` | Modo de pesquisa web nativa: `auto` (padrão), `unsloth`, `chat` ou `responses`. Não configura nem contrata um mecanismo externo. |
 | `LICITA_UNSLOTH_RAG_KB_ID` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
 | `LICITA_UNSLOTH_RAG_TOP_K` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
-| `AI_TIMEOUT_SECONDS` | Timeout geral das chamadas de IA. O valor recomendado para a configuração atual é 1200 segundos. |
+| `LICITA_QUEUE_AI_TIMEOUT` | Timeout geral das chamadas de IA. O valor recomendado para a configuração atual é 1200 segundos. |
 | `VITE_API_URL` | URL-base da API usada na compilação do front-end. |
 
 A API e a fila usam a API Chat Completions do LiteLLM para as etapas comuns. As etapas de elaboração e consulta jurídica enviam `reasoning_effort: "high"`; o parâmetro solicita raciocínio ao gateway, que o traduz conforme o provedor e o modelo. O campo `reasoning_content` é conteúdo de resposta padronizado pelo LiteLLM, não um parâmetro de entrada. Modelos personalizados devem estar identificados no gateway com `model_info.supports_reasoning: true` quando suportarem raciocínio; consulte `/model_group/info` e configure `reasoning_effort_levels` quando o deployment aceitar somente níveis específicos.
@@ -59,10 +59,13 @@ Na etapa `CONSULTA_HABILITACAO`, o modelo também recebe acesso ao servidor MCP 
 O prompt orienta o modelo a:
 1. Consultar `list_unsloth_knowledge_bases` para identificar as bases e os escopos disponíveis.
 2. Pesquisar a legislação pertinente com `search_unsloth_kb`, usando consultas específicas e o escopo retornado pela listagem.
-3. Confrontar os resultados da base com a pesquisa web nativa, verificando redação, vigência, aplicabilidade e fontes oficiais.
-4. Informar quando a base MCP estiver indisponível, sem inventar resultados ou alegar que foi consultada.
+3. Na consulta de habilitação, confrontar os resultados da base com a pesquisa web nativa, verificando redação, vigência, aplicabilidade e fontes oficiais.
+4. Nas gerações DFD, ETP e TR, consultar a base novamente quando a fundamentação jurídica ou normativa do documento exigir, considerando o objeto e a etapa atual.
+5. Informar quando a base MCP estiver indisponível ou não trouxer evidência útil, sem inventar resultados ou alegar que foi consultada.
 
-A chamada ao LiteLLM inclui o servidor MCP com `server_url: "litellm_proxy/mcp/unsloth_kb"` e `require_approval: "never"`, permitindo que o gateway execute automaticamente as ferramentas escolhidas pelo modelo. **A chave virtual usada pelo backend precisa ter permissão para acessar o servidor `unsloth_kb`**. Para grupos `chatgpt/`, o MCP é consultado em uma chamada Chat Completions prévia, e somente a síntese textual é encaminhada à Responses API junto à pesquisa nativa; isso evita enviar ao backend ChatGPT um tipo de ferramenta MCP hospedada que ele não aceite. O servidor MCP é disponibilizado somente na etapa de consulta de habilitação; não é anexado às chamadas de geração, revisão, auditoria de marcas ou demais tarefas.
+A chamada ao LiteLLM inclui o servidor MCP com `server_url: "litellm_proxy/mcp/unsloth_kb"` e `require_approval: "never"`, permitindo que o gateway execute automaticamente as ferramentas escolhidas pelo modelo. **A chave virtual usada pelo backend precisa ter permissão para acessar o servidor `unsloth_kb`**. O MCP está disponível nas etapas `CONSULTA_HABILITACAO`, `GERACAO_DFD`, `GERACAO_ETP`, `GERACAO_TR` e também na geração unificada. Nas gerações documentais, a resposta continua sujeita ao JSON Schema estrito; o resultado da consulta é usado como contexto para redigir os campos do documento. O MCP não é anexado às revisões, à auditoria de marcas, à etapa específica de pagamento ou a tarefas sem fundamentação legislativa.
+
+Nas chamadas de consulta de habilitação que usam a Responses API de grupos `chatgpt/`, o MCP é consultado em uma chamada Chat Completions prévia, e somente a síntese textual é encaminhada à Responses API junto à pesquisa nativa. Nas gerações documentais estruturadas, a chamada envia o MCP junto ao contrato JSON Schema pelo endpoint Chat Completions do LiteLLM. O gateway converte as ferramentas MCP em chamadas de função e executa automaticamente os resultados antes de devolver a resposta final. Esse fluxo depende de o modelo configurado suportar tool calling.
 
 O servidor MCP é configurado no LiteLLM, não no LICITA.AI. Se o nome/alias do servidor mudar, atualize a constante `server_label`/`server_url` em `fila_pipeline.py` e os testes correspondentes. Consulte a [documentação MCP do LiteLLM](https://docs.litellm.ai/docs/mcp).
 
@@ -115,7 +118,7 @@ Não confie em `X-Forwarded-For` de clientes que não pertençam a `LICITA_TRUST
 | --- | --- |
 | `LICITA_QUEUE_HEARTBEAT_SECONDS` | Intervalo do heartbeat de jobs em processamento. Padrão: 45 segundos. |
 | `LICITA_QUEUE_STALE_PROCESSING_SECONDS` | Tempo sem heartbeat para considerar um job órfão. Padrão: 300 segundos. |
-| `LICITA_QUEUE_SHUTDOWN_TIMEOUT_SECONDS` | Tempo máximo de espera para encerramento gracioso do worker. Padrão: 1250 segundos. |
+O cancelamento de um pedido em processamento interrompe a conexão HTTP ativa com o provedor de IA, quando houver, e é verificado novamente antes de avançar para a próxima etapa ou enviar os documentos.\n\n| `LICITA_QUEUE_SHUTDOWN_TIMEOUT_SECONDS` | Tempo máximo de espera para encerramento gracioso do worker. Padrão: 1250 segundos. |
 | `LICITA_QUEUE_WORKERS` | Quantidade de workers concorrentes da fila, limitada a 1–4. Padrão: 1; aumente somente após validar concorrência de inferência, memória e estabilidade do LiteLLM e dos servidores de inferência. |
 | `LICITA_OCR_CONCURRENCY` | Concorrência máxima de processamentos de contexto/OCR. Limitada a 2. Padrão: 1. |
 
@@ -131,6 +134,7 @@ As modalidades Dispensa por e-mail (`DISPENSA_EMAIL`) e Dispensa com lances na B
 5. DFD, ETP e TR são gerados em etapas separadas; ETP recebe DFD e TR recebe DFD e ETP.
 6. DFD, ETP e TR passam por revisões específicas por documento, que corrigem somente o necessário e preservam trechos adequados. O worker monta os DOCX e o ZIP depois das revisões. Falhas ao inserir tabelas ou imagens interrompem a geração.
 7. O ZIP é enviado por e-mail e permanece disponível na fila durante o período de retenção para download autenticado. O acompanhamento encerra a consulta quando o job foi removido ou retorna 404.
+8. O identificador e o token de acompanhamento são persistidos no `localStorage` para permitir retomar a consulta após fechar e reabrir a aba no mesmo navegador. O registro é removido quando o fluxo é encerrado pelo usuário ou quando o acompanhamento é descartado; o token deve ser tratado como credencial de acesso.
 
 Tokens de status e confirmação são enviados em cabeçalhos, não na URL. O token de status deve ser tratado como credencial: não o grave em logs nem o compartilhe.
 
@@ -142,9 +146,9 @@ A revisão retorna somente os campos que efetivamente precisam de correção. O 
 
 ## PDF.js e política de Content Security Policy
 
-A importação de PDFs usa `@bundled-es-modules/pdfjs-dist` e fornece explicitamente o worker do navegador por `GlobalWorkerOptions.workerSrc`. O aviso de `eval` emitido pelo Rolldown vem do caminho de compatibilidade do worker para Node.js na dependência; no navegador, o PDF.js usa a URL do worker e o carregamento por script, sem depender desse caminho de `eval("require")`. Não adicione `'unsafe-eval'` à CSP apenas para suprimir esse aviso. A política de produção deve continuar restritiva e ser validada com a importação real de PDFs.
+A importação de PDFs usa `pdfjs-dist` oficial em módulos ES e fornece explicitamente o worker do navegador por `GlobalWorkerOptions.workerSrc`, importado como URL pelo Vite. A política de produção deve continuar restritiva e ser validada com a importação real de PDFs.
 
-A versão instalada de `@bundled-es-modules/pdfjs-dist` é `3.6.172-alpha.1`, dentro da faixa afetada pelo [CVE-2024-4367](https://github.com/mozilla/pdf.js/security/advisories/GHSA-wgrm-67xf-hhpq). O aviso oficial classifica o problema como execução de JavaScript arbitrário ao abrir PDF malicioso quando `isEvalSupported` permanece habilitado e indica `isEvalSupported: false` como mitigação; a correção definitiva está disponível a partir de `pdfjs-dist` `4.2.67`. A abertura de documentos agora usa essa mitigação. Planeje uma atualização controlada para uma versão oficial corrigida, validando worker, importação de PDFs e build antes de remover a opção.
+A dependência foi migrada para `pdfjs-dist` `4.2.67`, versão corrigida para o [CVE-2024-4367](https://github.com/mozilla/pdf.js/security/advisories/GHSA-wgrm-67xf-hhpq). A importação mantém `isEvalSupported: false` como defesa adicional. O worker é carregado como módulo ES; a validação de build e importação real de PDFs é obrigatória antes da publicação.
 
 ## Desenvolvimento e testes
 

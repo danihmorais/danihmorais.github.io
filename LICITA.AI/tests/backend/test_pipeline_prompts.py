@@ -74,6 +74,19 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("list_unsloth_knowledge_bases", consulta["system_prompt"])
         self.assertIn("search_unsloth_kb", consulta["system_prompt"])
         self.assertIn("knowledge base", consulta["system_prompt"])
+        for tipo, etapa_id in (
+            ("geracao_dfd", "GERACAO_DFD"),
+            ("geracao_etp", "GERACAO_ETP"),
+            ("geracao_tr", "GERACAO_TR"),
+            ("geracao_unificada", "FASE_PREPARATORIA"),
+        ):
+            opcoes = _opcoes_chamada_ia_etapa(tipo, etapa_id)
+            self.assertTrue(opcoes["mcp_knowledge_base"], tipo)
+            self.assertIsNotNone(opcoes["response_format"], tipo)
+            self.assertIn("list_unsloth_knowledge_bases", opcoes["system_prompt"])
+            self.assertIn("search_unsloth_kb", opcoes["system_prompt"])
+        for etapa_id in ("REVISAO_DFD", "REVISAO_ETP", "REVISAO_TR"):
+            self.assertNotIn("mcp_knowledge_base", _opcoes_chamada_ia_etapa("geracao_dfd", etapa_id))
         self.assertNotIn("PRESERVAÇÃO:", revisoes["REVISAO_DFD"]["prompt"])
         self.assertIn("chave de nível superior chamada correcoes", revisoes["REVISAO_DFD"]["prompt"])
         self.assertIn("objeto com exatamente uma propriedade para cada campo permitido", revisoes["REVISAO_ETP"]["prompt"])
@@ -147,8 +160,14 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("Profundidade mínima do DFD", por_id["GERACAO_DFD"])
         self.assertIn("memória metodológica", por_id["GERACAO_DFD"])
         self.assertIn("Profundidade mínima do ETP", por_id["GERACAO_ETP"])
+        self.assertIn("Justifique o Pregão Eletrônico", por_id["GERACAO_ETP"])
         self.assertIn("alternativas e soluções viáveis", por_id["GERACAO_ETP"])
         self.assertIn("Profundidade mínima do TR", por_id["GERACAO_TR"])
+        self.assertIn("array JSON", por_id["GERACAO_TR"])
+        self.assertIn("nome", por_id["GERACAO_TR"])
+        self.assertIn("justificativa", por_id["GERACAO_TR"])
+        self.assertNotIn("PARCELAMENTO: 1 a 3", por_id["GERACAO_TR"])
+        self.assertIn("REGRAS DE REDAÇÃO", por_id["REVISAO_TR"])
         self.assertIn("não exija atestado como regra", por_id["GERACAO_ETP"])
         self.assertNotIn("QUALIFICACAO_TECNICA", por_id["GERACAO_TR"])
         self.assertIn("deveres concretos e fiscalizáveis", por_id["GERACAO_TR"])
@@ -163,6 +182,15 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertNotIn("VISTORIA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
         self.assertNotIn("AMOSTRA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
         self.assertNotIn("AMOSTRA_TR: 4 a 5", por_id["GERACAO_TR"])
+
+    def test_modalidade_dispensa_e_diretriz_de_vistoria_sem_contradicao(self):
+        dados = self.dados_base()
+        dados["{{MODALIDADE}}"] = "DISPENSA_BLL"
+        etapas = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
+        por_id = {etapa["id"]: etapa["prompt"] for etapa in etapas}
+        self.assertIn("Justifique a contratação direta", por_id["GERACAO_ETP"])
+        self.assertIn("vistoria prévia é desnecessária", por_id["GERACAO_ETP"])
+        self.assertNotIn("Retorne exatamente a frase", por_id["GERACAO_ETP"])
 
     def test_limites_de_amostra_e_vistoria_respeitam_as_opcoes(self):
         dados = self.dados_base()
@@ -208,14 +236,17 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
             self.assertEqual(resultado[campo], dados[campo])
         self.assertNotIn("ZmFrZQ==", json.dumps(resultado, ensure_ascii=False))
 
-    def test_prompts_pedem_apenas_nomes_sem_numeracao_de_documentos_adicionais(self):
+    def test_prompt_tr_retorna_requisitos_estruturados_sem_numeracao(self):
         etapas = montar_pipeline(self.dados_base())["__LICITA_PIPELINE__"]["etapas"]
         por_id = {etapa["id"]: etapa["prompt"] for etapa in etapas}
 
         self.assertIn("sem número, prefixo", por_id["CONSULTA_HABILITACAO"])
         self.assertIn("Não inclua número ou prefixo", por_id["GERACAO_ETP"])
-        self.assertIn("Retorne somente os nomes, sem numeração", por_id["GERACAO_TR"])
-        self.assertIn("numeração no formato (Documento XX) será aplicada pelo backend", por_id["GERACAO_TR"])
+        self.assertIn("array JSON", por_id["GERACAO_TR"])
+        self.assertIn("nome", por_id["GERACAO_TR"])
+        self.assertIn("justificativa", por_id["GERACAO_TR"])
+        self.assertIn("array vazio []", por_id["GERACAO_TR"])
+        self.assertIn("numeração (Documento XX) será aplicada pelo backend", por_id["GERACAO_TR"])
         self.assertNotIn("começando pelo Documento 12", por_id["GERACAO_TR"])
 
     def test_etp_e_tr_recebem_documentos_anteriores_da_mesma_solicitacao(self):

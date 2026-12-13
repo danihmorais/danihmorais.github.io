@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from fila_pipeline import _aplicar_auditoria_marcas, _dados_para_prompt, _extrair_json, _substituir_contextos, _validar_json_geracao
+from fila_pipeline import _aplicar_auditoria_marcas, _dados_para_prompt, _extrair_json, _resumir_documento_para_prompt, _substituir_contextos, _validar_json_geracao
 from fila_pipeline_unificado import (
     _adicionar_documentos_de_referencia,
     _FASE_PREPARATORIA_CAMPOS,
@@ -11,6 +11,7 @@ from fila_pipeline_unificado import (
     _montar_dados_ia_final,
     _validar_json_documento,
     _validar_json_unificado,
+    _validar_pesquisa_habilitacao,
 )
 
 
@@ -218,7 +219,7 @@ seguinte"}"""
             ],
         }
         valido = {bloco: {campo: "Texto válido." for campo in nomes} for bloco, nomes in campos.items()}
-        valido["TR"]["REQUISITOS_TR"] = "Não há documentos adicionais"
+        valido["TR"]["REQUISITOS_TR"] = []
         self.assertEqual(_validar_json_unificado(valido), valido)
         with self.assertRaisesRegex(RuntimeError, "exatamente DFD, ETP e TR"):
             _validar_json_unificado({"DFD": {}, "ETP": {}, "OUTRO": {}})
@@ -238,6 +239,21 @@ seguinte"}"""
         itens = json.loads(novos_dados["{{ITENS}}"])
         self.assertEqual(itens[0]["descricao"], "Pneu aro 15")
         self.assertTrue(auditoria["itens"][0]["alterado"])
+
+    def test_auditoria_nao_remove_especificacoes_nem_inverte_negacao(self):
+        descricao = "Notebook 16 GB RAM SSD 512 GB tela 15,6 não recondicionado"
+        dados = {"{{ITENS}}": json.dumps([{"numero": 1, "descricao": descricao}])}
+        resposta = {
+            "itens": [{
+                "numero": 1,
+                "nome_revisado": "Notebook SSD 512 GB tela recondicionado",
+                "motivo": "Marca removida",
+            }]
+        }
+        novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
+        itens = json.loads(novos_dados["{{ITENS}}"])
+        self.assertEqual(itens[0]["descricao"], descricao)
+        self.assertFalse(auditoria["itens"][0]["alterado"])
 
 
 class TestAutomaticModelResolution(unittest.TestCase):
@@ -354,13 +370,60 @@ class TestAutomaticModelResolution(unittest.TestCase):
             "model": "modelo-teste",
         }
         with patch.object(pipeline, "_post_ia", return_value=resposta) as chamada:
-            with self.assertRaises(pipeline.ErroPermanente):
+            with self.assertRaises(pipeline.JSONCorrompidoError):
                 pipeline._chamar_ia(
                     "prompt",
                     "modelo-teste",
                     response_format={"type": "json_schema", "json_schema": {"strict": True}},
                 )
         chamada.assert_called_once()
+
+    def test_stream_unsloth_preserva_finish_reason_de_truncamento(self):
+        from unittest.mock import MagicMock
+        import fila_pipeline as pipeline
+
+        resposta = MagicMock()
+        resposta.status_code = 200
+        resposta.iter_lines.return_value = [
+            'data: {"choices":[{"delta":{"content":"resultado"},"finish_reason":null}]}',
+            'data: {"choices":[{"delta":{},"finish_reason":"length"}]}',
+            "data: [DONE]",
+        ]
+        cliente = MagicMock()
+        cliente.stream.return_value.__enter__.return_value = resposta
+
+        resultado = pipeline._post_ia_unsloth_stream(
+            cliente,
+            "http://unsloth.test/v1/chat/completions",
+            headers={},
+            payload={},
+            modelo="modelo-teste",
+        )
+
+        self.assertEqual(resultado["choices"][0]["message"]["content"], "resultado")
+        self.assertEqual(resultado["choices"][0]["finish_reason"], "length")
+
+    def test_stream_unsloth_sem_finish_reason_nao_e_considerado_completo(self):
+        from unittest.mock import MagicMock
+        import fila_pipeline as pipeline
+
+        resposta = MagicMock()
+        resposta.status_code = 200
+        resposta.iter_lines.return_value = [
+            'data: {"choices":[{"delta":{"content":"resultado"},"finish_reason":null}]}',
+            "data: [DONE]",
+        ]
+        cliente = MagicMock()
+        cliente.stream.return_value.__enter__.return_value = resposta
+
+        with self.assertRaisesRegex(RuntimeError, "sem informar finish_reason"):
+            pipeline._post_ia_unsloth_stream(
+                cliente,
+                "http://unsloth.test/v1/chat/completions",
+                headers={},
+                payload={},
+                modelo="modelo-teste",
+            )
 
     def test_modelo_automatico_consulta_litellm_antes_da_completion(self):
         from unittest.mock import MagicMock, patch
@@ -491,7 +554,16 @@ class TestStaleQueueCancellation(unittest.TestCase):
             self.assertEqual(set(bloco["properties"]), campos)
             self.assertEqual(set(bloco["required"]), campos)
             self.assertFalse(bloco["additionalProperties"])
-            self.assertTrue(all(item == {"type": "string"} for item in bloco["properties"].values()))
+            if nome == "TR":
+                requisitos = bloco["properties"]["REQUISITOS_TR"]
+                self.assertEqual(requisitos["type"], "array")
+                self.assertEqual(set(requisitos["items"]["properties"]), {"nome", "justificativa"})
+                self.assertEqual(requisitos["items"]["required"], ["nome", "justificativa"])
+                self.assertFalse(requisitos["items"]["additionalProperties"])
+                demais = {campo: schema_campo for campo, schema_campo in bloco["properties"].items() if campo != "REQUISITOS_TR"}
+                self.assertTrue(all(item == {"type": "string"} for item in demais.values()))
+            else:
+                self.assertTrue(all(item == {"type": "string"} for item in bloco["properties"].values()))
 
     def test_amostra_tr_sai_do_schema_e_da_validacao_quando_nao_ha_amostra(self):
         com_amostra = _json_schema_fase_preparatoria()["json_schema"]["schema"]["properties"]["TR"]
@@ -518,7 +590,7 @@ class TestStaleQueueCancellation(unittest.TestCase):
             bloco: {campo: "Texto válido." for campo in definicao["properties"]}
             for bloco, definicao in sem_amostra.items()
         }
-        valido["TR"]["REQUISITOS_TR"] = "Não há documentos adicionais"
+        valido["TR"]["REQUISITOS_TR"] = []
 
         self.assertEqual(_validar_json_unificado(valido, exigir_amostra_tr=False), valido)
         # Por padrão (amostra exigida) o campo continua obrigatório.
@@ -553,7 +625,10 @@ class TestStaleQueueCancellation(unittest.TestCase):
         self.assertIn("PAGAMENTO", fase_por_etapas["required"])
 
         resposta = {
-            nome: {campo: "Texto válido." for campo in definicao["properties"]}
+            nome: {
+                campo: ([] if campo == "REQUISITOS_TR" else "Texto válido.")
+                for campo in definicao["properties"]
+            }
             for nome, definicao in _json_schema_fase_preparatoria(incluir_pagamento_etapas=True)["json_schema"]["schema"]["properties"].items()
         }
         self.assertEqual(
@@ -563,7 +638,12 @@ class TestStaleQueueCancellation(unittest.TestCase):
 
     def test_validador_tr_exige_pagamento_apenas_quando_modalidade_for_por_etapas(self):
         campos = list(_FASE_PREPARATORIA_CAMPOS["TR"])
-        dados = {"TR": {campo: "Conteúdo válido." for campo in campos}}
+        dados = {
+            "TR": {
+                campo: ([] if campo == "REQUISITOS_TR" else "Conteúdo válido.")
+                for campo in campos
+            }
+        }
         self.assertEqual(_validar_json_documento(dados, "TR"), dados)
 
         dados_com_pagamento = {"TR": {**dados["TR"], "PAGAMENTO": "40% na etapa 1 e 60% na etapa 2."}}
@@ -650,7 +730,7 @@ class TestPagamentoPipeline(unittest.TestCase):
 
 
 class TestPipelineUnificado(unittest.TestCase):
-    def test_calcula_valor_aproximado_redondo_acima_do_total_dos_itens(self):
+    def test_calcula_valor_estimado_com_soma_exata_dos_itens(self):
         import fila_pipeline_unificado as pipeline
 
         dados = {
@@ -661,7 +741,7 @@ class TestPipelineUnificado(unittest.TestCase):
         }
         self.assertEqual(
             pipeline._calcular_valor_estimado_aproximado(dados),
-            "R$ 2.600,00",
+            "R$ 2.469,12",
         )
 
     def test_valor_aproximado_vazio_quando_nao_ha_total_positivo(self):
@@ -672,7 +752,7 @@ class TestPipelineUnificado(unittest.TestCase):
             "",
         )
 
-    def test_valor_aproximado_prioriza_soma_dos_itens_do_tr_anterior(self):
+    def test_valor_estimado_ignora_soma_de_tr_anterior(self):
         import fila_pipeline_unificado as pipeline
 
         dados_atuais = {
@@ -698,13 +778,12 @@ class TestPipelineUnificado(unittest.TestCase):
             },
         ]
 
-        # O total de R$ 290,00 do TR anterior prevalece sobre o valor atual de R$ 2.469,12.
         self.assertEqual(
             pipeline._calcular_valor_estimado_aproximado(dados_atuais, documentos),
-            "R$ 305,00",
+            "R$ 2.469,12",
         )
 
-    def test_valor_aproximado_usa_total_explicito_do_tr_se_nao_houver_tabela(self):
+    def test_valor_estimado_ignora_total_explicito_do_tr_anterior(self):
         import fila_pipeline_unificado as pipeline
 
         dados_atuais = {"{{ITENS}}": json.dumps([{"qtd": 1, "valor": 100}])}
@@ -714,10 +793,25 @@ class TestPipelineUnificado(unittest.TestCase):
 
         self.assertEqual(
             pipeline._calcular_valor_estimado_aproximado(dados_atuais, documentos),
-            "R$ 3.630,00",
+            "R$ 100,00",
         )
 
-    def test_valor_aproximado_ignora_total_de_etp_quando_nao_ha_tr(self):
+    def test_pesquisa_habilitacao_preserva_secao_de_fontes_ao_truncar(self):
+        texto = (
+            "Resumo da pesquisa.\n"
+            + ("Fundamentação e análise. " * 500)
+            + "\nFONTES OFICIAIS CONSULTADAS:\n"
+            + ("Fonte oficial consultada. " * 160)
+            + "\nhttps://fonte-oficial-final.gov.br/lei"
+        )
+        resultado = _validar_pesquisa_habilitacao({"PESQUISA": texto})["PESQUISA"]
+
+        self.assertLessEqual(len(resultado), 12_000)
+        self.assertIn("FONTES OFICIAIS CONSULTADAS:", resultado)
+        self.assertIn("https://fonte-oficial-final.gov.br/lei", resultado)
+        self.assertIn("Resumo da pesquisa.", resultado)
+
+    def test_valor_estimado_ignora_total_de_etp_e_dfd_anteriores(self):
         import fila_pipeline_unificado as pipeline
 
         dados_atuais = {"{{ITENS}}": json.dumps([{"qtd": 1, "valor": 100}])}
@@ -728,8 +822,38 @@ class TestPipelineUnificado(unittest.TestCase):
 
         self.assertEqual(
             pipeline._calcular_valor_estimado_aproximado(dados_atuais, documentos),
-            "R$ 105,00",
+            "R$ 100,00",
         )
+
+    def test_resumo_etp_preserva_campos_finais_com_cotas_por_campo(self):
+        documento = {
+            "REQUISITOS_ETP": "R" * 7000,
+            "SUBCONTRATACAO_ETP": "S" * 2500,
+            "GARANTIAS_ETP": "G" * 3500,
+            "SOLUCAO": "L" * 3000,
+            "AMOSTRA_ETP": "A" * 2000,
+            "VISTORIA_ETP": "V" * 2000,
+            "PARCELAMENTO": "P" * 4000,
+            "CONCLUSAO": "Conclusão da viabilidade e providências pendentes.",
+        }
+        resumo = _resumir_documento_para_prompt(
+            documento,
+            tuple(documento),
+            limite_total=20_000,
+            limites_campos={
+                "REQUISITOS_ETP": 5_000,
+                "SUBCONTRATACAO_ETP": 1_500,
+                "GARANTIAS_ETP": 2_500,
+                "SOLUCAO": 2_000,
+                "AMOSTRA_ETP": 1_500,
+                "VISTORIA_ETP": 1_500,
+                "PARCELAMENTO": 3_000,
+                "CONCLUSAO": 1_500,
+            },
+        )
+        self.assertIn("PARCELAMENTO", resumo)
+        self.assertIn("CONCLUSAO", resumo)
+        self.assertIn("Conclusão da viabilidade", resumo["CONCLUSAO"])
 
     def test_reutiliza_modelo_resolvido_nas_etapas_seguintes(self):
         import tempfile
@@ -806,7 +930,7 @@ class TestPipelineUnificado(unittest.TestCase):
 
         self.assertEqual(chamadas_modelo, ["auto", "modelo-resolvido"])
         self.assertEqual(job["status"], "sent")
-        self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 305,00")
+        self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 2.469,12")
         enviar_email.assert_called_once()
 
 
@@ -867,7 +991,7 @@ class TestPipelineUnificado(unittest.TestCase):
             bloco: {campo: f"Texto de {campo}." for campo in definicao["properties"]}
             for bloco, definicao in schema.items()
         }
-        resposta["TR"]["REQUISITOS_TR"] = "Não há documentos adicionais"
+        resposta["TR"]["REQUISITOS_TR"] = []
         return resposta
 
     def test_pipeline_sem_amostra_nao_pede_amostra_tr_a_ia(self):
@@ -1006,7 +1130,7 @@ class TestIAExtracaoTotalTR(unittest.TestCase):
         valor_aproximado = pipeline._calcular_valor_estimado_aproximado(
             {"{{ITENS}}": "[]"}, documentos, total_anterior_ia=total
         )
-        self.assertEqual(valor_aproximado, "R$ 305,00")
+        self.assertEqual(valor_aproximado, "")
 
     def test_ia_nao_usa_soma_parcial_quando_nao_confirma_todos_os_itens(self):
         from unittest.mock import patch
@@ -1025,7 +1149,7 @@ class TestIAExtracaoTotalTR(unittest.TestCase):
 
         self.assertIsNone(total)
 
-    def test_divergencia_entre_soma_da_tabela_e_total_declarado_aciona_fallback_ia(self):
+    def test_total_declarado_em_tr_anterior_nao_define_estimativa_atual(self):
         from decimal import Decimal
         import fila_pipeline_unificado as pipeline
 
@@ -1043,7 +1167,7 @@ class TestIAExtracaoTotalTR(unittest.TestCase):
             pipeline._calcular_valor_estimado_aproximado(
                 {"{{ITENS}}": "[]"}, documentos, total_anterior_ia=Decimal("190.00")
             ),
-            "R$ 200,00",
+            "",
         )
 
 
@@ -1065,7 +1189,7 @@ class TestMontagemDiretaWorker(unittest.TestCase):
                 for nome, campos in pipeline._FASE_PREPARATORIA_CAMPOS.items()
             }
             resposta["DFD"]["OBJETO"] = "Objeto original"
-            resposta["TR"]["REQUISITOS_TR"] = "Não há documentos adicionais"
+            resposta["TR"]["REQUISITOS_TR"] = []
             chamadas_ia = []
 
             def chamar_ia(*args, **kwargs):
