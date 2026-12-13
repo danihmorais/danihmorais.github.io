@@ -290,6 +290,7 @@ class TestAuditoriaMarcasEmLotes(unittest.TestCase):
                 "itens": [
                     {
                         "numero": item["numero"],
+                        "marca_identificada": "",
                         "nome_revisado": item["descricao"],
                         "motivo": "Nenhuma marca sem justificativa identificada.",
                     }
