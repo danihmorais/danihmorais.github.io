@@ -845,7 +845,7 @@ async def cancelar_fila_usuario(job_id: str, request: Request):
     return {
         "job_id": job_id,
         "status": status,
-        "message": "Solicitação cancelada." if status == "cancelled" else "Cancelamento solicitado; a etapa atual será concluída antes de interromper o processamento.",
+        "message": "Solicitação cancelada." if status == "cancelled" else "Cancelamento solicitado; a chamada ativa de IA será interrompida.",
     }
 
 
@@ -1298,7 +1298,7 @@ async def cancelar_pedido_admin(job_id: str, request: Request):
     return {
         "job_id": job_id,
         "status": status,
-        "message": "Solicitação cancelada." if status == "cancelled" else "Cancelamento solicitado; o processamento será interrompido ao fim da etapa atual.",
+        "message": "Solicitação cancelada." if status == "cancelled" else "Cancelamento solicitado; a chamada ativa de IA será interrompida.",
     }
 
 
