@@ -274,10 +274,11 @@ def _json_schema_auditoria_marcas() -> dict:
     item = _schema_objeto_estrito(
         {
             "numero": {"type": "string", "minLength": 1},
+            "marca_identificada": {"type": "string"},
             "nome_revisado": {"type": "string", "minLength": 1},
             "motivo": {"type": "string", "minLength": 1},
         },
-        ["numero", "nome_revisado", "motivo"],
+        ["numero", "marca_identificada", "nome_revisado", "motivo"],
         "item_auditoria_marca",
     )["json_schema"]["schema"]
     return _schema_objeto_estrito(
