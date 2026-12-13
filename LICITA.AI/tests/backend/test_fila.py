@@ -12,6 +12,49 @@ import fila
 
 
 class FilaTests(unittest.TestCase):
+    def test_email_lista_marcas_removidas_e_alertas_de_verificacao_documental(self):
+        import tempfile
+        from unittest.mock import MagicMock, patch
+
+        with tempfile.TemporaryDirectory() as diretorio:
+            arquivo = Path(diretorio) / "documentos.zip"
+            arquivo.write_bytes(b"zip de teste")
+            smtp = MagicMock()
+            smtp.__enter__.return_value = smtp
+            auditoria = [{
+                "numero": 2,
+                "nome_original": "Pneu Michelin aro 15",
+                "nome_revisado": "Pneu aro 15",
+                "marca_identificada": "Michelin",
+                "alterado": True,
+                "motivo": "Marca explicitamente identificada.",
+            }]
+            verificacao = {
+                "verificacoes": ["ETP: valor estimado de R$ 79.000,00 localizado."],
+                "avisos": ["TR: vigência não localizada literalmente."],
+            }
+            with (
+                patch.object(fila, "_smtp_client", return_value=smtp),
+                patch.object(fila, "SMTP_FROM", "licitacao@example.gov.br"),
+                patch.object(fila, "SMTP_USERNAME", "smtp@example.gov.br"),
+                patch.object(fila, "SMTP_PASSWORD", "senha-de-teste"),
+            ):
+                fila._enviar_email(
+                    "destinatario@example.com",
+                    arquivo,
+                    "documentos.zip",
+                    "a" * 32,
+                    auditoria,
+                    verificacao,
+                )
+
+        mensagem = smtp.send_message.call_args.args[0]
+        corpo = mensagem.get_content()
+        self.assertIn("Pneu Michelin aro 15 -> Pneu aro 15", corpo)
+        self.assertIn("Marca removida: Michelin", corpo)
+        self.assertIn("ETP: valor estimado de R$ 79.000,00 localizado.", corpo)
+        self.assertIn("ALERTA: TR: vigência não localizada literalmente.", corpo)
+
     def test_gerar_zip_corrige_escapes_de_quebra_nos_campos_ia(self):
         import shutil
         import tempfile
