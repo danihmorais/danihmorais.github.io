@@ -239,14 +239,11 @@ def _calcular_valor_estimado_aproximado(
     total_anterior_ia: Decimal | None = None,
 ) -> str:
     """
-    Calcula valor arredondado, cerca de 5% acima do total-base.
-    Havendo TR anterior com total de itens extraível, ele prevalece sobre os itens do wizard.
+    Calcula a soma exata dos itens da contratação atual.
+    Documentos anteriores podem ser referência comparativa, nunca a base do valor atual.
     """
-    total_anterior = _extrair_total_itens_tr_anterior(documentos_anteriores)
-    if total_anterior is None:
-        total_anterior = total_anterior_ia
     try:
-        total = total_anterior if total_anterior is not None else calcular_valor_estimado_decimal(dados_usuario)
+        total = calcular_valor_estimado_decimal(dados_usuario)
     except (ArithmeticError, TypeError, ValueError):
         return ""
 
@@ -254,15 +251,7 @@ def _calcular_valor_estimado_aproximado(
         return ""
 
     total = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    alvo = total * Decimal("1.05")
-
-    # Arredonda para cima em incrementos compatíveis com a ordem de grandeza:
-    # R$ 1.296 -> dezenas; R$ 12.962 -> centenas; R$ 129.628 -> milhares.
-    aproximado = arredondar_valor_estimado_decimal(alvo).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-
-    centavos = int((aproximado * 100).to_integral_value(rounding=ROUND_HALF_UP))
+    centavos = int((total * 100).to_integral_value(rounding=ROUND_HALF_UP))
     inteiro, fracao = divmod(centavos, 100)
     inteiro_formatado = f"{inteiro:,}".replace(",", ".")
     return f"R$ {inteiro_formatado},{fracao:02d}"
@@ -363,6 +352,46 @@ _FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
 ]).strip()
 
 
+def _schema_campo_documento(campo: str, *, nullable: bool = False, exigir_texto: bool = False) -> dict:
+    texto = {"type": "string", **({"minLength": 1} if exigir_texto else {})}
+    if campo != "REQUISITOS_TR":
+        return {"type": ["string", "null"]} if nullable else texto
+
+    item = {
+        "type": "object",
+        "properties": {
+            "nome": {"type": "string", "minLength": 1},
+            "justificativa": {"type": "string", "minLength": 1},
+        },
+        "required": ["nome", "justificativa"],
+        "additionalProperties": False,
+    }
+    return {
+        "type": ["array", "null"] if nullable else "array",
+        "items": item,
+        "maxItems": 30,
+    }
+
+
+def _requisitos_tr_validos(valor) -> bool:
+    if not isinstance(valor, list) or len(valor) > 30:
+        return False
+    for item in valor:
+        if not isinstance(item, dict) or set(item) != {"nome", "justificativa"}:
+            return False
+        if not isinstance(item.get("nome"), str) or not item["nome"].strip():
+            return False
+        if not isinstance(item.get("justificativa"), str) or not item["justificativa"].strip():
+            return False
+    return True
+
+
+def _campo_documento_valido(campo: str, valor) -> bool:
+    if campo == "REQUISITOS_TR":
+        return _requisitos_tr_validos(valor)
+    return isinstance(valor, str) and bool(valor.strip())
+
+
 def _json_schema_fase_preparatoria(
     exigir_amostra_tr: bool = True,
     incluir_pagamento_etapas: bool = False,
@@ -376,7 +405,7 @@ def _json_schema_fase_preparatoria(
         campos = _campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas)
         blocos[nome] = {
             "type": "object",
-            "properties": {campo: {"type": "string"} for campo in campos},
+            "properties": {campo: _schema_campo_documento(campo) for campo in campos},
             "required": list(campos),
             "additionalProperties": False,
         }
@@ -406,7 +435,7 @@ def _json_schema_documento(
     campos = _campos_documento(nome, exigir_amostra_tr, incluir_pagamento_etapas)
     bloco = {
         "type": "object",
-        "properties": {campo: {"type": "string", "minLength": 1} for campo in campos},
+        "properties": {campo: _schema_campo_documento(campo, exigir_texto=True) for campo in campos},
         "required": list(campos),
         "additionalProperties": False,
     }
@@ -454,7 +483,7 @@ def _json_schema_correcao_documento(
                 "correcoes": {
                     "type": "object",
                     "properties": {
-                        campo: {"type": ["string", "null"], "minLength": 1}
+                        campo: _schema_campo_documento(campo, nullable=True, exigir_texto=True)
                         for campo in campos
                     },
                     "required": campos,
@@ -693,7 +722,7 @@ def _validar_json_unificado(
             )
         invalidos = [
             str(chave) for chave, valor in bloco.items()
-            if not isinstance(valor, str) or not valor.strip()
+            if not _campo_documento_valido(str(chave), valor)
         ]
         if invalidos:
             raise RuntimeError(
@@ -830,7 +859,7 @@ def _validar_json_documento(
         )
     invalidos = [
         str(chave) for chave, valor in bloco.items()
-        if not isinstance(valor, str) or not valor.strip()
+        if not _campo_documento_valido(str(chave), valor)
     ]
     if invalidos:
         raise RuntimeError(f"O bloco {nome} contém campos não textuais ou vazios: {', '.join(invalidos)}.")
@@ -861,7 +890,7 @@ def _validar_json_correcao_documento(
     for campo, valor in correcoes.items():
         if valor is None:
             continue
-        if not isinstance(valor, str) or not valor.strip():
+        if not _campo_documento_valido(campo, valor):
             raise RuntimeError(f"A revisão retornou valor vazio ou inválido para o campo {campo}.")
         aplicadas[campo] = valor
 
@@ -889,7 +918,25 @@ def _validar_pesquisa_habilitacao(resultado: dict) -> dict:
     texto = pesquisa.strip()
     limite = 12_000
     if len(texto) > limite:
-        texto = texto[:limite].rsplit(" ", 1)[0] + "\n[Pesquisa resumida pelo limite de contexto.]"
+        marcador = "\n[Trecho intermediário resumido para preservar as fontes consultadas.]\n"
+        secao_fontes = re.search(
+            r"(?im)^\s*FONTES(?: OFICIAIS)? CONSULTADAS\s*:?.*$",
+            texto,
+        )
+        if secao_fontes:
+            cabecalho = texto[secao_fontes.start():secao_fontes.end()]
+            restante_fontes = texto[secao_fontes.end():]
+            limite_fontes = min(5_500, limite // 2)
+            fontes = cabecalho + restante_fontes[-max(0, limite_fontes - len(cabecalho)):]
+            limite_inicio = max(0, limite - len(fontes) - len(marcador))
+            inicio = texto[:secao_fontes.start()].strip()
+            if len(inicio) > limite_inicio:
+                inicio = inicio[:limite_inicio].rsplit("\n", 1)[0]
+            texto = inicio + marcador + fontes
+        else:
+            metade = (limite - len(marcador)) // 2
+            inicio = texto[:metade].rsplit("\n", 1)[0]
+            texto = inicio + marcador + texto[-metade:]
     return {"PESQUISA": texto}
 
 
@@ -1155,7 +1202,7 @@ def _process_pipeline(job: dict) -> None:
         _write_json(_job_path(job["job_id"], ".processing"), job)
 
         prompt_processado = _substituir_contextos(prompt, dados_usuario, resultados)
-        if not etapa_id.startswith("REVISAO_") and etapa_id != "REVISAO_FINAL" and etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_json"}:
+        if etapa_tipo in {"consulta_habilitacao", "geracao_unificada", "geracao_dfd", "geracao_etp", "geracao_tr", "geracao_json"}:
             prompt_processado = _adicionar_documentos_de_referencia(prompt_processado, documentos_anteriores)
 
         limite_prompt = limite_prompt_chars()
@@ -1252,43 +1299,9 @@ def _process_pipeline(job: dict) -> None:
 
     dados_ia_final = _montar_dados_ia_final(resultados)
 
-    total_anterior_ia = None
-    if job.get("total_anterior_ia"):
-        try:
-            total_anterior_ia = Decimal(str(job["total_anterior_ia"]))
-        except InvalidOperation:
-            total_anterior_ia = None
-    possui_tr_anterior = any(
-        isinstance(documento, dict)
-        and str(documento.get("tipo") or "").strip().upper() == "TR"
-        and str(documento.get("texto") or "").strip()
-        for documento in documentos_anteriores
-    )
-    # A análise por IA é persistida: uma nova tentativa (ex.: falha de SMTP) não repete a chamada
-    # nem arrisca obter um valor diferente do da tentativa anterior.
-    if (
-        possui_tr_anterior
-        and not job.get("analise_valor_tr_concluida")
-        and _extrair_total_itens_tr_anterior(documentos_anteriores) is None
-    ):
-        _iniciar_etapa(job, "ANALISE_VALOR_TR")
-        _write_json(_job_path(job["job_id"], ".processing"), job)
-        total_anterior_ia, modelo_analise = _total_itens_tr_por_ia(
-            documentos_anteriores, modelo, temperatura
-        )
-        if modelo_analise:
-            modelo = modelo_analise
-            job["resolved_model"] = modelo_analise
-        job["analise_valor_tr_concluida"] = True
-        job["total_anterior_ia"] = str(total_anterior_ia) if total_anterior_ia is not None else None
-        _finalizar_etapa(job, "ANALISE_VALOR_TR", "completed")
-        _write_json(_job_path(job["job_id"], ".processing"), job)
-    valor_estimado_aproximado = _calcular_valor_estimado_aproximado(
-        dados_usuario, documentos_anteriores, total_anterior_ia=total_anterior_ia
-    )
-    if valor_estimado_aproximado:
-        # O valor aproximado é derivado dos itens, com margem de 5% e arredondamento para cima.
-        dados_ia_final["VALOR_ESTIMADO_APROXIMADO"] = valor_estimado_aproximado
+    valor_estimado_atual = _calcular_valor_estimado_aproximado(dados_usuario)
+    if valor_estimado_atual:
+        dados_ia_final["VALOR_ESTIMADO_APROXIMADO"] = valor_estimado_atual
     _gerar_documentos_e_enviar(job, dados_usuario, dados_ia_final)
 
 
