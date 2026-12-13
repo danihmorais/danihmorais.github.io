@@ -449,19 +449,49 @@ def _tokenizar(nome: str) -> list[str]:
     return re.sub(r"\s+", " ", str(nome or "").strip()).lower().split()
 
 
-def _somente_remove_tokens(original: str, revisado: str) -> bool:
-    origem = _tokenizar(original)
-    destino = _tokenizar(revisado)
-    if not origem or not destino:
+_TOKENS_TECNICOS_PROTEGIDOS = frozenset({
+    "a", "ac", "acrílico", "aço", "a4", "azul", "bivolt", "branco", "bluetooth",
+    "cm", "cor", "cpu", "displayport", "dpi", "gb", "hd", "hdmi", "hdd", "hz",
+    "ips", "kg", "lcd", "led", "litros", "mb", "mhz", "mm", "m2", "m.2", "mp",
+    "não", "nao", "ohms", "oled", "polegadas", "preto", "processador", "pro",
+    "ram", "recondicionado", "resistente", "resolução", "resolucao", "ssd", "tb",
+    "tela", "touch", "un", "usb", "volts", "w", "wi-fi", "wifi", "wireless",
+    "original", "compatível", "compativel", "universal", "recarregável", "recarregavel",
+})
+
+
+def _token_parece_marca(token: str, indice_original: int) -> bool:
+    limpo = re.sub(r"^[^\w]+|[^\w]+$", "", token, flags=re.UNICODE)
+    normalizado = limpo.casefold()
+    if indice_original == 0 or len(limpo) < 2 or re.search(r"\d", limpo):
         return False
+    if normalizado in _TOKENS_TECNICOS_PROTEGIDOS:
+        return False
+    return limpo.isupper() or (limpo[0].isupper() and limpo[1:].islower())
+
+
+def _somente_remove_tokens(original: str, revisado: str) -> bool:
+    origem_bruta = re.sub(r"\s+", " ", str(original or "").strip()).split()
+    origem = [token.casefold() for token in origem_bruta]
+    destino = _tokenizar(revisado)
+    if not origem or not destino or len(destino) >= len(origem):
+        return False
+
     cursor = 0
+    removidos = []
     for token in destino:
         try:
             indice = origem.index(token, cursor)
         except ValueError:
             return False
+        removidos.extend(range(cursor, indice))
         cursor = indice + 1
-    return len(destino) < len(origem)
+    removidos.extend(range(cursor, len(origem)))
+
+    return bool(removidos) and all(
+        _token_parece_marca(origem_bruta[indice], indice)
+        for indice in removidos
+    )
 
 
 def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict, dict]:
@@ -584,6 +614,7 @@ def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, m
     payload_stream = {**payload, "stream": True}
     partes_texto = []
     uso = {}
+    finish_reason = None
 
     try:
         with client.stream("POST", url, headers=headers, json=payload_stream) as response:
@@ -610,6 +641,8 @@ def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, m
                 for escolha in evento.get("choices") or []:
                     if not isinstance(escolha, dict):
                         continue
+                    if escolha.get("finish_reason") is not None:
+                        finish_reason = str(escolha["finish_reason"])
                     delta = escolha.get("delta") or {}
                     conteudo = delta.get("content")
                     if isinstance(conteudo, str):
@@ -632,10 +665,16 @@ def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, m
             f"Falha ao receber o streaming de pesquisa nativa do Unsloth ({type(exc).__name__}): {exc}"
         ) from exc
 
+    if finish_reason is None:
+        raise RuntimeError(
+            "O streaming de pesquisa do Unsloth terminou sem informar finish_reason; "
+            "a resposta não será considerada completa."
+        )
+
     return {
         "choices": [{
             "message": {"content": "".join(partes_texto)},
-            "finish_reason": "stop",
+            "finish_reason": finish_reason,
         }],
         "model": modelo,
         "usage": uso,
@@ -850,6 +889,15 @@ def _chamar_ia(
 
         modo_pesquisa = _modo_pesquisa_web(modelo) if web_search else None
         if modo_pesquisa == "unsloth":
+            if mcp_knowledge_base:
+                payload.pop("tools", None)
+                payload["messages"][0]["content"] += (
+                    "\n\nLIMITAÇÃO DE FERRAMENTAS DESTA CHAMADA: o servidor MCP unsloth_kb "
+                    "não está habilitado nesta integração Unsloth. Não tente chamar "
+                    "list_unsloth_knowledge_bases ou search_unsloth_kb e não alegue ter "
+                    "consultado a knowledge base. Utilize somente a ferramenta web_search "
+                    "efetivamente disponibilizada nesta chamada."
+                )
             payload["enable_tools"] = True
             payload["enabled_tools"] = ["web_search"]
             endpoint = "chat/completions"
@@ -994,9 +1042,9 @@ def _chamar_ia(
             resultado = _extrair_json(content)
         except JSONCorrompidoError as erro_json:
             if response_format is not None:
-                raise ErroPermanente(
-                    "A IA não respeitou o schema JSON estrito da etapa. O resultado não será reparado "
-                    "automaticamente para evitar alteração do conteúdo jurídico."
+                raise JSONCorrompidoError(
+                    "A IA não respeitou o schema JSON estrito da etapa. A geração será tentada novamente "
+                    "antes de encerrar o pedido."
                 ) from erro_json
             payload_correcao = {
                 "model": modelo_resolvido,
