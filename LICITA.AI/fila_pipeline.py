@@ -1097,7 +1097,7 @@ def _chamar_ia(
                     },
                 ],
             }
-            with httpx.Client(timeout=_timeout_ia()) as cliente_correcao:
+            with httpx.Client(timeout=_timeout_ia()) as cliente_correcao, cliente_ia_ativo(cliente_correcao):
                 resposta_correcao = _post_ia(
                     cliente_correcao,
                     f"{base_url}/chat/completions",
