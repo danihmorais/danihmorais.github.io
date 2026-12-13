@@ -35,7 +35,7 @@ from fila import (
     reservar_reenvio_sqlite, confirmar_reenvio_sqlite, liberar_reenvio_sqlite,
     listar_resumos_jobs_sqlite,
 )
-from fila_pipeline import _dados_para_prompt, _requer_temperature_1_para_raciocinio, limite_prompt_chars
+from fila_pipeline import _aplicar_auditoria_marcas, _dados_para_prompt, _requer_temperature_1_para_raciocinio, limite_prompt_chars
 from fila_pipeline_unificado import iniciar_worker
 from pipeline_prompts import montar_pipeline
 from admin_pedidos import (
@@ -620,7 +620,7 @@ async def gerar_ia_item(request: Request, req: IAItemRequest):
             status_code=422,
             detail="O conjunto de itens ultrapassa o limite de contexto para a auditoria. Divida a lista em grupos menores.",
         )
-    return await _gerar_ia(
+    resultado = await _gerar_ia(
         IAChatRequest(
             model="auto",
             prompt=dados,
@@ -629,6 +629,36 @@ async def gerar_ia_item(request: Request, req: IAItemRequest):
             system_prompt=sistema,
         )
     )
+    if req.tarefa == "auditoria_marcas":
+        try:
+            resposta_auditoria = json.loads(resultado.get("content") or "")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=502, detail="A auditoria de marcas retornou JSON inválido.") from exc
+        itens_originais = []
+        for indice, item in enumerate(req.itens, start=1):
+            itens_originais.append({
+                "numero": str(item.get("numero") if item.get("numero") is not None else indice),
+                "nome": re.sub(r"\\s+", " ", str(item.get("descricao") or item.get("nome") or "")).strip(),
+            })
+        try:
+            _, auditoria_segura = _aplicar_auditoria_marcas(
+                {"{{ITENS}}": json.dumps(itens_originais, ensure_ascii=False)},
+                resposta_auditoria,
+            )
+        except (RuntimeError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=502, detail="A auditoria de marcas não pôde ser validada com segurança.") from exc
+        resultado["content"] = json.dumps({
+            "itens": [
+                {
+                    "numero": str(item["numero"]),
+                    "marca_identificada": str(item["marca_identificada"]),
+                    "nome_revisado": str(item["nome_revisado"]),
+                    "motivo": str(item["motivo"]),
+                }
+                for item in auditoria_segura["itens"]
+            ]
+        }, ensure_ascii=False)
+    return resultado
 
 
 def _queue_position(job_id: str) -> tuple[int | None, int | None]:
