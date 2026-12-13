@@ -291,6 +291,21 @@ seguinte"}"""
         self.assertEqual([item["descricao"] for item in itens], ["papel sulfite A4", "toner preto"])
         self.assertTrue(all(item["alterado"] for item in auditoria["itens"]))
 
+    def test_auditoria_segura_aceita_formato_nome_da_rota_pontual(self):
+        dados = {"{{ITENS}}": json.dumps([
+            {"numero": "1", "nome": "Pneu Michelin aro 15"}
+        ])}
+        resposta = {"itens": [{
+            "numero": "1",
+            "marca_identificada": "Michelin",
+            "nome_revisado": "Pneu aro 15",
+            "motivo": "Marca confirmada.",
+        }]}
+        novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
+        itens = json.loads(novos_dados["{{ITENS}}"])
+        self.assertEqual(itens[0]["nome"], "Pneu aro 15")
+        self.assertTrue(auditoria["itens"][0]["alterado"])
+
     def test_auditoria_nao_remove_palavra_sem_identificacao_explicita(self):
         descricao = "PAPEL SULFITE A4 ALCALINO"
         dados = {"{{ITENS}}": json.dumps([{"numero": 1, "descricao": descricao}])}
