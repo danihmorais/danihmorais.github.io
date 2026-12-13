@@ -147,8 +147,14 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("Profundidade mínima do DFD", por_id["GERACAO_DFD"])
         self.assertIn("memória metodológica", por_id["GERACAO_DFD"])
         self.assertIn("Profundidade mínima do ETP", por_id["GERACAO_ETP"])
+        self.assertIn("Justifique o Pregão Eletrônico", por_id["GERACAO_ETP"])
         self.assertIn("alternativas e soluções viáveis", por_id["GERACAO_ETP"])
         self.assertIn("Profundidade mínima do TR", por_id["GERACAO_TR"])
+        self.assertIn("array JSON", por_id["GERACAO_TR"])
+        self.assertIn("nome", por_id["GERACAO_TR"])
+        self.assertIn("justificativa", por_id["GERACAO_TR"])
+        self.assertNotIn("PARCELAMENTO: 1 a 3", por_id["GERACAO_TR"])
+        self.assertIn("REGRAS DE REDAÇÃO", por_id["REVISAO_TR"])
         self.assertIn("não exija atestado como regra", por_id["GERACAO_ETP"])
         self.assertNotIn("QUALIFICACAO_TECNICA", por_id["GERACAO_TR"])
         self.assertIn("deveres concretos e fiscalizáveis", por_id["GERACAO_TR"])
@@ -163,6 +169,15 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertNotIn("VISTORIA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
         self.assertNotIn("AMOSTRA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
         self.assertNotIn("AMOSTRA_TR: 4 a 5", por_id["GERACAO_TR"])
+
+    def test_modalidade_dispensa_e_diretriz_de_vistoria_sem_contradicao(self):
+        dados = self.dados_base()
+        dados["{{MODALIDADE}}"] = "DISPENSA_BLL"
+        etapas = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
+        por_id = {etapa["id"]: etapa["prompt"] for etapa in etapas}
+        self.assertIn("Justifique a contratação direta", por_id["GERACAO_ETP"])
+        self.assertIn("vistoria prévia é desnecessária", por_id["GERACAO_ETP"])
+        self.assertNotIn("Retorne exatamente a frase", por_id["GERACAO_ETP"])
 
     def test_limites_de_amostra_e_vistoria_respeitam_as_opcoes(self):
         dados = self.dados_base()
