@@ -625,7 +625,10 @@ class TestStaleQueueCancellation(unittest.TestCase):
         self.assertIn("PAGAMENTO", fase_por_etapas["required"])
 
         resposta = {
-            nome: {campo: "Texto válido." for campo in definicao["properties"]}
+            nome: {
+                campo: ([] if campo == "REQUISITOS_TR" else "Texto válido.")
+                for campo in definicao["properties"]
+            }
             for nome, definicao in _json_schema_fase_preparatoria(incluir_pagamento_etapas=True)["json_schema"]["schema"]["properties"].items()
         }
         self.assertEqual(
@@ -635,7 +638,12 @@ class TestStaleQueueCancellation(unittest.TestCase):
 
     def test_validador_tr_exige_pagamento_apenas_quando_modalidade_for_por_etapas(self):
         campos = list(_FASE_PREPARATORIA_CAMPOS["TR"])
-        dados = {"TR": {campo: "Conteúdo válido." for campo in campos}}
+        dados = {
+            "TR": {
+                campo: ([] if campo == "REQUISITOS_TR" else "Conteúdo válido.")
+                for campo in campos
+            }
+        }
         self.assertEqual(_validar_json_documento(dados, "TR"), dados)
 
         dados_com_pagamento = {"TR": {**dados["TR"], "PAGAMENTO": "40% na etapa 1 e 60% na etapa 2."}}
