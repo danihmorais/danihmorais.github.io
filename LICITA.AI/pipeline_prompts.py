@@ -98,12 +98,12 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
     amostra_etp = (
         "AMOSTRA_ETP: Detalhe a exigência conforme necessidade e proporcionalidade, justificando-a, sem antecipar características técnicas que pertencem ao TR."
         if exige_amostra else
-        "AMOSTRA_ETP: Retorne exatamente a frase: Não há necessidade de exigência de amostra para esta contratação, justificando tecnicamente a desnecessidade e ausência de risco relevante."
+        "AMOSTRA_ETP: declare que a amostra é desnecessária para esta contratação e justifique tecnicamente essa conclusão com base no objeto e nos riscos concretos, sem criar exigências."
     )
     vistoria_etp = (
         "VISTORIA_ETP: Detalhe a necessidade e a forma da vistoria prévia."
         if exige_vistoria else
-        "VISTORIA_ETP: Retorne exatamente a frase: Não há necessidade de exigência de vistoria prévia para esta contratação, justificando tecnicamente a desnecessidade."
+        "VISTORIA_ETP: declare que a vistoria prévia é desnecessária para esta contratação e justifique tecnicamente essa conclusão com base no objeto, sem criar exigências."
     )
     amostra_tr = (
         "AMOSTRA_TR: Detalhe apresentação, prazo, local, avaliação, critérios objetivos e consequências, usando somente os prazos e locais fornecidos nos dados."
@@ -128,6 +128,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
 
     regras_etp = "\n".join([
         "ETAPA: ESTUDO TÉCNICO PRELIMINAR.",
+        diretriz_modalidade,
         "Faça análise técnica aprofundada, com fundamento legal, técnico e administrativo. A tabela de itens contém somente item, descrição, unidade e quantidade, sem preços unitários, subtotais ou totais. Não reproduza valores específicos nos textos narrativos; o valor global arredondado será inserido pelo sistema.",
         "REQUISITOS_ETP: defina requisitos objetivos, necessários e proporcionais. Considere habilitação jurídica, técnica, fiscal, social, trabalhista e econômico-financeira e as declarações legais. Sugira documentos adicionais apenas quando pertinentes, necessários e proporcionais, justificando cada um com fundamento técnico e legal. Para atestados de capacidade técnica, avalie a utilidade real no objeto concreto: em fornecimento simples de bens comuns, sem serviços especializados ou complexidade relevante, não exija atestado como regra; se houver circunstância que justifique a exigência, identifique a atividade ou parcela relevante e demonstre o nexo, a necessidade e a proporcionalidade. Apresente cada documento adicional em linha própria no formato NOME DO DOCUMENTO — Justificativa: fundamentação individual. Não inclua número ou prefixo “Documento”; caso contrário, explique a suficiência dos requisitos gerais.",
         "SUBCONTRATACAO_ETP: justifique a decisão; se vedada, declare expressamente e demonstre necessidade e proporcionalidade.",
@@ -154,7 +155,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
     regras_tr = "\n".join([
         "ETAPA: TERMO DE REFERÊNCIA.",
         "O texto deve possuir caráter normativo e operacional; requisitos objetivos, proporcionais e compatíveis com o objeto. Não estabeleça exigência excessiva de qualificação técnica.",
-        "REQUISITOS_TR: reproduza exclusivamente os nomes dos documentos adicionais indicados em REQUISITOS_ETP, na mesma ordem e com uma denominação por linha. Retorne somente os nomes, sem numeração, prefixo “Documento”, parênteses, marcadores ou enumeração. Se não houver adicionais, escreva exatamente 'Não há documentos adicionais'. A numeração no formato (Documento XX) será aplicada pelo backend, começando em Documento 11. Use o contexto resumido do ETP que aparece antes das regras desta etapa.",
+        "REQUISITOS_TR: converta exclusivamente os documentos adicionais justificados em REQUISITOS_ETP para um array JSON. Cada elemento deve conter exatamente duas propriedades: nome (somente a denominação do documento, sem numeração ou prefixo) e justificativa (fundamentação individual já aprovada no ETP). Não inclua explicações gerais, requisitos básicos já previstos no modelo, conclusões ou frases de ausência como documentos. Se não houver documentos adicionais, retorne array vazio []. A numeração (Documento XX) será aplicada pelo backend a partir do Documento 11. Use o contexto resumido do ETP que aparece antes das regras desta etapa.",
         "OBRIGACOES_CONTRATADA: apresente obrigações específicas, completas, operacionais e compatíveis com o objeto, sem exigir condições sem fundamento.",
         "GARANTIAS_TR: resuma as garantias justificadas no ETP, sem criar garantias adicionais.",
         diretriz_execucao,
@@ -167,7 +168,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
             if pagamento_tipo == "POR_ETAPAS"
             else []
         ),
-        "QUANTIDADE DE PARÁGRAFOS: GARANTIAS_TR: 2 a 3; PARCELAMENTO: 1 a 3; EXECUCAO: 4 a 6; LOCAL: 1 a 2" +
+        "QUANTIDADE DE PARÁGRAFOS: GARANTIAS_TR: 2 a 3; EXECUCAO: 4 a 6; LOCAL: 1 a 2" +
         ("; AMOSTRA_TR: 4 a 5" if exige_amostra else "") +
         " parágrafos conforme aplicabilidade.",
         amostra_tr,
@@ -262,12 +263,19 @@ def _prompt_revisao_documento(documento: str, incluir_pagamento_etapas: bool = F
     if documento == "TR" and incluir_pagamento_etapas:
         verificacoes += " Revise também o campo PAGAMENTO, conferindo sua fidelidade integral ao campo PAGAMENTO_ETAPAS_RAW, inclusive número e natureza das etapas, eventos, percentuais, critérios e condições; não invente dados nem altere a modalidade por etapas."
 
+    regras_redacao = {
+        "DFD": "REGRAS DE REDAÇÃO: preserve objeto, necessidade, secretaria, quantidades e resultados conforme os dados atuais; não crie estimativas nem fatos históricos. A justificativa deve relacionar necessidade concreta, interesse público, consequência da não contratação e planejamento.",
+        "ETP": "REGRAS DE REDAÇÃO: compare alternativas reais sem inventar pesquisa de preços ou fornecedores; justifique requisitos, parcelamento, sustentabilidade, riscos, garantias e viabilidade com os dados disponíveis. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
+        "TR": "REGRAS DE REDAÇÃO: mantenha caráter normativo e operacional, preserve as decisões do ETP, não invente prazos, locais, percentuais ou documentos de habilitação e não transforme justificativas em exigências. Os documentos adicionais devem conservar exatamente nomes, justificativas e ordem definidos no ETP.",
+    }[documento]
+
     return "\n\n".join([
         f"TAREFA: revisão técnica e jurídica exclusiva do {documento}. Não redija os demais documentos; corrija apenas problemas objetivos e preserve o que estiver adequado.",
         "DADOS DA CONTRATAÇÃO (fonte factual prioritária; os exemplos do resumo de itens não são exaustivos):\n" + _dados_json(),
         *referencias,
         f"{documento} EM REVISÃO — DOCUMENTO PRODUZIDO NESTA SOLICITAÇÃO:\n{marcadores[documento]}",
         "VERIFICAÇÕES OBRIGATÓRIAS: " + verificacoes,
+        regras_redacao,
         "FORMATO DA RESPOSTA: retorne exclusivamente JSON com uma única chave de nível superior chamada correcoes, cujo valor seja um objeto com exatamente uma propriedade para cada campo permitido no esquema. Cada propriedade deve aparecer uma única vez: use o texto final integral daquele campo quando houver correção e null quando o campo não precisar de alteração. Se identificar vários problemas no mesmo campo, consolide todos em uma única redação final, completa e coerente. Não reproduza os campos corretos: use null quando não precisarem de alteração. Nunca retorne uma lista de correções nem mais de um texto para o mesmo campo. Não invente alterações, não reescreva o documento inteiro e não inclua outras chaves.",
     ])
 
