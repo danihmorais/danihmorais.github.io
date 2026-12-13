@@ -11,6 +11,7 @@ from fila_pipeline_unificado import (
     _montar_dados_ia_final,
     _validar_json_documento,
     _validar_json_unificado,
+    _validar_pesquisa_habilitacao,
 )
 
 
@@ -377,6 +378,53 @@ class TestAutomaticModelResolution(unittest.TestCase):
                 )
         chamada.assert_called_once()
 
+    def test_stream_unsloth_preserva_finish_reason_de_truncamento(self):
+        from unittest.mock import MagicMock
+        import fila_pipeline as pipeline
+
+        resposta = MagicMock()
+        resposta.status_code = 200
+        resposta.iter_lines.return_value = [
+            'data: {"choices":[{"delta":{"content":"resultado"},"finish_reason":null}]}',
+            'data: {"choices":[{"delta":{},"finish_reason":"length"}]}',
+            "data: [DONE]",
+        ]
+        cliente = MagicMock()
+        cliente.stream.return_value.__enter__.return_value = resposta
+
+        resultado = pipeline._post_ia_unsloth_stream(
+            cliente,
+            "http://unsloth.test/v1/chat/completions",
+            headers={},
+            payload={},
+            modelo="modelo-teste",
+        )
+
+        self.assertEqual(resultado["choices"][0]["message"]["content"], "resultado")
+        self.assertEqual(resultado["choices"][0]["finish_reason"], "length")
+
+    def test_stream_unsloth_sem_finish_reason_nao_e_considerado_completo(self):
+        from unittest.mock import MagicMock
+        import fila_pipeline as pipeline
+
+        resposta = MagicMock()
+        resposta.status_code = 200
+        resposta.iter_lines.return_value = [
+            'data: {"choices":[{"delta":{"content":"resultado"},"finish_reason":null}]}',
+            "data: [DONE]",
+        ]
+        cliente = MagicMock()
+        cliente.stream.return_value.__enter__.return_value = resposta
+
+        with self.assertRaisesRegex(RuntimeError, "sem informar finish_reason"):
+            pipeline._post_ia_unsloth_stream(
+                cliente,
+                "http://unsloth.test/v1/chat/completions",
+                headers={},
+                payload={},
+                modelo="modelo-teste",
+            )
+
     def test_modelo_automatico_consulta_litellm_antes_da_completion(self):
         from unittest.mock import MagicMock, patch
         import fila_pipeline as pipeline
@@ -739,6 +787,21 @@ class TestPipelineUnificado(unittest.TestCase):
             pipeline._calcular_valor_estimado_aproximado(dados_atuais, documentos),
             "R$ 100,00",
         )
+
+    def test_pesquisa_habilitacao_preserva_secao_de_fontes_ao_truncar(self):
+        texto = (
+            "Resumo da pesquisa.\n"
+            + ("Fundamentação e análise. " * 500)
+            + "\nFONTES OFICIAIS CONSULTADAS:\n"
+            + ("Fonte oficial consultada. " * 160)
+            + "\nhttps://fonte-oficial-final.gov.br/lei"
+        )
+        resultado = _validar_pesquisa_habilitacao({"PESQUISA": texto})["PESQUISA"]
+
+        self.assertLessEqual(len(resultado), 12_000)
+        self.assertIn("FONTES OFICIAIS CONSULTADAS:", resultado)
+        self.assertIn("https://fonte-oficial-final.gov.br/lei", resultado)
+        self.assertIn("Resumo da pesquisa.", resultado)
 
     def test_valor_estimado_ignora_total_de_etp_e_dfd_anteriores(self):
         import fila_pipeline_unificado as pipeline
