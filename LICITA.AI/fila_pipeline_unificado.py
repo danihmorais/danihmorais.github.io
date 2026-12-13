@@ -16,6 +16,8 @@ import unicodedata
 
 logger = logging.getLogger(__name__)
 
+from cancelamento_ia import contexto_job
+
 from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
 from fila_pipeline import ErroPermanente, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
 from montador_variaveis import amostra_exigida, arredondar_valor_estimado_decimal, calcular_valor_estimado_decimal
@@ -1165,6 +1167,11 @@ def _montar_dados_ia_final(resultados: dict) -> dict:
 
 
 def _process_pipeline(job: dict) -> None:
+    with contexto_job(str(job.get("job_id") or "")):
+        _process_pipeline_impl(job)
+
+
+def _process_pipeline_impl(job: dict) -> None:
     if job.get("retry_mode") == "email_only":
         _process_email_only_retry(job)
         return
