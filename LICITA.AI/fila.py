@@ -494,6 +494,7 @@ def _enviar_email(
     filename: str,
     job_id: str,
     auditoria_marcas: list[dict] | None = None,
+    verificacao_documental: dict | None = None,
 ) -> None:
     corpo = (
         "Prezados,\n\nA solicitação realizada pelo Licita.AI foi processada com sucesso.\n\n"
@@ -525,6 +526,17 @@ def _enviar_email(
             "As alterações foram limitadas à remoção das marcas explicitamente identificadas. "
             "Confira as descrições antes de utilizar os documentos.\n"
         )
+    if verificacao_documental is not None:
+        verificacoes = verificacao_documental.get("verificacoes") or []
+        avisos = verificacao_documental.get("avisos") or []
+        corpo += "\nVERIFICAÇÃO AUTOMÁTICA DOS DOCUMENTOS:\n"
+        if verificacoes:
+            corpo += "".join(f"- {str(item)[:400]}\n" for item in verificacoes[:30])
+        if avisos:
+            corpo += "".join(f"ALERTA: {str(item)[:400]}\n" for item in avisos[:30])
+        if not avisos:
+            corpo += "Não foram identificadas divergências textuais adicionais nos campos verificados.\n"
+        corpo += "A verificação automática não substitui a conferência jurídica e administrativa antes do uso.\n"
     corpo += "\nAtenciosamente,\nLICITA.AI"
     message = EmailMessage()
     message["From"] = SMTP_FROM or SMTP_USERNAME
