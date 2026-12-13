@@ -30,6 +30,10 @@ class JSONCorrompidoError(RuntimeError):
     """A resposta da IA não contém um objeto JSON sintaticamente recuperável."""
 
 
+class ErroRetentavel(RuntimeError):
+    """Falha de transporte ou conclusão incompleta que pode ser transitória."""
+
+
 def limite_prompt_chars() -> int:
     """Limite seguro de caracteres do prompt, compartilhado por API, fila e chamada à IA."""
     try:
@@ -696,9 +700,9 @@ def _post_ia_unsloth_stream(client, url: str, *, headers: dict, payload: dict, m
         ) from exc
 
     if finish_reason is None:
-        raise RuntimeError(
+        raise ErroRetentavel(
             "O streaming de pesquisa do Unsloth terminou sem informar finish_reason; "
-            "a resposta não será considerada completa."
+            "a resposta não será considerada completa e será tentada novamente."
         )
 
     return {
