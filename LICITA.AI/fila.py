@@ -220,7 +220,7 @@ def _extrair_nomes_documentos_adicionais(valor) -> list[str]:
             r"nenhum(?:a)?|sem)\s+(?:h[aá]\s+)?"
             r"(?:documentos?|exig[eê]ncias?|documenta[cç][aã]o)\s+"
             r"(?:adicional|adicionais|complementar|complementares)"
-            r"(?:\s+(?:para|nesta)\s+(?:esta\s+)?contrata[cç][aã]o)?[.!;]*",
+            r"(?:\s+(?:para|nesta)\s+(?:(?:a|esta)\s+)?contrata[cç][aã]o)?[.!;]*",
             normalizado,
         ))
 
