@@ -520,11 +520,6 @@ def _remover_marca_identificada(original: str, marca_identificada: str) -> str |
     return " ".join(restantes).strip()
 
 
-def _somente_remove_tokens(original: str, revisado: str, marca_identificada: str = "") -> bool:
-    esperado = _remover_marca_identificada(original, marca_identificada)
-    return esperado is not None and _tokenizar(esperado) == _tokenizar(revisado)
-
-
 def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict, dict]:
     itens_json = dados_usuario.get("{{ITENS}}", "[]")
     if isinstance(itens_json, str):
