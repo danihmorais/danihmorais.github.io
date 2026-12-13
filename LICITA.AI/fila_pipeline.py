@@ -539,7 +539,11 @@ def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict
     auditoria = []
     for index, item in enumerate(itens):
         numero = item.get("numero", index + 1) if isinstance(item, dict) else index + 1
-        original = re.sub(r"\s+", " ", str((item or {}).get("descricao", "")).strip()) if isinstance(item, dict) else ""
+        original = re.sub(
+            r"\s+",
+            " ",
+            str((item or {}).get("descricao") or (item or {}).get("nome") or "").strip(),
+        ) if isinstance(item, dict) else ""
         candidato = por_numero.get(str(numero)) or {}
         proposto = re.sub(r"\s+", " ", str(candidato.get("nome_revisado", original)).strip())
         marca_identificada = str(candidato.get("marca_identificada") or "").strip()
@@ -555,7 +559,8 @@ def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict
             motivo = "Alteração descartada porque a marca não foi identificada ou a remoção alteraria especificações."
         novo_item = dict(item) if isinstance(item, dict) else item
         if isinstance(novo_item, dict) and alterado:
-            novo_item["descricao"] = proposto
+            campo_descricao = "descricao" if "descricao" in novo_item else "nome"
+            novo_item[campo_descricao] = proposto
         itens_revisados.append(novo_item)
         auditoria.append({
             "numero": numero,
@@ -569,9 +574,9 @@ def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict
     novos_dados = dict(dados_usuario)
     novos_dados["{{ITENS}}"] = json.dumps(itens_revisados, ensure_ascii=False)
     novos_dados["ITENS_NOMES"] = json.dumps([
-        {"numero": item.get("numero", index + 1), "nome": str(item.get("descricao", "")).strip()}
+        {"numero": item.get("numero", index + 1), "nome": str(item.get("descricao") or item.get("nome") or "").strip()}
         for index, item in enumerate(itens_revisados)
-        if isinstance(item, dict) and str(item.get("descricao", "")).strip()
+        if isinstance(item, dict) and str(item.get("descricao") or item.get("nome") or "").strip()
     ], ensure_ascii=False)
     return novos_dados, {"itens": auditoria}
 
