@@ -266,16 +266,15 @@ def _adicionar_run_preservando_formatacao(paragraph, text, original_run_data, *,
 
 def _normalizar_markdown_docx(texto: str) -> str:
     texto = re.sub(
-        r"\\*\\*(.+?)\\*\\*",
+        r"\*\*(.+?)\*\*",
         lambda match: f"[[LICITA_BOLD]]{match.group(1)}[[/LICITA_BOLD]]",
         texto,
         flags=re.DOTALL,
     )
-    texto = re.sub(r"(?m)^\\s*[-*]\\s+", "• ", texto)
-    texto = re.sub(r"`([^`\\n]+)`", r"\\1", texto)
-    texto = re.sub(r"(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)", r"\\1", texto)
+    texto = re.sub(r"(?m)^\s*[-*]\s+", "• ", texto)
+    texto = re.sub(r"\x60([^\x60\n]+)\x60", r"\1", texto)
+    texto = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", texto)
     return texto
-
 
 def _adicionar_texto_formatado(paragraph, text, original_run_data):
     text = _normalizar_markdown_docx(text)
