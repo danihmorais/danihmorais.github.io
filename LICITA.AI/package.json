@@ -14,7 +14,7 @@
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@bundled-es-modules/pdfjs-dist": "3.6.172-alpha.1"
+    "pdfjs-dist": "4.2.67"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
