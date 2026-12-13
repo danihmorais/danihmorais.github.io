@@ -153,6 +153,20 @@ def verificar_documentos_gerados(
         else:
             avisos.append("TR: as condições de execução foram reformuladas ou não foram localizadas literalmente; confira a correspondência.")
 
+    campos_locais = []
+    for chave, valor in (dados_usuario or {}).items():
+        chave_normalizada = str(chave).casefold()
+        if not any(termo in chave_normalizada for termo in ("local", "endereco", "endereço", "entrega")):
+            continue
+        if not isinstance(valor, str):
+            continue
+        valor = valor.strip()
+        if len(valor) >= 4 and valor not in campos_locais:
+            campos_locais.append(valor)
+    for local in campos_locais:
+        if not any(_contem(texto, local) for texto in documentos.values()):
+            avisos.append(f"Nenhum dos documentos contém literalmente o local informado no formulário ({local}).")
+
     secretarias = str(dados_usuario.get("{{SECRETARIAS}}") or "").strip()
     if secretarias:
         unidades = [unidade.strip() for unidade in re.split(r"[;,\n]+", secretarias) if unidade.strip()]
