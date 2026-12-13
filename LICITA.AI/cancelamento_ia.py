@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+import socket
 import threading
 
 
@@ -38,10 +39,39 @@ def cliente_ia_ativo(client):
                         _CLIENTES_ATIVOS.pop(job_id, None)
 
 
+def _fechar_socket_cliente(client) -> None:
+    transportes = {getattr(client, "_transport", None)}
+    montagens = getattr(client, "_mounts", None)
+    if isinstance(montagens, dict):
+        transportes.update(montagens.values())
+
+    for transporte in transportes:
+        pool = getattr(transporte, "_pool", None)
+        conexoes = tuple(getattr(pool, "_connections", ()) or ())
+        for conexao in conexoes:
+            atual = conexao
+            visitados = set()
+            while atual is not None and id(atual) not in visitados:
+                visitados.add(id(atual))
+                stream = getattr(atual, "_network_stream", None)
+                sock = getattr(stream, "_sock", None)
+                if sock is not None:
+                    try:
+                        sock.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+                atual = getattr(atual, "_connection", None)
+
+
 def cancelar_chamadas_ativas(job_id: str) -> int:
     with _LOCK:
         clientes = tuple(_CLIENTES_ATIVOS.pop(str(job_id or ""), set()))
     for client in clientes:
+        _fechar_socket_cliente(client)
         try:
             client.close()
         except Exception:
