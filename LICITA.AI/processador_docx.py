@@ -402,6 +402,24 @@ def replace_text_in_paragraph(paragraph, replacements):
         _inserir_paragrafo_vazio_depois(paragraph)
 
 
+def _corrigir_afirmacao_de_pesquisa_estimativa(doc) -> None:
+    texto_correto = (
+        "A estimativa do valor da contratação corresponde à soma exata dos valores dos itens "
+        "atualmente informados. Não foi aplicado acréscimo ou arredondamento automático. "
+        "Eventuais pesquisas de preços e contratações similares somente podem ser consideradas "
+        "quando efetivamente realizadas e documentadas nos autos."
+    )
+    for paragrafo in _iterar_paragrafos(doc):
+        texto = re.sub(r"\\s+", " ", str(paragrafo.text or "")).casefold()
+        menciona_pesquisa_informal = (
+            ("consulta informal" in texto or "pesquisa informal" in texto)
+            and ("internet" in texto or "sites" in texto or "rede" in texto)
+        )
+        if menciona_pesquisa_informal:
+            paragrafo.clear()
+            paragrafo.add_run(texto_correto)
+
+
 def modificar_documento(cam_origem, cam_destino, modificacoes):
     doc = Document(cam_origem)
 
@@ -413,6 +431,8 @@ def modificar_documento(cam_origem, cam_destino, modificacoes):
     substituir_blocos([doc])
     for section in doc.sections:
         substituir_blocos([section.header, section.footer])
+
+    _corrigir_afirmacao_de_pesquisa_estimativa(doc)
 
     for paragrafo in _iterar_paragrafos(doc):
         try:
