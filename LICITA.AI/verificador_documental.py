@@ -153,6 +153,19 @@ def verificar_documentos_gerados(
         else:
             avisos.append("TR: as condições de execução foram reformuladas ou não foram localizadas literalmente; confira a correspondência.")
 
+    secretarias = str(dados_usuario.get("{{SECRETARIAS}}") or "").strip()
+    if secretarias:
+        unidades = [unidade.strip() for unidade in secretarias.split(",") if unidade.strip()]
+        for unidade in unidades:
+            documentos_com_unidade = [
+                tipo for tipo in ("DFD", "ETP", "TR")
+                if tipo in documentos and _contem(documentos[tipo], unidade)
+            ]
+            if not documentos_com_unidade:
+                avisos.append(
+                    f"Nenhum dos documentos contém literalmente a unidade demandante informada ({unidade})."
+                )
+
     municipio = str(getattr(config, "MUNICIPIO_NOME", "") or "").strip()
     for tipo in ("DFD", "ETP", "TR"):
         if municipio and tipo in documentos and not _contem(documentos[tipo], municipio):
