@@ -127,6 +127,11 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertEqual(_opcoes_chamada_ia_etapa("auditoria_marcas")["system_prompt"], AUDITORIA_MARCAS_SYSTEM_PROMPT)
         self.assertEqual(temperatura_auditoria, 0.0)
         self.assertIn("Caderno Tilibra", dados_auditoria)
+        from main import _schema_ia_item
+        esquema_auditoria_item = _schema_ia_item("auditoria_marcas")["json_schema"]["schema"]
+        item_auditoria = esquema_auditoria_item["properties"]["itens"]["items"]
+        self.assertIn("marca_identificada", item_auditoria["required"])
+        self.assertEqual(item_auditoria["properties"]["marca_identificada"], {"type": "string"})
 
         sistema_descricao, _, _, temperatura_descricao = _preparar_ia_item(
             IAItemRequest(
