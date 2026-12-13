@@ -59,10 +59,13 @@ Na etapa `CONSULTA_HABILITACAO`, o modelo também recebe acesso ao servidor MCP 
 O prompt orienta o modelo a:
 1. Consultar `list_unsloth_knowledge_bases` para identificar as bases e os escopos disponíveis.
 2. Pesquisar a legislação pertinente com `search_unsloth_kb`, usando consultas específicas e o escopo retornado pela listagem.
-3. Confrontar os resultados da base com a pesquisa web nativa, verificando redação, vigência, aplicabilidade e fontes oficiais.
-4. Informar quando a base MCP estiver indisponível, sem inventar resultados ou alegar que foi consultada.
+3. Na consulta de habilitação, confrontar os resultados da base com a pesquisa web nativa, verificando redação, vigência, aplicabilidade e fontes oficiais.
+4. Nas gerações DFD, ETP e TR, consultar a base novamente quando a fundamentação jurídica ou normativa do documento exigir, considerando o objeto e a etapa atual.
+5. Informar quando a base MCP estiver indisponível ou não trouxer evidência útil, sem inventar resultados ou alegar que foi consultada.
 
-A chamada ao LiteLLM inclui o servidor MCP com `server_url: "litellm_proxy/mcp/unsloth_kb"` e `require_approval: "never"`, permitindo que o gateway execute automaticamente as ferramentas escolhidas pelo modelo. **A chave virtual usada pelo backend precisa ter permissão para acessar o servidor `unsloth_kb`**. Para grupos `chatgpt/`, o MCP é consultado em uma chamada Chat Completions prévia, e somente a síntese textual é encaminhada à Responses API junto à pesquisa nativa; isso evita enviar ao backend ChatGPT um tipo de ferramenta MCP hospedada que ele não aceite. O servidor MCP é disponibilizado somente na etapa de consulta de habilitação; não é anexado às chamadas de geração, revisão, auditoria de marcas ou demais tarefas.
+A chamada ao LiteLLM inclui o servidor MCP com `server_url: "litellm_proxy/mcp/unsloth_kb"` e `require_approval: "never"`, permitindo que o gateway execute automaticamente as ferramentas escolhidas pelo modelo. **A chave virtual usada pelo backend precisa ter permissão para acessar o servidor `unsloth_kb`**. O MCP está disponível nas etapas `CONSULTA_HABILITACAO`, `GERACAO_DFD`, `GERACAO_ETP`, `GERACAO_TR` e também na geração unificada. Nas gerações documentais, a resposta continua sujeita ao JSON Schema estrito; o resultado da consulta é usado como contexto para redigir os campos do documento. O MCP não é anexado às revisões, à auditoria de marcas, à etapa específica de pagamento ou a tarefas sem fundamentação legislativa.
+
+Nas chamadas de consulta de habilitação que usam a Responses API de grupos `chatgpt/`, o MCP é consultado em uma chamada Chat Completions prévia, e somente a síntese textual é encaminhada à Responses API junto à pesquisa nativa. Nas gerações documentais estruturadas, a chamada envia o MCP junto ao contrato JSON Schema pelo endpoint Chat Completions do LiteLLM. O gateway converte as ferramentas MCP em chamadas de função e executa automaticamente os resultados antes de devolver a resposta final. Esse fluxo depende de o modelo configurado suportar tool calling.
 
 O servidor MCP é configurado no LiteLLM, não no LICITA.AI. Se o nome/alias do servidor mudar, atualize a constante `server_label`/`server_url` em `fila_pipeline.py` e os testes correspondentes. Consulte a [documentação MCP do LiteLLM](https://docs.litellm.ai/docs/mcp).
 
