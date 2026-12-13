@@ -212,21 +212,43 @@ MARCADOR_NEGRITO_FECHA = "[[/LICITA_BOLD]]"
 
 
 def _extrair_nomes_documentos_adicionais(valor) -> list[str]:
-    texto = _normalizar_texto_gerado(valor) if isinstance(valor, str) else ""
-    texto = texto.strip()
-    if not texto or re.fullmatch(
-        r"(?is)(?:n[aã]o\s+h[aá]|nenhum|nenhuma|n[aã]o\s+foram\s+identificados)\s+documentos?\s+adicionais?\s*[.!]?",
-        texto,
-    ):
-        return []
+    def sem_documentos(texto: str) -> bool:
+        normalizado = re.sub(r"\s+", " ", texto).strip().casefold()
+        return bool(re.fullmatch(
+            r"(?:(?:a|esta)\s+contrata[cç][aã]o\s+)?"
+            r"(?:n[aã]o\s+(?:h[aá]|existem|foram\s+identificados?|se\s+identificam?)|"
+            r"nenhum(?:a)?)\s+(?:h[aá]\s+)?"
+            r"(?:documentos?|exig[eê]ncias?)\s+(?:adicionais?|complementares?)"
+            r"(?:\s+(?:para|nesta)\s+(?:esta\s+)?contrata[cç][aã]o)?[.!;]*",
+            normalizado,
+        ))
 
     nomes = []
     vistos = set()
-    for linha in re.split(r"\r?\n+", texto):
+
+    if isinstance(valor, list):
+        entradas = [
+            str(item.get("nome") or "").strip()
+            for item in valor
+            if isinstance(item, dict)
+        ]
+    else:
+        texto = _normalizar_texto_gerado(valor) if isinstance(valor, str) else ""
+        texto = texto.strip()
+        if not texto or sem_documentos(texto):
+            return []
+        entradas = re.split(r"\r?\n+", texto)
+
+    for linha in entradas:
         nome = linha.strip()
-        if not nome or re.fullmatch(r"(?i)documentos?\s+adicionais?\s*:?", nome):
+        if not nome or sem_documentos(nome) or re.fullmatch(r"(?i)documentos?\s+adicionais?\s*:?", nome):
             continue
 
+        nome = re.split(
+            r"(?i)\s*(?:—|–|-)?\s*(?:justificativa|fundamenta[cç][aã]o)\s*:\s*",
+            nome,
+            maxsplit=1,
+        )[0]
         nome = re.sub(r"^\s*(?:[-*•▪]\s*|\d{1,3}\s*[.)\-–—:]\s*)", "", nome)
         nome = re.sub(
             r"^\s*\(?\s*documento\s*(?:n[ºo.]?\s*)?(?:\d{1,3}|xx)\s*\)?\s*(?:[-–—:.)]\s*)?",
@@ -263,7 +285,12 @@ def _canonical_placeholder(chave: str) -> str:
     return f"{{{{{nome}}}}}"
 
 
-def _resolver_placeholders(modificacoes: dict) -> None:
+def _resolver_placeholders(modificacoes: dict, chaves_protegidas: set[str] | None = None) -> None:
+    protegidas = {
+        _canonical_placeholder(chave)
+        for chave in (chaves_protegidas or set())
+        if isinstance(chave, str)
+    }
     valores = {
         _canonical_placeholder(chave): valor
         for chave, valor in modificacoes.items()
@@ -273,7 +300,7 @@ def _resolver_placeholders(modificacoes: dict) -> None:
     def resolver_texto(texto: str, pilha: frozenset[str]) -> str:
         def substituir(match: re.Match[str]) -> str:
             chave = _canonical_placeholder(match.group(1))
-            if chave not in valores or chave in pilha:
+            if chave not in valores or chave in pilha or chave in protegidas:
                 return match.group(0)
             valor = valores[chave]
             if not isinstance(valor, str):
@@ -282,6 +309,8 @@ def _resolver_placeholders(modificacoes: dict) -> None:
         return PLACEHOLDER_RE.sub(substituir, texto)
 
     for chave, valor in list(valores.items()):
+        if chave in protegidas:
+            continue
         if isinstance(valor, str):
             valores[chave] = resolver_texto(valor, frozenset({chave}))
     for chave, valor in valores.items():
@@ -325,6 +354,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
     temp_dir = Path(tempfile.mkdtemp(prefix=f"fase_prep_{session_id}_"))
     try:
         modificacoes = filtrar_chaves_docx(montar_variaveis_fixas(dados_usuario))
+        chaves_ia = set()
         pagamento_tipo = str(dados_usuario.get("PAGAMENTO_TIPO", "")).strip().upper()
         for chave, valor in dados_ia.items():
             chave_docx = chave if chave.startswith("{{") and chave.endswith("}}") else f"{{{{{chave}}}}}"
@@ -335,6 +365,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
             if chave_docx == "{{AMOSTRA_TR}}" and not amostra_exigida(dados_usuario):
                 # Sem amostra o item do TR é o texto fixo do montador; a IA não o reescreve.
                 continue
+            chaves_ia.add(chave_docx)
             modificacoes[chave_docx] = (
                 _normalizar_texto_gerado(valor)
                 if isinstance(valor, str) and not valor.startswith("__TABLE__")
@@ -363,7 +394,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
             ][datetime.now().month - 1]
 
-        _resolver_placeholders(modificacoes)
+        _resolver_placeholders(modificacoes, chaves_protegidas=chaves_ia)
 
         itens_json = modificacoes.get("{{ITENS}}")
         if not _valor_vazio(itens_json):
@@ -396,15 +427,14 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 eh_dfd = nome_modelo.startswith("dfd")
                 eh_etp = nome_modelo.startswith("etp")
 
-                # A estimativa global é arredondada em qualquer documento que utilize
-                # esses campos. A tabela do TR continua preservando os preços de cada item.
-                valor_estimado_global = modificacoes_documento.get("{{VALOR_ESTIMADO_APROXIMADO}}")
-                if _valor_vazio(valor_estimado_global):
-                    total_itens = calcular_valor_estimado_decimal(dados_usuario)
-                    if total_itens > 0:
-                        valor_estimado_global = formatar_moeda(
-                            arredondar_valor_estimado_decimal(total_itens * Decimal("1.05"))
-                        )
+                # O valor global deve fechar com a soma exata dos itens atuais.
+                # Valores aproximados da IA e documentos anteriores não substituem essa fonte.
+                total_itens = calcular_valor_estimado_decimal(dados_usuario)
+                valor_estimado_global = (
+                    formatar_moeda(total_itens)
+                    if total_itens > 0
+                    else modificacoes_documento.get("{{VALOR_ESTIMADO_APROXIMADO}}")
+                )
                 if not _valor_vazio(valor_estimado_global):
                     modificacoes_documento["{{VALOR_ESTIMADO}}"] = valor_estimado_global
                     modificacoes_documento["{{VALOR_ESTIMADO_APROXIMADO}}"] = valor_estimado_global
