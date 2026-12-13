@@ -12,8 +12,9 @@ DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA = (
     "identifique a atividade ou parcela de maior relevância, explique o nexo com a execução, fundamente a necessidade "
     "e a proporcionalidade e proponha critérios objetivos compatíveis com o art. 67 da Lei nº 14.133/2021. "
     "Não invente serviços, parcelas, quantitativos, percentuais, exigências profissionais ou precedentes. "
-    "Mantenha a mesma conclusão e justificativa no ETP (REQUISITOS_ETP) e no TR (QUALIFICACAO_TECNICA), "
-    "sem criar requisitos novos na passagem de um documento para o outro."
+    "Mantenha a mesma conclusão e justificativa no ETP (REQUISITOS_ETP) e, quando houver documento adicional, "
+    "no elemento correspondente de REQUISITOS_TR (nome e justificativa separados). Não solicite o campo "
+    "QUALIFICACAO_TECNICA, que não integra o esquema do TR, e não crie requisitos novos na transposição."
 )
 
 
