@@ -104,9 +104,14 @@ class TestRevisaoDocumentalPorCorrecoes(unittest.TestCase):
                     list(pipeline._campos_documento(documento)),
                 )
                 self.assertFalse(correcoes["additionalProperties"])
-                for definicao in correcoes["properties"].values():
-                    self.assertEqual(definicao["type"], ["string", "null"])
-                    self.assertEqual(definicao["minLength"], 1)
+                for campo, definicao in correcoes["properties"].items():
+                    if campo == "REQUISITOS_TR":
+                        self.assertEqual(definicao["type"], ["array", "null"])
+                        self.assertEqual(set(definicao["items"]["properties"]), {"nome", "justificativa"})
+                        self.assertEqual(definicao["items"]["required"], ["nome", "justificativa"])
+                    else:
+                        self.assertEqual(definicao["type"], ["string", "null"])
+                        self.assertEqual(definicao["minLength"], 1)
 
         opcoes_tr = pipeline._opcoes_chamada_ia_etapa(
             "geracao_tr",
@@ -236,7 +241,13 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
                 self.assertTrue(formato["json_schema"]["strict"])
                 bloco = formato["json_schema"]["schema"]["properties"][nome]
                 self.assertTrue(bloco["required"])
-                self.assertTrue(all(item["minLength"] == 1 for item in bloco["properties"].values()))
+                for campo, definicao in bloco["properties"].items():
+                    if campo == "REQUISITOS_TR":
+                        self.assertEqual(definicao["type"], "array")
+                        self.assertEqual(set(definicao["items"]["properties"]), {"nome", "justificativa"})
+                        self.assertEqual(definicao["items"]["required"], ["nome", "justificativa"])
+                    else:
+                        self.assertEqual(definicao["minLength"], 1)
 
     def test_validador_rejeita_campo_vazio_em_documento_individual(self):
         campos = pipeline._FASE_PREPARATORIA_CAMPOS["DFD"]
@@ -436,17 +447,17 @@ class TestAnaliseDoTrPersistida(unittest.TestCase):
                 patch.object(pipeline, "_write_json"),
                 patch.object(pipeline, "_chamar_ia", return_value=({"CAMPO": "x"}, "m")),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
-                patch.object(pipeline, "_total_itens_tr_por_ia", return_value=(Decimal("1000.00"), "m")) as analisar,
+                patch.object(pipeline, "_total_itens_tr_por_ia", side_effect=AssertionError("TR anterior não deve ser consultado")) as analisar,
                 patch.object(pipeline, "_enviar_email", side_effect=[RuntimeError("SMTP caiu"), None]),
             ):
                 with self.assertRaisesRegex(RuntimeError, "SMTP caiu"):
                     pipeline._process_pipeline(job)
-                self.assertEqual(job["total_anterior_ia"], "1000.00")
+                self.assertNotIn("total_anterior_ia", job)
                 pipeline._process_pipeline(job)
 
-            analisar.assert_called_once()
+            analisar.assert_not_called()
             self.assertEqual(job["status"], "sent")
-            self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 1.050,00")
+            self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 10,00")
 
 
 class TestHeartbeatEFimDeWorker(unittest.TestCase):
