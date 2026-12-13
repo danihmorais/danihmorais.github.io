@@ -37,6 +37,7 @@ class TestVerificadorDocumental(unittest.TestCase):
             "{{VIGENCIA}}": "12 Meses",
             "{{PRAZO REFAZIMENTO}}": "5 dias úteis",
             "RAW_EXECUCAO": "Entrega parcelada conforme solicitação da Secretaria.",
+            "{{LOCAL_ENTREGA}}": "Rua das Flores, 123",
         }
 
     def test_impede_envio_quando_etp_nao_contem_valor_estimado(self):
@@ -68,6 +69,7 @@ class TestVerificadorDocumental(unittest.TestCase):
         self.assertTrue(resultado["ok"], resultado["falhas"])
         self.assertTrue(any("valor estimado de R$ 79.000,00" in item for item in resultado["verificacoes"]))
         self.assertTrue(any("condições de execução" in item for item in resultado["avisos"]))
+        self.assertTrue(any("local informado no formulário" in item for item in resultado["avisos"]))
         self.assertTrue(any("município" in item for item in resultado["avisos"]))
 
     def test_rejeita_zip_sem_um_dos_documentos_obrigatorios(self):
