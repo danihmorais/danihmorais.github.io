@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, useCallback } from "react";
+import React, { useContext, useEffect, useRef, useState, useCallback } from "react";
 import { useToast } from "../components/toast";
 import Step1 from "./steps/step1";
 import Step2 from "./steps/step2";
@@ -21,7 +21,7 @@ import {
   type DocumentosReferenciaUpload,
   type FasePreparatoriaJob,
 } from "../api";
-import { criarDadosTeste, TipoTesteContratacao } from "../utils/dadosTeste";
+import { criarDadosTeste, type TipoTesteContratacao } from "../utils/dadosTeste";
 import type { ConfigMunicipalPublica } from "../utils/configMunicipal";
 import { mapearFormularioAdmin, normalizarDotacaoFormulario } from "../utils/adminFormulario";
 import { criarDadosIniciais, etapas, etapaValida, pendenciasEtapa, rotuloEtapa, rotuloStatusPedido } from "./wizardHelpers";
