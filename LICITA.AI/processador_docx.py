@@ -271,6 +271,11 @@ def _normalizar_markdown_docx(texto: str) -> str:
         texto,
         flags=re.DOTALL,
     )
+    texto = re.sub(
+        r"(?m)^\s*#{1,6}\s+(.+)$",
+        lambda match: f"[[LICITA_BOLD]]{match.group(1)}[[/LICITA_BOLD]]",
+        texto,
+    )
     texto = re.sub(r"(?m)^\s*[-*]\s+", "• ", texto)
     texto = re.sub(r"\x60([^\x60\n]+)\x60", r"\1", texto)
     texto = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", texto)
