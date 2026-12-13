@@ -163,14 +163,14 @@ export function salvarAcompanhamentoJob(jobId: string, statusToken: string): voi
   if (!jobId || !statusToken || typeof window === "undefined") return;
   try {
     const registro: AcompanhamentoJobSalvo = { job_id: jobId, status_token: statusToken, saved_at: Date.now() };
-    window.sessionStorage.setItem(CHAVE_ACOMPANHAMENTO_JOB, JSON.stringify(registro));
+    window.localStorage.setItem(CHAVE_ACOMPANHAMENTO_JOB, JSON.stringify(registro));
   } catch {}
 }
 
 export function recuperarAcompanhamentoJob(): AcompanhamentoJobSalvo | null {
   if (typeof window === "undefined") return null;
   try {
-    const bruto = window.sessionStorage.getItem(CHAVE_ACOMPANHAMENTO_JOB);
+    const bruto = window.localStorage.getItem(CHAVE_ACOMPANHAMENTO_JOB);
     if (!bruto) return null;
     const registro = JSON.parse(bruto) as Partial<AcompanhamentoJobSalvo>;
     if (typeof registro.job_id !== "string" || !registro.job_id || typeof registro.status_token !== "string" || !registro.status_token) return null;
@@ -182,7 +182,7 @@ export function recuperarAcompanhamentoJob(): AcompanhamentoJobSalvo | null {
 
 export function limparAcompanhamentoJob(): void {
   if (typeof window === "undefined") return;
-  try { window.sessionStorage.removeItem(CHAVE_ACOMPANHAMENTO_JOB); } catch {}
+  try { window.localStorage.removeItem(CHAVE_ACOMPANHAMENTO_JOB); } catch {}
 }
 
 export interface AdminJob {
