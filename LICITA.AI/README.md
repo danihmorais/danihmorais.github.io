@@ -142,9 +142,9 @@ A revisão retorna somente os campos que efetivamente precisam de correção. O 
 
 ## PDF.js e política de Content Security Policy
 
-A importação de PDFs usa `@bundled-es-modules/pdfjs-dist` e fornece explicitamente o worker do navegador por `GlobalWorkerOptions.workerSrc`. O aviso de `eval` emitido pelo Rolldown vem do caminho de compatibilidade do worker para Node.js na dependência; no navegador, o PDF.js usa a URL do worker e o carregamento por script, sem depender desse caminho de `eval("require")`. Não adicione `'unsafe-eval'` à CSP apenas para suprimir esse aviso. A política de produção deve continuar restritiva e ser validada com a importação real de PDFs.
+A importação de PDFs usa `pdfjs-dist` oficial em módulos ES e fornece explicitamente o worker do navegador por `GlobalWorkerOptions.workerSrc`, importado como URL pelo Vite. A política de produção deve continuar restritiva e ser validada com a importação real de PDFs.
 
-A versão instalada de `@bundled-es-modules/pdfjs-dist` é `3.6.172-alpha.1`, dentro da faixa afetada pelo [CVE-2024-4367](https://github.com/mozilla/pdf.js/security/advisories/GHSA-wgrm-67xf-hhpq). O aviso oficial classifica o problema como execução de JavaScript arbitrário ao abrir PDF malicioso quando `isEvalSupported` permanece habilitado e indica `isEvalSupported: false` como mitigação; a correção definitiva está disponível a partir de `pdfjs-dist` `4.2.67`. A abertura de documentos agora usa essa mitigação. Planeje uma atualização controlada para uma versão oficial corrigida, validando worker, importação de PDFs e build antes de remover a opção.
+A dependência foi migrada para `pdfjs-dist` `4.2.67`, versão corrigida para o [CVE-2024-4367](https://github.com/mozilla/pdf.js/security/advisories/GHSA-wgrm-67xf-hhpq). A importação mantém `isEvalSupported: false` como defesa adicional. O worker é carregado como módulo ES; a validação de build e importação real de PDFs é obrigatória antes da publicação.
 
 ## Desenvolvimento e testes
 
