@@ -434,7 +434,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 valor_estimado_global = (
                     formatar_moeda(total_itens)
                     if total_itens > 0
-                    else modificacoes_documento.get("{{VALOR_ESTIMADO_APROXIMADO}}")
+                    else None
                 )
                 if not _valor_vazio(valor_estimado_global):
                     modificacoes_documento["{{VALOR_ESTIMADO}}"] = valor_estimado_global
