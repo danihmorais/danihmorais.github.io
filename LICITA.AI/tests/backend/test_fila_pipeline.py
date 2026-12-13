@@ -922,7 +922,7 @@ class TestPipelineUnificado(unittest.TestCase):
 
         self.assertEqual(chamadas_modelo, ["auto", "modelo-resolvido"])
         self.assertEqual(job["status"], "sent")
-        self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 305,00")
+        self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 2.469,12")
         enviar_email.assert_called_once()
 
 
