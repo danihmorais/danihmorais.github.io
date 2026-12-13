@@ -210,6 +210,9 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
             set(opcoes["response_format"]["json_schema"]["schema"]["properties"]),
             {"itens"},
         )
+        item = opcoes["response_format"]["json_schema"]["schema"]["properties"]["itens"]["items"]
+        self.assertIn("marca_identificada", item["required"])
+        self.assertEqual(item["properties"]["marca_identificada"], {"type": "string"})
 
     def test_consulta_de_habilitacao_usa_web_search_reasoning_e_retorna_texto_contextual(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("consulta_habilitacao")
