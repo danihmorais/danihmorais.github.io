@@ -410,10 +410,11 @@ def _schema_ia_item(tarefa: str) -> dict:
                     "additionalProperties": False,
                     "properties": {
                         "numero": {"type": "string"},
+                        "marca_identificada": {"type": "string"},
                         "nome_revisado": {"type": "string"},
                         "motivo": {"type": "string"},
                     },
-                    "required": ["numero", "nome_revisado", "motivo"],
+                    "required": ["numero", "marca_identificada", "nome_revisado", "motivo"],
                 },
             }
         }
