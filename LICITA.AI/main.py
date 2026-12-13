@@ -693,7 +693,7 @@ def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[d
     limite = limite_prompt_chars()
     # Reserva espaço para resultados de etapas anteriores que serão reinseridos nos prompts
     # do ETP, TR e revisões. A checagem ocorre na entrada, antes de iniciar consumo de GPU.
-    reserva_etapas_anteriores = 32_000
+    reserva_etapas_anteriores = 50_000
     excesso = maior_prompt + len(dados_prompt) + caracteres_documentos + reserva_etapas_anteriores - limite
     if excesso > 0:
         raise HTTPException(
