@@ -278,7 +278,11 @@ def _normalizar_markdown_docx(texto: str) -> str:
     )
     texto = re.sub(r"(?m)^\s*[-*]\s+", "• ", texto)
     texto = re.sub(r"\x60([^\x60\n]+)\x60", r"\1", texto)
-    texto = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", texto)
+    texto = re.sub(
+        r"(?<![\w*])\*([^\s*](?:[^*\n]*?[^\s*])?)\*(?![\w*])",
+        r"\1",
+        texto,
+    )
     return texto
 
 def _adicionar_texto_formatado(paragraph, text, original_run_data):
@@ -407,24 +411,6 @@ def replace_text_in_paragraph(paragraph, replacements):
         _inserir_paragrafo_vazio_depois(paragraph)
 
 
-def _corrigir_afirmacao_de_pesquisa_estimativa(doc) -> None:
-    texto_correto = (
-        "A estimativa do valor da contratação corresponde à soma exata dos valores dos itens "
-        "atualmente informados. Não foi aplicado acréscimo ou arredondamento automático. "
-        "Eventuais pesquisas de preços e contratações similares somente podem ser consideradas "
-        "quando efetivamente realizadas e documentadas nos autos."
-    )
-    for paragrafo in _iterar_paragrafos(doc):
-        texto = re.sub(r"\s+", " ", str(paragrafo.text or "")).casefold()
-        menciona_pesquisa_informal = (
-            bool(re.search(r"\b(?:consultas?|pesquisas?)\s+informais?\b", texto))
-            and ("internet" in texto or "sites" in texto or "rede" in texto)
-        )
-        if menciona_pesquisa_informal:
-            paragrafo.clear()
-            paragrafo.add_run(texto_correto)
-
-
 def modificar_documento(cam_origem, cam_destino, modificacoes):
     doc = Document(cam_origem)
 
@@ -437,14 +423,23 @@ def modificar_documento(cam_origem, cam_destino, modificacoes):
     for section in doc.sections:
         substituir_blocos([section.header, section.footer])
 
-    _corrigir_afirmacao_de_pesquisa_estimativa(doc)
-
     for paragrafo in _iterar_paragrafos(doc):
         try:
             estilo = str(paragrafo.style.name or "").casefold()
         except Exception:
             estilo = ""
-        if estilo.startswith("heading") or estilo.startswith("título") or estilo.startswith("titulo"):
+        texto_titulo = str(paragrafo.text or "").strip()
+        titulo_numerado = (
+            len(texto_titulo) <= 180
+            and bool(_TITULO_NUMERADO_RE.match(texto_titulo))
+            and not texto_titulo.endswith((".", ";", ","))
+        )
+        if (
+            estilo.startswith("heading")
+            or estilo.startswith("título")
+            or estilo.startswith("titulo")
+            or titulo_numerado
+        ):
             paragrafo.paragraph_format.keep_with_next = True
 
     doc.save(cam_destino)
