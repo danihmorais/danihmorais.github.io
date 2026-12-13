@@ -232,27 +232,77 @@ seguinte"}"""
         with self.assertRaisesRegex(RuntimeError, "vazios"):
             _validar_json_unificado(vazio)
 
-    def test_auditoria_apenas_remove_marca(self):
+    def test_auditoria_apenas_remove_marca_explicitamente_identificada(self):
         dados = {"{{ITENS}}": json.dumps([{"numero": 1, "descricao": "Pneu Michelin aro 15"}])}
-        resposta = {"itens": [{"numero": 1, "nome_revisado": "Pneu aro 15", "motivo": "Marca identificada"}]}
+        resposta = {"itens": [{
+            "numero": 1,
+            "marca_identificada": "Michelin",
+            "nome_revisado": "Pneu aro 15",
+            "motivo": "Marca identificada sem justificativa técnica.",
+        }]}
         novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
         itens = json.loads(novos_dados["{{ITENS}}"])
         self.assertEqual(itens[0]["descricao"], "Pneu aro 15")
         self.assertTrue(auditoria["itens"][0]["alterado"])
+        self.assertEqual(auditoria["itens"][0]["marca_identificada"], "Michelin")
 
     def test_auditoria_nao_remove_especificacoes_nem_inverte_negacao(self):
-        descricao = "Notebook 16 GB RAM SSD 512 GB tela 15,6 não recondicionado"
-        dados = {"{{ITENS}}": json.dumps([{"numero": 1, "descricao": descricao}])}
-        resposta = {
-            "itens": [{
-                "numero": 1,
-                "nome_revisado": "Notebook SSD 512 GB tela recondicionado",
-                "motivo": "Marca removida",
-            }]
-        }
+        descricoes = [
+            "LUVA DE PROCEDIMENTO NITRÍLICA SEM LÁTEX TAMANHO M",
+            "Cadeira Giratória Sem Braços",
+            "PAPEL SULFITE A4 ALCALINO",
+            "Notebook 16 GB RAM SSD 512 GB tela 15,6 não recondicionado",
+        ]
+        dados = {"{{ITENS}}": json.dumps([
+            {"numero": indice + 1, "descricao": descricao}
+            for indice, descricao in enumerate(descricoes)
+        ], ensure_ascii=False)}
+        respostas = [
+            ("LUVA DE PROCEDIMENTO LÁTEX TAMANHO M", "NITRÍLICA SEM"),
+            ("Cadeira Braços", "Giratória Sem"),
+            ("PAPEL A4", "SULFITE ALCALINO"),
+            ("Notebook SSD 512 GB tela recondicionado", "não recondicionado"),
+        ]
+        resposta = {"itens": [
+            {
+                "numero": indice + 1,
+                "marca_identificada": marca,
+                "nome_revisado": revisado,
+                "motivo": "Remoção proposta.",
+            }
+            for indice, (revisado, marca) in enumerate(respostas)
+        ]}
         novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
         itens = json.loads(novos_dados["{{ITENS}}"])
-        self.assertEqual(itens[0]["descricao"], descricao)
+        self.assertEqual([item["descricao"] for item in itens], descricoes)
+        self.assertTrue(all(not item["alterado"] for item in auditoria["itens"]))
+
+    def test_auditoria_remove_marca_em_minusculas_ou_na_primeira_palavra_quando_identificada(self):
+        descricoes = ["chamex papel sulfite A4", "HP toner preto"]
+        dados = {"{{ITENS}}": json.dumps([
+            {"numero": indice + 1, "descricao": descricao}
+            for indice, descricao in enumerate(descricoes)
+        ], ensure_ascii=False)}
+        resposta = {"itens": [
+            {"numero": "1", "marca_identificada": "chamex", "nome_revisado": "papel sulfite A4", "motivo": "Marca confirmada."},
+            {"numero": "2", "marca_identificada": "HP", "nome_revisado": "toner preto", "motivo": "Marca confirmada."},
+        ]}
+        novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
+        itens = json.loads(novos_dados["{{ITENS}}"])
+        self.assertEqual([item["descricao"] for item in itens], ["papel sulfite A4", "toner preto"])
+        self.assertTrue(all(item["alterado"] for item in auditoria["itens"]))
+
+    def test_auditoria_nao_remove_palavra_sem_identificacao_explicita(self):
+        descricao = "PAPEL SULFITE A4 ALCALINO"
+        dados = {"{{ITENS}}": json.dumps([{"numero": 1, "descricao": descricao}])}
+        resposta = {"itens": [{
+            "numero": 1,
+            "marca_identificada": "",
+            "nome_revisado": "PAPEL A4",
+            "motivo": "Parece marca por estar em maiúsculas.",
+        }]}
+        novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
+        self.assertEqual(json.loads(novos_dados["{{ITENS}}"])[0]["descricao"], descricao)
         self.assertFalse(auditoria["itens"][0]["alterado"])
 
 
