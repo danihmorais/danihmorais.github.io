@@ -469,45 +469,56 @@ _TOKENS_TECNICOS_PROTEGIDOS = frozenset({
     "a", "ac", "acrílico", "aço", "a4", "azul", "bivolt", "branco", "bluetooth",
     "cm", "cor", "cpu", "displayport", "dpi", "gb", "hd", "hdmi", "hdd", "hz",
     "ips", "kg", "lcd", "led", "litros", "mb", "mhz", "mm", "m2", "m.2", "mp",
-    "não", "nao", "ohms", "oled", "polegadas", "preto", "processador", "pro",
+    "não", "nao", "sem", "ohms", "oled", "polegadas", "preto", "processador", "pro",
+    "nitrílica", "nitrilica", "látex", "latex", "sulfite", "alcalino", "alcalina",
+    "giratória", "giratoria", "braços", "bracos", "livre", "isento", "isenta",
     "ram", "recondicionado", "resistente", "resolução", "resolucao", "ssd", "tb",
     "tela", "touch", "un", "usb", "volts", "w", "wi-fi", "wifi", "wireless",
     "original", "compatível", "compativel", "universal", "recarregável", "recarregavel",
 })
 
 
-def _token_parece_marca(token: str, indice_original: int) -> bool:
-    limpo = re.sub(r"^[^\w]+|[^\w]+$", "", token, flags=re.UNICODE)
-    normalizado = limpo.casefold()
-    if indice_original == 0 or len(limpo) < 2 or re.search(r"\d", limpo):
-        return False
-    if normalizado in _TOKENS_TECNICOS_PROTEGIDOS:
-        return False
-    return limpo.isupper() or (limpo[0].isupper() and limpo[1:].islower())
+def _normalizar_token_marca(token: str) -> str:
+    return re.sub(r"^[^\w]+|[^\w]+$", "", str(token or ""), flags=re.UNICODE).casefold()
 
 
-def _somente_remove_tokens(original: str, revisado: str) -> bool:
-    origem_bruta = re.sub(r"\s+", " ", str(original or "").strip()).split()
-    origem = [token.casefold() for token in origem_bruta]
-    destino = _tokenizar(revisado)
-    if not origem or not destino or len(destino) >= len(origem):
-        return False
+def _remover_marca_identificada(original: str, marca_identificada: str) -> str | None:
+    original = str(original or "").strip()
+    marca = str(marca_identificada or "").strip()
+    if not original or not marca:
+        return None
 
-    cursor = 0
-    removidos = []
-    for token in destino:
-        try:
-            indice = origem.index(token, cursor)
-        except ValueError:
-            return False
-        removidos.extend(range(cursor, indice))
-        cursor = indice + 1
-    removidos.extend(range(cursor, len(origem)))
+    tokens_originais = original.split()
+    tokens_marca = marca.split()
+    normalizados = [_normalizar_token_marca(token) for token in tokens_originais]
+    marca_normalizada = [_normalizar_token_marca(token) for token in tokens_marca]
+    if not marca_normalizada or any(not token for token in marca_normalizada):
+        return None
+    if any(token in _TOKENS_TECNICOS_PROTEGIDOS for token in marca_normalizada):
+        return None
 
-    return bool(removidos) and all(
-        _token_parece_marca(origem_bruta[indice], indice)
-        for indice in removidos
-    )
+    ocorrencias = []
+    tamanho = len(marca_normalizada)
+    for inicio in range(0, len(normalizados) - tamanho + 1):
+        if normalizados[inicio:inicio + tamanho] == marca_normalizada:
+            ocorrencias.append(inicio)
+    if len(ocorrencias) != 1:
+        return None
+
+    inicio = ocorrencias[0]
+    fim = inicio + tamanho
+    if inicio > 0 and normalizados[inicio - 1] in {"sem", "nao", "não", "livre", "isento", "isenta"}:
+        return None
+
+    restantes = tokens_originais[:inicio] + tokens_originais[fim:]
+    if not restantes:
+        return None
+    return " ".join(restantes).strip()
+
+
+def _somente_remove_tokens(original: str, revisado: str, marca_identificada: str = "") -> bool:
+    esperado = _remover_marca_identificada(original, marca_identificada)
+    return esperado is not None and _tokenizar(esperado) == _tokenizar(revisado)
 
 
 def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict, dict]:
@@ -532,15 +543,17 @@ def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict
         original = re.sub(r"\s+", " ", str((item or {}).get("descricao", "")).strip()) if isinstance(item, dict) else ""
         candidato = por_numero.get(str(numero)) or {}
         proposto = re.sub(r"\s+", " ", str(candidato.get("nome_revisado", original)).strip())
+        marca_identificada = str(candidato.get("marca_identificada") or "").strip()
         alterado = False
-        motivo = "Nenhuma marca sem justificativa identificada."
-        if proposto and proposto != original:
-            if _somente_remove_tokens(original, proposto):
-                alterado = True
-                motivo = str(candidato.get("motivo") or "Marca sem justificativa identificada e removida.").strip()
-            else:
-                proposto = original
-                motivo = "Alteração descartada porque ultrapassava a remoção isolada de marca."
+        motivo = "Nenhuma marca inequivocamente identificada para remoção."
+        esperado = _remover_marca_identificada(original, marca_identificada)
+        if esperado is not None and _tokenizar(esperado) == _tokenizar(proposto):
+            alterado = True
+            proposto = esperado
+            motivo = str(candidato.get("motivo") or "Marca explicitamente identificada e removida.").strip()
+        elif proposto != original or marca_identificada:
+            proposto = original
+            motivo = "Alteração descartada porque a marca não foi identificada ou a remoção alteraria especificações."
         novo_item = dict(item) if isinstance(item, dict) else item
         if isinstance(novo_item, dict) and alterado:
             novo_item["descricao"] = proposto
@@ -549,6 +562,7 @@ def _aplicar_auditoria_marcas(dados_usuario: dict, resposta: dict) -> tuple[dict
             "numero": numero,
             "nome_original": original,
             "nome_revisado": proposto or original,
+            "marca_identificada": marca_identificada if alterado else "",
             "alterado": alterado,
             "motivo": motivo,
         })
