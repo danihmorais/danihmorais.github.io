@@ -960,6 +960,7 @@ class TestPipelineUnificado(unittest.TestCase):
                 patch.object(pipeline, "_write_json"),
                 patch.object(pipeline, "_chamar_ia", side_effect=chamar_ia),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
+                patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}),
                 patch.object(pipeline, "_enviar_email") as enviar_email,
             ):
                 pipeline._process_pipeline(job)
@@ -1016,6 +1017,7 @@ class TestPipelineUnificado(unittest.TestCase):
                 patch.object(pipeline, "_write_json"),
                 patch.object(pipeline, "_chamar_ia", side_effect=chamar_ia),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
+                patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}),
                 patch.object(pipeline, "_enviar_email"),
             ):
                 pipeline._process_pipeline(job)
@@ -1194,7 +1196,8 @@ class TestMontagemDiretaWorker(unittest.TestCase):
                 patch.object(pipeline, "_artifact_path", side_effect=lambda _id: raiz / f"{_id}.artifact.zip"),
                 patch.object(pipeline, "_write_json", side_effect=gravar_json),
                 patch.object(pipeline, "_chamar_ia", side_effect=chamar_ia) as chamar,
-                patch.object(pipeline, "gerar_zip", side_effect=gerar_zip) as montar,
+                patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
+                patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}) as montar,
                 patch.object(pipeline, "_enviar_email") as enviar,
             ):
                 pipeline._process_pipeline(job)
