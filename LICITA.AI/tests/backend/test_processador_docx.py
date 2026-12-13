@@ -373,24 +373,69 @@ class ProcessadorDocxTests(unittest.TestCase):
         self.assertTrue(tabela.rows[0].cells[0].paragraphs[0].runs[0].bold)
         self.assertIsNotNone(tabela.rows[1]._tr.trPr.find(qn("w:cantSplit")))
 
-    def test_modificar_documento_corrige_afirmacao_de_pesquisa_nao_realizada(self):
+    def test_modelo_etp_mantem_marcador_e_metodologia_do_valor_estimado(self):
+        modelo = TEST_ROOT / "modelos" / "ETP - BASE.docx"
+        documento = Document(modelo)
+        paragrafos = [paragrafo.text for paragrafo in documento.paragraphs]
+        alvo = next(
+            texto for texto in paragrafos
+            if "{{VALOR_ESTIMADO_APROXIMADO}}" in texto
+        )
+        self.assertIn("A estimativa do valor total da contratação", alvo)
+        self.assertIn("{{VALOR_ESTIMADO_APROXIMADO}}", alvo)
+        self.assertIn("soma dos valores estimados dos itens informados no processo", alvo)
+        self.assertNotIn("obtido a partir de consultas informais de preços na internet", alvo)
+
+    def test_modificar_documento_preserva_texto_e_valor_estimado_no_mesmo_paragrafo(self):
+        texto_usuario = (
+            "Pesquisas informais junto às unidades apontaram falta de computadores "
+            "na rede municipal de ensino, afetando 300 alunos."
+        )
         with tempfile.TemporaryDirectory() as temp_dir:
             origem = Path(temp_dir) / "modelo.docx"
             destino = Path(temp_dir) / "resultado.docx"
             doc = Document()
             doc.add_paragraph(
-                "O valor foi obtido por consultas informais de preços na internet "
-                "e por contratações anteriores."
+                texto_usuario + " O valor estimado é {{VALOR_ESTIMADO_APROXIMADO}}."
             )
+            doc.save(origem)
+
+            modificar_documento(
+                str(origem),
+                str(destino),
+                {"{{VALOR_ESTIMADO_APROXIMADO}}": "R$ 79.000,00"},
+            )
+            resultado = Document(destino)
+
+        texto = "\n".join(paragrafo.text for paragrafo in resultado.paragraphs)
+        self.assertIn(texto_usuario, texto)
+        self.assertIn("R$ 79.000,00", texto)
+        self.assertNotIn("{{VALOR_ESTIMADO_APROXIMADO}}", texto)
+
+    def test_markdown_nao_remove_asteriscos_de_operacoes_matematicas(self):
+        doc = Document()
+        paragrafo = doc.add_paragraph("{{CAMPO}}")
+        replace_text_in_paragraph(
+            paragrafo,
+            {"{{CAMPO}}": "Medidas: 2*3*4 m; inclinação *moderada*."},
+        )
+        self.assertEqual(paragrafo.text, "Medidas: 2*3*4 m; inclinação moderada.")
+
+    def test_titulo_numerado_em_estilo_normal_fica_com_o_paragrafo_seguinte(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            origem = Path(temp_dir) / "modelo.docx"
+            destino = Path(temp_dir) / "resultado.docx"
+            doc = Document()
+            titulo = doc.add_paragraph("9. Estimativas das quantidades")
+            corpo = doc.add_paragraph("A estimativa foi calculada com base nos itens.")
             doc.save(origem)
 
             modificar_documento(str(origem), str(destino), {})
             resultado = Document(destino)
 
-        texto = "\n".join(paragrafo.text for paragrafo in resultado.paragraphs)
-        self.assertIn("soma exata dos valores dos itens", texto)
-        self.assertIn("Não foi aplicado acréscimo", texto)
-        self.assertNotIn("consultas informais", texto)
+        self.assertEqual(resultado.paragraphs[0].text, titulo.text)
+        self.assertTrue(resultado.paragraphs[0].paragraph_format.keep_with_next)
+        self.assertFalse(resultado.paragraphs[1].paragraph_format.keep_with_next)
 
     def test_titulos_sao_mantidos_com_o_paragrafo_seguinte(self):
         with tempfile.TemporaryDirectory() as temp_dir:

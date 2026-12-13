@@ -35,7 +35,7 @@ from fila import (
     reservar_reenvio_sqlite, confirmar_reenvio_sqlite, liberar_reenvio_sqlite,
     listar_resumos_jobs_sqlite,
 )
-from fila_pipeline import _dados_para_prompt, _requer_temperature_1_para_raciocinio, limite_prompt_chars
+from fila_pipeline import _aplicar_auditoria_marcas, _dados_para_prompt, _requer_temperature_1_para_raciocinio, limite_prompt_chars
 from fila_pipeline_unificado import iniciar_worker
 from pipeline_prompts import montar_pipeline
 from admin_pedidos import (
@@ -410,10 +410,11 @@ def _schema_ia_item(tarefa: str) -> dict:
                     "additionalProperties": False,
                     "properties": {
                         "numero": {"type": "string"},
+                        "marca_identificada": {"type": "string"},
                         "nome_revisado": {"type": "string"},
                         "motivo": {"type": "string"},
                     },
-                    "required": ["numero", "nome_revisado", "motivo"],
+                    "required": ["numero", "marca_identificada", "nome_revisado", "motivo"],
                 },
             }
         }
@@ -619,7 +620,7 @@ async def gerar_ia_item(request: Request, req: IAItemRequest):
             status_code=422,
             detail="O conjunto de itens ultrapassa o limite de contexto para a auditoria. Divida a lista em grupos menores.",
         )
-    return await _gerar_ia(
+    resultado = await _gerar_ia(
         IAChatRequest(
             model="auto",
             prompt=dados,
@@ -628,6 +629,38 @@ async def gerar_ia_item(request: Request, req: IAItemRequest):
             system_prompt=sistema,
         )
     )
+    if req.tarefa == "auditoria_marcas":
+        try:
+            resposta_auditoria = json.loads(resultado.get("content") or "")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=502, detail="A auditoria de marcas retornou JSON inválido.") from exc
+        if not isinstance(resposta_auditoria, dict):
+            raise HTTPException(status_code=502, detail="A auditoria de marcas retornou um objeto JSON inválido.")
+        itens_originais = []
+        for indice, item in enumerate(req.itens, start=1):
+            itens_originais.append({
+                "numero": str(item.get("numero") if item.get("numero") is not None else indice),
+                "nome": re.sub(r"\s+", " ", str(item.get("descricao") or item.get("nome") or "")).strip(),
+            })
+        try:
+            _, auditoria_segura = _aplicar_auditoria_marcas(
+                {"{{ITENS}}": json.dumps(itens_originais, ensure_ascii=False)},
+                resposta_auditoria,
+            )
+        except (RuntimeError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=502, detail="A auditoria de marcas não pôde ser validada com segurança.") from exc
+        resultado["content"] = json.dumps({
+            "itens": [
+                {
+                    "numero": str(item["numero"]),
+                    "marca_identificada": str(item["marca_identificada"]),
+                    "nome_revisado": str(item["nome_revisado"]),
+                    "motivo": str(item["motivo"]),
+                }
+                for item in auditoria_segura["itens"]
+            ]
+        }, ensure_ascii=False)
+    return resultado
 
 
 def _queue_position(job_id: str) -> tuple[int | None, int | None]:
@@ -686,6 +719,41 @@ def _validar_marcadores_entrada(req: FasePreparatoriaRequest) -> None:
     validar(req.instrucoes)
 
 
+_LIMITES_CONTEXTO_ETAPAS_ANTERIORES = {
+    "__LICITA_PIPE_DFD__": 10_000,
+    "__LICITA_PIPE_ETP__": 15_000,
+    "__LICITA_PIPE_TR__": 12_000,
+    "__LICITA_PIPE_CONSULTA_HABILITACAO__": 12_000,
+    "__LICITA_PIPE_DFD_RESUMO__": 3_500,
+    "__LICITA_PIPE_ETP_RESUMO__": 20_000,
+    "__LICITA_PIPE_ETAPAS__": 60_000,
+}
+
+
+def _reserva_contexto_etapas(etapas: list[dict]) -> int:
+    reservas = []
+    for etapa in etapas:
+        prompt = str(etapa.get("prompt") or "") if isinstance(etapa, dict) else ""
+        reserva = sum(
+            limite
+            for marcador, limite in _LIMITES_CONTEXTO_ETAPAS_ANTERIORES.items()
+            if marcador in prompt
+        )
+        reservas.append(reserva)
+    return max(reservas, default=0)
+
+
+def _estimar_contexto_maximo(etapas: list[dict], caracteres_dados: int, caracteres_documentos: int) -> int:
+    estimativas = []
+    for etapa in etapas:
+        if not isinstance(etapa, dict):
+            continue
+        prompt = str(etapa.get("prompt") or "")
+        reserva = _reserva_contexto_etapas([etapa])
+        estimativas.append(len(prompt) + caracteres_dados + caracteres_documentos + reserva)
+    return max(estimativas, default=caracteres_dados + caracteres_documentos)
+
+
 def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[dict] | None = None) -> tuple[dict, dict]:
     dados_usuario = dict(req.dados_usuario)
     dados_usuario["INSTRUCOES_USUARIO"] = req.instrucoes.strip()
@@ -696,17 +764,16 @@ def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[d
 
     pipeline = dados_ia["__LICITA_PIPELINE__"]
     etapas = pipeline.get("etapas") or []
-    maior_prompt = max((len(str(etapa.get("prompt", ""))) for etapa in etapas if isinstance(etapa, dict)), default=0)
     dados_prompt = json.dumps(_dados_para_prompt(dados_usuario), ensure_ascii=False, indent=2)
     caracteres_documentos = sum(len(str(item.get("texto", ""))) + 200 for item in documentos or [])
     limite = limite_prompt_chars()
-    reserva_etapas_anteriores = 50_000
-    excesso = maior_prompt + len(dados_prompt) + caracteres_documentos + reserva_etapas_anteriores - limite
+    contexto_estimado = _estimar_contexto_maximo(etapas, len(dados_prompt), caracteres_documentos)
+    excesso = contexto_estimado - limite
     if excesso > 0:
         raise HTTPException(
             status_code=400,
             detail=(
-                "Os dados, documentos de referência e a reserva para resultados das etapas anteriores ultrapassam o limite de "
+                "Os dados, documentos de referência e o contexto estimado das etapas anteriores ultrapassam o limite de "
                 f"contexto da IA. Reduza o conteúdo em pelo menos {excesso:,} caracteres "
                 "(por exemplo, removendo anexos ou páginas desnecessárias).".replace(",", ".")
             ),

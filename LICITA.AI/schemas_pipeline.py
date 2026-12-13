@@ -225,39 +225,6 @@ def _json_schema_pagamento_etapas() -> dict:
     )
 
 
-def _json_schema_itens_tr() -> dict:
-    """Contrato JSON Schema estrito da extração de itens de um TR anterior.
-
-    Os campos são texto (como aparecem no documento) ou null quando não informados; a soma é
-    refeita em Python com aritmética decimal.
-    """
-    texto_ou_nulo = {"type": ["string", "null"]}
-    item = {
-        "type": "object",
-        "properties": {
-            "numero": texto_ou_nulo,
-            "descricao": texto_ou_nulo,
-            "quantidade": texto_ou_nulo,
-            "valor_unitario": texto_ou_nulo,
-            "valor_total": texto_ou_nulo,
-        },
-        "required": ["numero", "descricao", "quantidade", "valor_unitario", "valor_total"],
-        "additionalProperties": False,
-    }
-    return _response_format_estrito(
-        "itens_tr_anterior",
-        {
-            "type": "object",
-            "properties": {
-                "todos_itens_identificados": {"type": "boolean"},
-                "itens": {"type": "array", "items": item},
-            },
-            "required": ["todos_itens_identificados", "itens"],
-            "additionalProperties": False,
-        },
-    )
-
-
 def _schema_objeto_estrito(propriedades: dict, obrigatorios: list[str], nome: str) -> dict:
     return _response_format_estrito(
         nome,
@@ -274,10 +241,11 @@ def _json_schema_auditoria_marcas() -> dict:
     item = _schema_objeto_estrito(
         {
             "numero": {"type": "string", "minLength": 1},
+            "marca_identificada": {"type": "string"},
             "nome_revisado": {"type": "string", "minLength": 1},
             "motivo": {"type": "string", "minLength": 1},
         },
-        ["numero", "nome_revisado", "motivo"],
+        ["numero", "marca_identificada", "nome_revisado", "motivo"],
         "item_auditoria_marca",
     )["json_schema"]["schema"]
     return _schema_objeto_estrito(

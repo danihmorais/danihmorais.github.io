@@ -488,13 +488,62 @@ def _smtp_client():
     return client
 
 
-def _enviar_email(recipient: str, zip_path: Path, filename: str, job_id: str) -> None:
+def _enviar_email(
+    recipient: str,
+    zip_path: Path,
+    filename: str,
+    job_id: str,
+    auditoria_marcas: list[dict] | None = None,
+    verificacao_documental: dict | None = None,
+) -> None:
+    corpo = (
+        "Prezados,\n\nA solicitação realizada pelo Licita.AI foi processada com sucesso.\n\n"
+        f"Identificador da solicitação: {job_id}\n"
+        "Os documentos da fase preparatória seguem anexados neste e-mail.\n"
+    )
+    alteracoes = [
+        item for item in (auditoria_marcas or [])
+        if isinstance(item, dict) and item.get("alterado")
+    ]
+    if auditoria_marcas is not None:
+        corpo += "\nAUDITORIA DE MARCAS — CONFIRA AS ALTERAÇÕES:\n"
+        if not alteracoes:
+            corpo += "Nenhuma marca foi removida das descrições dos itens.\n"
+        else:
+            for item in alteracoes[:100]:
+                numero = str(item.get("numero") or "?")[:30]
+                original = str(item.get("nome_original") or "")[:400]
+                revisado = str(item.get("nome_revisado") or "")[:400]
+                marca = str(item.get("marca_identificada") or "")[:120]
+                motivo = str(item.get("motivo") or "")[:250]
+                corpo += (
+                    f"- Item {numero}: {original} -> {revisado}\n"
+                    f"  Marca removida: {marca}. Motivo: {motivo}\n"
+                )
+            if len(alteracoes) > 100:
+                corpo += f"- Mais {len(alteracoes) - 100} alteração(ões) registradas no histórico do pedido.\n"
+        corpo += (
+            "As alterações foram limitadas à remoção das marcas explicitamente identificadas. "
+            "Confira as descrições antes de utilizar os documentos.\n"
+        )
+    if verificacao_documental is not None:
+        verificacoes = verificacao_documental.get("verificacoes") or []
+        avisos = verificacao_documental.get("avisos") or []
+        corpo += "\nVERIFICAÇÃO AUTOMÁTICA DOS DOCUMENTOS:\n"
+        if verificacoes:
+            corpo += "".join(f"- {str(item)[:400]}\n" for item in verificacoes[:30])
+        if avisos:
+            corpo += "".join(f"ALERTA: {str(item)[:400]}\n" for item in avisos[:30])
+        if not avisos:
+            corpo += "Não foram identificadas divergências textuais adicionais nos campos verificados.\n"
+        corpo += "A verificação automática não substitui a conferência jurídica e administrativa antes do uso.\n"
+    corpo += "\nAtenciosamente,\nLICITA.AI"
     message = EmailMessage()
     message["From"] = SMTP_FROM or SMTP_USERNAME
     message["To"] = recipient
     message["Bcc"] = SMTP_FROM or SMTP_USERNAME
     message["Subject"] = "Licita.AI - Fase Preparatória"
-    message.set_content("Prezados,\n\nA solicitação realizada pelo Licita.AI foi processada com sucesso.\n\n" + f"Identificador da solicitação: {job_id}\n" + "Os documentos da fase preparatória seguem anexados neste e-mail.\n\nAtenciosamente,\nLicita.AI")
+    message.set_content(corpo)
     with zip_path.open("rb") as handle:
         message.add_attachment(handle.read(), maintype="application", subtype="zip", filename=filename)
     with _smtp_client() as client:

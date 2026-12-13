@@ -41,6 +41,35 @@ from main import app
 
 
 class LicitaBackendTests(unittest.TestCase):
+    def test_estimativa_usa_maior_total_simultaneo_por_etapa(self):
+        etapas = [
+            {"id": "ETAPA_PROMPT_LONGO", "prompt": "x" * 100},
+            {"id": "ETAPA_RESUMO", "prompt": "y__LICITA_PIPE_DFD_RESUMO__"},
+        ]
+        estimado = main._estimar_contexto_maximo(
+            etapas,
+            caracteres_dados=200,
+            caracteres_documentos=300,
+        )
+        self.assertEqual(estimado, len(etapas[1]["prompt"]) + 3500 + 200 + 300)
+
+    def test_reserva_de_contexto_e_calculada_por_marcadores_de_cada_etapa(self):
+        etapas = [
+            {"id": "GERACAO_DFD", "prompt": "__LICITA_PIPE_DADOS_USUARIO__"},
+            {"id": "GERACAO_ETP", "prompt": "__LICITA_PIPE_DFD__"},
+            {
+                "id": "REVISAO_TR",
+                "prompt": (
+                    "__LICITA_PIPE_DFD_RESUMO__"
+                    "__LICITA_PIPE_ETP_RESUMO__"
+                    "__LICITA_PIPE_CONSULTA_HABILITACAO__"
+                    "__LICITA_PIPE_TR__"
+                ),
+            },
+        ]
+        self.assertEqual(main._reserva_contexto_etapas(etapas), 47_500)
+        self.assertEqual(main._reserva_contexto_etapas([]), 0)
+
     def test_metrics_prometheus_exige_token_e_inclui_metricas_ia(self):
         with patch.dict(os.environ, {"LICITA_METRICS_TOKEN": ""}):
             with TestClient(app) as client:

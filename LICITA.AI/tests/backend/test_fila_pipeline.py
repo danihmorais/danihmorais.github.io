@@ -1,12 +1,11 @@
 import json
 import unittest
 
-from fila_pipeline import _aplicar_auditoria_marcas, _dados_para_prompt, _extrair_json, _resumir_documento_para_prompt, _substituir_contextos, _validar_json_geracao
+from fila_pipeline import ErroRetentavel, _aplicar_auditoria_marcas, _dados_para_prompt, _extrair_json, _resumir_documento_para_prompt, _substituir_contextos, _validar_json_geracao
 from fila_pipeline_unificado import (
     _adicionar_documentos_de_referencia,
     _FASE_PREPARATORIA_CAMPOS,
     _json_schema_fase_preparatoria,
-    _json_schema_itens_tr,
     _opcoes_chamada_ia_etapa,
     _montar_dados_ia_final,
     _validar_json_documento,
@@ -232,27 +231,92 @@ seguinte"}"""
         with self.assertRaisesRegex(RuntimeError, "vazios"):
             _validar_json_unificado(vazio)
 
-    def test_auditoria_apenas_remove_marca(self):
+    def test_auditoria_apenas_remove_marca_explicitamente_identificada(self):
         dados = {"{{ITENS}}": json.dumps([{"numero": 1, "descricao": "Pneu Michelin aro 15"}])}
-        resposta = {"itens": [{"numero": 1, "nome_revisado": "Pneu aro 15", "motivo": "Marca identificada"}]}
+        resposta = {"itens": [{
+            "numero": 1,
+            "marca_identificada": "Michelin",
+            "nome_revisado": "Pneu aro 15",
+            "motivo": "Marca identificada sem justificativa técnica.",
+        }]}
         novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
         itens = json.loads(novos_dados["{{ITENS}}"])
         self.assertEqual(itens[0]["descricao"], "Pneu aro 15")
         self.assertTrue(auditoria["itens"][0]["alterado"])
+        self.assertEqual(auditoria["itens"][0]["marca_identificada"], "Michelin")
 
     def test_auditoria_nao_remove_especificacoes_nem_inverte_negacao(self):
-        descricao = "Notebook 16 GB RAM SSD 512 GB tela 15,6 não recondicionado"
-        dados = {"{{ITENS}}": json.dumps([{"numero": 1, "descricao": descricao}])}
-        resposta = {
-            "itens": [{
-                "numero": 1,
-                "nome_revisado": "Notebook SSD 512 GB tela recondicionado",
-                "motivo": "Marca removida",
-            }]
-        }
+        descricoes = [
+            "LUVA DE PROCEDIMENTO NITRÍLICA SEM LÁTEX TAMANHO M",
+            "Cadeira Giratória Sem Braços",
+            "PAPEL SULFITE A4 ALCALINO",
+            "Notebook 16 GB RAM SSD 512 GB tela 15,6 não recondicionado",
+        ]
+        dados = {"{{ITENS}}": json.dumps([
+            {"numero": indice + 1, "descricao": descricao}
+            for indice, descricao in enumerate(descricoes)
+        ], ensure_ascii=False)}
+        respostas = [
+            ("LUVA DE PROCEDIMENTO LÁTEX TAMANHO M", "NITRÍLICA SEM"),
+            ("Cadeira Braços", "Giratória Sem"),
+            ("PAPEL A4", "SULFITE ALCALINO"),
+            ("Notebook SSD 512 GB tela recondicionado", "não recondicionado"),
+        ]
+        resposta = {"itens": [
+            {
+                "numero": indice + 1,
+                "marca_identificada": marca,
+                "nome_revisado": revisado,
+                "motivo": "Remoção proposta.",
+            }
+            for indice, (revisado, marca) in enumerate(respostas)
+        ]}
         novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
         itens = json.loads(novos_dados["{{ITENS}}"])
-        self.assertEqual(itens[0]["descricao"], descricao)
+        self.assertEqual([item["descricao"] for item in itens], descricoes)
+        self.assertTrue(all(not item["alterado"] for item in auditoria["itens"]))
+
+    def test_auditoria_remove_marca_em_minusculas_ou_na_primeira_palavra_quando_identificada(self):
+        descricoes = ["chamex papel sulfite A4", "HP toner preto"]
+        dados = {"{{ITENS}}": json.dumps([
+            {"numero": indice + 1, "descricao": descricao}
+            for indice, descricao in enumerate(descricoes)
+        ], ensure_ascii=False)}
+        resposta = {"itens": [
+            {"numero": "1", "marca_identificada": "chamex", "nome_revisado": "papel sulfite A4", "motivo": "Marca confirmada."},
+            {"numero": "2", "marca_identificada": "HP", "nome_revisado": "toner preto", "motivo": "Marca confirmada."},
+        ]}
+        novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
+        itens = json.loads(novos_dados["{{ITENS}}"])
+        self.assertEqual([item["descricao"] for item in itens], ["papel sulfite A4", "toner preto"])
+        self.assertTrue(all(item["alterado"] for item in auditoria["itens"]))
+
+    def test_auditoria_segura_aceita_formato_nome_da_rota_pontual(self):
+        dados = {"{{ITENS}}": json.dumps([
+            {"numero": "1", "nome": "Pneu Michelin aro 15"}
+        ])}
+        resposta = {"itens": [{
+            "numero": "1",
+            "marca_identificada": "Michelin",
+            "nome_revisado": "Pneu aro 15",
+            "motivo": "Marca confirmada.",
+        }]}
+        novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
+        itens = json.loads(novos_dados["{{ITENS}}"])
+        self.assertEqual(itens[0]["nome"], "Pneu aro 15")
+        self.assertTrue(auditoria["itens"][0]["alterado"])
+
+    def test_auditoria_nao_remove_palavra_sem_identificacao_explicita(self):
+        descricao = "PAPEL SULFITE A4 ALCALINO"
+        dados = {"{{ITENS}}": json.dumps([{"numero": 1, "descricao": descricao}])}
+        resposta = {"itens": [{
+            "numero": 1,
+            "marca_identificada": "",
+            "nome_revisado": "PAPEL A4",
+            "motivo": "Parece marca por estar em maiúsculas.",
+        }]}
+        novos_dados, auditoria = _aplicar_auditoria_marcas(dados, resposta)
+        self.assertEqual(json.loads(novos_dados["{{ITENS}}"])[0]["descricao"], descricao)
         self.assertFalse(auditoria["itens"][0]["alterado"])
 
 
@@ -416,7 +480,7 @@ class TestAutomaticModelResolution(unittest.TestCase):
         cliente = MagicMock()
         cliente.stream.return_value.__enter__.return_value = resposta
 
-        with self.assertRaisesRegex(RuntimeError, "sem informar finish_reason"):
+        with self.assertRaisesRegex(ErroRetentavel, "sem informar finish_reason"):
             pipeline._post_ia_unsloth_stream(
                 cliente,
                 "http://unsloth.test/v1/chat/completions",
@@ -699,19 +763,6 @@ class TestStaleQueueCancellation(unittest.TestCase):
         self.assertEqual(schema["required"], ["PAGAMENTO"])
         self.assertFalse(schema["additionalProperties"])
 
-    def test_extracao_de_itens_do_tr_tem_schema_estrito(self):
-        formato = _json_schema_itens_tr()
-        self.assertEqual(formato["type"], "json_schema")
-        self.assertTrue(formato["json_schema"]["strict"])
-        schema = formato["json_schema"]["schema"]
-        self.assertEqual(set(schema["required"]), {"todos_itens_identificados", "itens"})
-        self.assertFalse(schema["additionalProperties"])
-        self.assertEqual(schema["properties"]["todos_itens_identificados"], {"type": "boolean"})
-        item = schema["properties"]["itens"]["items"]
-        campos = {"numero", "descricao", "quantidade", "valor_unitario", "valor_total"}
-        self.assertEqual(set(item["properties"]), campos)
-        self.assertEqual(set(item["required"]), campos)
-        self.assertFalse(item["additionalProperties"])
 
 
 if __name__ == "__main__":
@@ -924,6 +975,7 @@ class TestPipelineUnificado(unittest.TestCase):
                 patch.object(pipeline, "_write_json"),
                 patch.object(pipeline, "_chamar_ia", side_effect=chamar_ia),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
+                patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}),
                 patch.object(pipeline, "_enviar_email") as enviar_email,
             ):
                 pipeline._process_pipeline(job)
@@ -980,6 +1032,7 @@ class TestPipelineUnificado(unittest.TestCase):
                 patch.object(pipeline, "_write_json"),
                 patch.object(pipeline, "_chamar_ia", side_effect=chamar_ia),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
+                patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}),
                 patch.object(pipeline, "_enviar_email"),
             ):
                 pipeline._process_pipeline(job)
@@ -1098,81 +1151,6 @@ class TestNotificacaoFalhaFila(unittest.TestCase):
                     alertar.assert_not_called()
                     self.assertEqual(job["status"], "queued")
 
-class TestIAExtracaoTotalTR(unittest.TestCase):
-    def test_ia_identifica_tabela_irregular_e_python_soma_item_por_item(self):
-        from decimal import Decimal
-        from unittest.mock import patch
-        import fila_pipeline_unificado as pipeline
-
-        texto_tr = (
-            "TERMO DE REFERÊNCIA — quadro de materiais\n"
-            "Cod. / descrição resumida / necessidade / custo por unidade\n"
-            "A1 / Papel A4 / 10 resmas / R$ 25,00\n"
-            "A2 / Caneta azul / 20 caixas / R$ 2,00"
-        )
-        resposta_ia = {
-            "todos_itens_identificados": True,
-            "itens": [
-                {"numero": "A1", "descricao": "Papel A4", "quantidade": "10", "valor_unitario": "25,00", "valor_total": None},
-                {"numero": "A2", "descricao": "Caneta azul", "quantidade": "20", "valor_unitario": "2,00", "valor_total": None},
-            ],
-        }
-        documentos = [{"tipo": "TR", "nome": "TR anterior.pdf", "texto": texto_tr}]
-
-        with patch.object(pipeline, "_chamar_ia", return_value=(resposta_ia, "modelo-resolvido")) as chamar:
-            total, modelo = pipeline._total_itens_tr_por_ia(documentos, "auto", 0.3)
-
-        self.assertEqual(total, Decimal("290.00"))
-        self.assertEqual(modelo, "modelo-resolvido")
-        self.assertIn(texto_tr, chamar.call_args.args[0])
-        self.assertIn("Não some os valores mentalmente", chamar.call_args.args[0])
-
-        valor_aproximado = pipeline._calcular_valor_estimado_aproximado(
-            {"{{ITENS}}": "[]"}, documentos, total_anterior_ia=total
-        )
-        self.assertEqual(valor_aproximado, "")
-
-    def test_ia_nao_usa_soma_parcial_quando_nao_confirma_todos_os_itens(self):
-        from unittest.mock import patch
-        import fila_pipeline_unificado as pipeline
-
-        documentos = [{
-            "tipo": "TR",
-            "texto": "Quadro de itens sem cabeçalhos claros e com parte dos preços ilegível.",
-        }]
-        resposta_ia = {
-            "todos_itens_identificados": False,
-            "itens": [],
-        }
-        with patch.object(pipeline, "_chamar_ia", return_value=(resposta_ia, "modelo-resolvido")):
-            total, _ = pipeline._total_itens_tr_por_ia(documentos, "modelo-teste")
-
-        self.assertIsNone(total)
-
-    def test_total_declarado_em_tr_anterior_nao_define_estimativa_atual(self):
-        from decimal import Decimal
-        import fila_pipeline_unificado as pipeline
-
-        documentos = [{
-            "tipo": "TR",
-            "texto": (
-                "ITEM | DESCRIÇÃO | QTD | VALOR UNITÁRIO | VALOR TOTAL\n"
-                "1 | Papel A4 | 10 | R$ 2,00 | R$ 20,00\n"
-                "Valor total estimado da contratação: R$ 200,00"
-            ),
-        }]
-
-        self.assertIsNone(pipeline._extrair_total_itens_tr_anterior(documentos))
-        self.assertEqual(
-            pipeline._calcular_valor_estimado_aproximado(
-                {"{{ITENS}}": "[]"}, documentos, total_anterior_ia=Decimal("190.00")
-            ),
-            "",
-        )
-
-
-
-
 class TestMontagemDiretaWorker(unittest.TestCase):
     def test_worker_gera_documentos_e_envia_direto_sem_pausa_para_revisao(self):
         import json
@@ -1233,7 +1211,8 @@ class TestMontagemDiretaWorker(unittest.TestCase):
                 patch.object(pipeline, "_artifact_path", side_effect=lambda _id: raiz / f"{_id}.artifact.zip"),
                 patch.object(pipeline, "_write_json", side_effect=gravar_json),
                 patch.object(pipeline, "_chamar_ia", side_effect=chamar_ia) as chamar,
-                patch.object(pipeline, "gerar_zip", side_effect=gerar_zip) as montar,
+                patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
+                patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}) as montar,
                 patch.object(pipeline, "_enviar_email") as enviar,
             ):
                 pipeline._process_pipeline(job)

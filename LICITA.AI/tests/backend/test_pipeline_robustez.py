@@ -210,6 +210,9 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
             set(opcoes["response_format"]["json_schema"]["schema"]["properties"]),
             {"itens"},
         )
+        item = opcoes["response_format"]["json_schema"]["schema"]["properties"]["itens"]["items"]
+        self.assertIn("marca_identificada", item["required"])
+        self.assertEqual(item["properties"]["marca_identificada"], {"type": "string"})
 
     def test_consulta_de_habilitacao_usa_web_search_reasoning_e_retorna_texto_contextual(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("consulta_habilitacao")
@@ -287,6 +290,7 @@ class TestAuditoriaMarcasEmLotes(unittest.TestCase):
                 "itens": [
                     {
                         "numero": item["numero"],
+                        "marca_identificada": "",
                         "nome_revisado": item["descricao"],
                         "motivo": "Nenhuma marca sem justificativa identificada.",
                     }
@@ -310,6 +314,15 @@ class TestAuditoriaMarcasEmLotes(unittest.TestCase):
         self.assertEqual(len(resultado["itens"]), 250)
         self.assertEqual(modelo, "modelo-lote")
         self.assertNotIn('"valor":', json.dumps(lotes_recebidos, ensure_ascii=False))
+
+
+class TestClassificacaoDeFalhasDeTransporte(unittest.TestCase):
+    def test_stream_sem_finish_reason_e_retentavel(self):
+        from fila_pipeline import ErroRetentavel
+
+        self.assertFalse(pipeline._classificar_erro_permanente(
+            ErroRetentavel("stream terminou sem informar finish_reason")
+        ))
 
 
 class TestErroPermanenteNaoRepete(unittest.TestCase):
@@ -447,7 +460,7 @@ class TestAnaliseDoTrPersistida(unittest.TestCase):
                 patch.object(pipeline, "_write_json"),
                 patch.object(pipeline, "_chamar_ia", return_value=({"CAMPO": "x"}, "m")),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
-                patch.object(pipeline, "_total_itens_tr_por_ia", side_effect=AssertionError("TR anterior não deve ser consultado")) as analisar,
+                patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}),
                 patch.object(pipeline, "_enviar_email", side_effect=[RuntimeError("SMTP caiu"), None]),
             ):
                 with self.assertRaisesRegex(RuntimeError, "SMTP caiu"):
@@ -455,7 +468,6 @@ class TestAnaliseDoTrPersistida(unittest.TestCase):
                 self.assertNotIn("total_anterior_ia", job)
                 pipeline._process_pipeline(job)
 
-            analisar.assert_not_called()
             self.assertEqual(job["status"], "sent")
             self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 10,00")
 
