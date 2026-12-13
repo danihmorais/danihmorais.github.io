@@ -142,7 +142,11 @@ Tokens de status e confirmação são enviados em cabeçalhos, não na URL. O to
 
 Não há etapa manual de revisão ou aprovação na interface. Após a geração, a IA revisa DFD, ETP e TR em três etapas sequenciais e independentes. Cada revisão recebe o documento correspondente e os resumos de referência necessários para conferir a coerência entre as fases.
 
-A revisão retorna somente os campos que efetivamente precisam de correção. O backend aplica essas alterações ao documento original e preserva integralmente os demais campos; quando não há problema objetivo, a IA retorna uma lista vazia. Esse formato reduz a geração redundante de texto e o consumo de contexto de saída. A montagem dos DOCX e o envio do ZIP ocorrem depois das três revisões. A revisão por IA não certifica a legalidade dos documentos nem substitui a conferência do servidor responsável antes do uso.
+A revisão retorna somente os campos que efetivamente precisam de correção. O backend aplica essas alterações ao documento original e preserva integralmente os demais campos; quando não há problema objetivo, a IA retorna `null` nos campos sem alteração. Esse formato reduz a geração redundante de texto e o consumo de contexto de saída.
+
+Antes do envio, o backend abre os DOCX gerados dentro do ZIP e verifica a presença de DFD, ETP e TR. Quando os itens têm valores positivos, o envio é bloqueado se o ETP não contiver a estimativa calculada pela soma dos itens atuais. A verificação também procura, como conferências indicativas, a vigência, o prazo de refazimento, as condições de execução e o nome do município. Ausências literais nesses últimos campos geram alertas no e-mail, não bloqueio automático, pois a redação pode ter sido legitimamente reformulada. A verificação não substitui a análise jurídica e administrativa do processo.
+
+A auditoria de marcas só aceita remoção quando a IA identifica explicitamente uma sequência como marca e o backend confirma que a operação retira apenas esse trecho, sem alterar os demais tokens da descrição. O e-mail de entrega lista cada marca removida, a descrição original e a resultante para conferência.
 
 ## PDF.js e política de Content Security Policy
 
