@@ -374,7 +374,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
             )
 
         requisitos_tr = modificacoes.get("{{REQUISITOS_TR}}")
-        if isinstance(requisitos_tr, str):
+        if isinstance(requisitos_tr, (str, list)):
             requisitos_tr_formatados, proximo_documento = _formatar_documentos_adicionais(requisitos_tr)
             modificacoes["{{REQUISITOS_TR}}"] = requisitos_tr_formatados
             modificacoes["{{XX}}"] = (
