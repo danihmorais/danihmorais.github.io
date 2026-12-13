@@ -11,6 +11,8 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
+from cancelamento_ia import cliente_ia_ativo
+
 from prompts_compartilhados import DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA
 
 
@@ -876,7 +878,7 @@ def _chamar_ia(
     if mcp_knowledge_base:
         payload["tools"] = [_ferramenta_mcp_knowledge_base()]
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
-    with httpx.Client(timeout=_timeout_ia()) as client:
+    with httpx.Client(timeout=_timeout_ia()) as client, cliente_ia_ativo(client):
         if _modelo_automatico(modelo):
             try:
                 lista_modelos = client.get(f"{base_url}/models", headers=headers)
