@@ -905,15 +905,6 @@ def _chamar_ia(
 
         modo_pesquisa = _modo_pesquisa_web(modelo) if web_search else None
         if modo_pesquisa == "unsloth":
-            if mcp_knowledge_base:
-                payload.pop("tools", None)
-                payload["messages"][0]["content"] += (
-                    "\n\nLIMITAÇÃO DE FERRAMENTAS DESTA CHAMADA: o servidor MCP unsloth_kb "
-                    "não está habilitado nesta integração Unsloth. Não tente chamar "
-                    "list_unsloth_knowledge_bases ou search_unsloth_kb e não alegue ter "
-                    "consultado a knowledge base. Utilize somente a ferramenta web_search "
-                    "efetivamente disponibilizada nesta chamada."
-                )
             payload["enable_tools"] = True
             payload["enabled_tools"] = ["web_search"]
             endpoint = "chat/completions"
