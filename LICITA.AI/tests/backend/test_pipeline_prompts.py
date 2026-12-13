@@ -223,14 +223,17 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
             self.assertEqual(resultado[campo], dados[campo])
         self.assertNotIn("ZmFrZQ==", json.dumps(resultado, ensure_ascii=False))
 
-    def test_prompts_pedem_apenas_nomes_sem_numeracao_de_documentos_adicionais(self):
+    def test_prompt_tr_retorna_requisitos_estruturados_sem_numeracao(self):
         etapas = montar_pipeline(self.dados_base())["__LICITA_PIPELINE__"]["etapas"]
         por_id = {etapa["id"]: etapa["prompt"] for etapa in etapas}
 
         self.assertIn("sem número, prefixo", por_id["CONSULTA_HABILITACAO"])
         self.assertIn("Não inclua número ou prefixo", por_id["GERACAO_ETP"])
-        self.assertIn("Retorne somente os nomes, sem numeração", por_id["GERACAO_TR"])
-        self.assertIn("numeração no formato (Documento XX) será aplicada pelo backend", por_id["GERACAO_TR"])
+        self.assertIn("array JSON", por_id["GERACAO_TR"])
+        self.assertIn("nome", por_id["GERACAO_TR"])
+        self.assertIn("justificativa", por_id["GERACAO_TR"])
+        self.assertIn("array vazio []", por_id["GERACAO_TR"])
+        self.assertIn("numeração (Documento XX) será aplicada pelo backend", por_id["GERACAO_TR"])
         self.assertNotIn("começando pelo Documento 12", por_id["GERACAO_TR"])
 
     def test_etp_e_tr_recebem_documentos_anteriores_da_mesma_solicitacao(self):
