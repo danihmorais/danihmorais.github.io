@@ -35,7 +35,7 @@ def _extrair_texto_documento(conteudo: bytes) -> str:
     return "\n".join(parte for parte in partes if parte)
 
 
-def _tipo_documento(nome: str) -> str | None:
+def _tipo_documento(nome: str, texto: str = "") -> str | None:
     base = Path(nome).stem.casefold()
     correspondencias = {
         "DFD": r"(^|[^a-z])dfd([^a-z]|$)",
@@ -44,6 +44,18 @@ def _tipo_documento(nome: str) -> str | None:
     }
     for tipo, padrao in correspondencias.items():
         if re.search(padrao, base):
+            return tipo
+
+    inicio = unicodedata.normalize("NFKD", str(texto or "")[:5000])
+    inicio = "".join(caractere for caractere in inicio if not unicodedata.combining(caractere)).casefold()
+    inicio = re.sub(r"\s+", " ", inicio)
+    titulos = (
+        ("DFD", "documento de formalizacao da demanda"),
+        ("ETP", "estudo tecnico preliminar"),
+        ("TR", "termo de referencia"),
+    )
+    for tipo, titulo in titulos:
+        if titulo in inicio:
             return tipo
     return None
 
@@ -76,15 +88,17 @@ def verificar_documentos_gerados(
                 if nome.casefold().endswith(".docx")
             ]
             for nome in nomes:
-                tipo = _tipo_documento(nome)
-                if tipo is None:
-                    continue
+                tipo_nome = _tipo_documento(nome)
                 try:
                     texto = _extrair_texto_documento(arquivo.read(nome))
                 except Exception as exc:
-                    falhas.append(
-                        f"Não foi possível ler o documento {tipo} ({Path(nome).name}): {type(exc).__name__}."
-                    )
+                    if tipo_nome is not None:
+                        falhas.append(
+                            f"Não foi possível ler o documento {tipo_nome} ({Path(nome).name}): {type(exc).__name__}."
+                        )
+                    continue
+                tipo = tipo_nome or _tipo_documento(nome, texto)
+                if tipo is None:
                     continue
                 if tipo in documentos:
                     falhas.append(f"Há mais de um arquivo identificado como {tipo} no ZIP.")
