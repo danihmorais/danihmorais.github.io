@@ -155,28 +155,32 @@ def _resumir_lotes_para_prompt(valor) -> dict:
     }
 
 
-def _resumir_documento_para_prompt(documento, campos: tuple[str, ...], limite_total: int = 8000) -> dict:
+def _resumir_documento_para_prompt(
+    documento,
+    campos: tuple[str, ...],
+    limite_total: int = 8000,
+    limites_campos: dict[str, int] | None = None,
+) -> dict:
     if not isinstance(documento, dict):
         return {}
     resumo = {}
     restante = limite_total
+    limites = limites_campos or {}
     for campo in campos:
         valor = documento.get(campo)
-        if valor is None:
+        if valor is None or restante <= 0:
             continue
         texto = str(valor).strip()
         if not texto:
             continue
-        if len(texto) > restante:
-            if restante <= 0:
-                break
-            texto = texto[:max(0, restante - 24)] + " [trecho resumido]"
+        cota = min(restante, max(0, int(limites.get(campo, restante))))
+        if len(texto) > cota:
+            if cota <= 24:
+                continue
+            texto = texto[:cota - 24].rsplit(" ", 1)[0] + " [trecho resumido]"
         resumo[campo] = texto
         restante -= len(texto)
-        if restante <= 0:
-            break
     return resumo
-
 
 def _dados_para_prompt(dados_usuario: dict, *, resumir_itens: bool = True) -> dict:
     """Sanitiza os dados e, nas etapas documentais, resume listas extensas de itens e lotes."""
@@ -273,7 +277,17 @@ def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str,
                 "AMOSTRA_ETP", "VISTORIA_ETP",
                 "PARCELAMENTO", "CONCLUSAO",
             ),
-            limite_total=8000,
+            limite_total=20_000,
+            limites_campos={
+                "REQUISITOS_ETP": 5_000,
+                "SUBCONTRATACAO_ETP": 1_500,
+                "GARANTIAS_ETP": 2_500,
+                "SOLUCAO": 2_000,
+                "AMOSTRA_ETP": 1_500,
+                "VISTORIA_ETP": 1_500,
+                "PARCELAMENTO": 3_000,
+                "CONCLUSAO": 1_500,
+            },
         ), ensure_ascii=False, indent=2)
 
     # Passada única: marcadores contidos nos próprios dados inseridos não são reexpandidos.
