@@ -369,7 +369,7 @@ class TestAutomaticModelResolution(unittest.TestCase):
             "model": "modelo-teste",
         }
         with patch.object(pipeline, "_post_ia", return_value=resposta) as chamada:
-            with self.assertRaises(pipeline.ErroPermanente):
+            with self.assertRaises(pipeline.JSONCorrompidoError):
                 pipeline._chamar_ia(
                     "prompt",
                     "modelo-teste",
@@ -740,7 +740,7 @@ class TestPipelineUnificado(unittest.TestCase):
             "R$ 100,00",
         )
 
-    def test_valor_estimado_preserva_soma_atual_ao_ignorar_documentos_anteriores(self):
+    def test_valor_estimado_ignora_total_de_etp_e_dfd_anteriores(self):
         import fila_pipeline_unificado as pipeline
 
         dados_atuais = {"{{ITENS}}": json.dumps([{"qtd": 1, "valor": 100}])}
