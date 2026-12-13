@@ -410,7 +410,7 @@ def _corrigir_afirmacao_de_pesquisa_estimativa(doc) -> None:
         "quando efetivamente realizadas e documentadas nos autos."
     )
     for paragrafo in _iterar_paragrafos(doc):
-        texto = re.sub(r"\\s+", " ", str(paragrafo.text or "")).casefold()
+        texto = re.sub(r"\s+", " ", str(paragrafo.text or "")).casefold()
         menciona_pesquisa_informal = (
             ("consulta informal" in texto or "pesquisa informal" in texto)
             and ("internet" in texto or "sites" in texto or "rede" in texto)
