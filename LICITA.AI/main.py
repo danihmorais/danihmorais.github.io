@@ -691,8 +691,6 @@ def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[d
     dados_prompt = json.dumps(_dados_para_prompt(dados_usuario), ensure_ascii=False, indent=2)
     caracteres_documentos = sum(len(str(item.get("texto", ""))) + 200 for item in documentos or [])
     limite = limite_prompt_chars()
-    # Reserva espaço para resultados de etapas anteriores que serão reinseridos nos prompts
-    # do ETP, TR e revisões. A checagem ocorre na entrada, antes de iniciar consumo de GPU.
     reserva_etapas_anteriores = 50_000
     excesso = maior_prompt + len(dados_prompt) + caracteres_documentos + reserva_etapas_anteriores - limite
     if excesso > 0:
