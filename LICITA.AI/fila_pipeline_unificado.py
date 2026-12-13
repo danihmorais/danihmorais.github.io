@@ -684,7 +684,7 @@ def _gerar_documentos_e_enviar(job: dict, dados_usuario: dict, dados_ia_final: d
     job["email_started_at"] = _utc_now()
     _write_json(_job_path(job["job_id"], ".processing"), job)
     _checar_cancelamento(job)
-    _enviar_email(job["email"], artifact_path, zip_filename, job["job_id"])
+    _enviar_email(job["email"], artifact_path, zip_filename, job["job_id"], job.get("auditoria_marcas"))
 
     job["dados_ia"] = dados_ia_final
     _finalizar_etapa(job, "ENVIO_EMAIL", "completed")
@@ -817,6 +817,11 @@ def _process_pipeline_impl(job: dict) -> None:
 
         if etapa_tipo == "auditoria_marcas":
             dados_usuario, resultado_final = _aplicar_auditoria_marcas(dados_usuario, resultado)
+            job["auditoria_marcas"] = [
+                dict(item)
+                for item in resultado_final.get("itens", [])
+                if isinstance(item, dict)
+            ]
             resultados[etapa_id] = resultado_final
         elif etapa_tipo == "geracao_unificada":
             resultado_final = _validar_json_unificado(
