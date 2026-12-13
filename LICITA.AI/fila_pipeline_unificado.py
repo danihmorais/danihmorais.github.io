@@ -23,6 +23,7 @@ from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, DIRETRIZ_ATES
 from integridade_financeira import (
     _calcular_valor_estimado_aproximado,
 )
+from verificador_documental import verificar_documentos_gerados
 from schemas_pipeline import (
     _FASE_PREPARATORIA_CAMPOS,
     _FASE_PREPARATORIA_SYSTEM_PROMPT,
@@ -563,6 +564,12 @@ def _gerar_documentos_e_enviar(job: dict, dados_usuario: dict, dados_ia_final: d
     temp_root = generated_path.parent
     artifact_path = _artifact_path(job["job_id"])
     try:
+        verificacao = verificar_documentos_gerados(generated_path, dados_usuario)
+        job["verificacao_documental"] = verificacao
+        _write_json(_job_path(job["job_id"], ".processing"), job)
+        if not verificacao.get("ok", False):
+            detalhes = "; ".join(str(item) for item in verificacao.get("falhas", []))
+            raise ErroPermanente("A verificação automática impediu o envio dos documentos: " + detalhes)
         artifact_path.unlink(missing_ok=True)
         shutil.move(str(generated_path), str(artifact_path))
     finally:
@@ -577,7 +584,7 @@ def _gerar_documentos_e_enviar(job: dict, dados_usuario: dict, dados_ia_final: d
     job["email_started_at"] = _utc_now()
     _write_json(_job_path(job["job_id"], ".processing"), job)
     _checar_cancelamento(job)
-    _enviar_email(job["email"], artifact_path, zip_filename, job["job_id"], job.get("auditoria_marcas"))
+    _enviar_email(job["email"], artifact_path, zip_filename, job["job_id"], job.get("auditoria_marcas"), job.get("verificacao_documental"))
 
     job["dados_ia"] = dados_ia_final
     _finalizar_etapa(job, "ENVIO_EMAIL", "completed")
@@ -790,6 +797,12 @@ def _process_email_only_retry(job: dict) -> None:
     temp_root = generated_path.parent
     artifact_path = _artifact_path(job["job_id"])
     try:
+        verificacao = verificar_documentos_gerados(generated_path, dados_usuario)
+        job["verificacao_documental"] = verificacao
+        _write_json(_job_path(job["job_id"], ".processing"), job)
+        if not verificacao.get("ok", False):
+            detalhes = "; ".join(str(item) for item in verificacao.get("falhas", []))
+            raise ErroPermanente("A verificação automática impediu o envio dos documentos: " + detalhes)
         artifact_path.unlink(missing_ok=True)
         shutil.move(str(generated_path), str(artifact_path))
     finally:
