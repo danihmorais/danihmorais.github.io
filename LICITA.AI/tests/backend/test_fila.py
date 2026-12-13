@@ -102,7 +102,52 @@ class FilaTests(unittest.TestCase):
             "[[LICITA_BOLD]]11[[/LICITA_BOLD]]",
         )
 
-    def test_gerar_zip_aplica_regras_de_tabela_e_valor_arredondado_no_etp(self):
+    def test_requisitos_tr_estruturados_numera_somente_nomes_e_ignora_justificativas(self):
+        modificacoes = self._modificacoes_de_gerar_zip(
+            {},
+            {
+                "REQUISITOS_TR": [
+                    {
+                        "nome": "Licença ambiental",
+                        "justificativa": "Necessária porque o objeto envolve atividade potencialmente poluidora.",
+                    },
+                    {
+                        "nome": "Registro no conselho profissional",
+                        "justificativa": "A atividade exige responsável técnico habilitado.",
+                    },
+                ]
+            },
+        )
+        texto = modificacoes["{{REQUISITOS_TR}}"]
+        self.assertIn("Documento 11", texto)
+        self.assertIn("Licença ambiental", texto)
+        self.assertIn("Documento 12", texto)
+        self.assertIn("Registro no conselho profissional", texto)
+        self.assertNotIn("Necessária porque", texto)
+        self.assertNotIn("responsável técnico habilitado", texto)
+
+    def test_requisitos_tr_com_frase_de_ausencia_nao_cria_documento(self):
+        for frase in (
+            "Não há documentos adicionais para esta contratação.",
+            "Não foram identificados documentos complementares.",
+            "Nenhuma exigência adicional para a contratação.",
+        ):
+            with self.subTest(frase=frase):
+                modificacoes = self._modificacoes_de_gerar_zip({}, {"REQUISITOS_TR": frase})
+                self.assertEqual(modificacoes["{{REQUISITOS_TR}}"], "Não há documentos adicionais")
+                self.assertEqual(modificacoes["{{XX}}"], "[[LICITA_BOLD]]11[[/LICITA_BOLD]]")
+
+    def test_placeholder_literal_na_saida_da_ia_nao_e_expandido(self):
+        modificacoes = self._modificacoes_de_gerar_zip(
+            {"{{GESTORES}}": "Nome do gestor cadastrado"},
+            {"JUSTIFICATIVA": "A fiscalização será feita por {{GESTORES}}."},
+        )
+        self.assertEqual(
+            modificacoes["{{JUSTIFICATIVA}}"],
+            "A fiscalização será feita por {{GESTORES}}.",
+        )
+
+    def test_gerar_zip_aplica_regras_de_tabela_e_valor_exato_no_etp(self):
         import json
         import shutil
         import tempfile
@@ -150,10 +195,10 @@ class FilaTests(unittest.TestCase):
                     self.assertTrue(etp["{{ITENS}}"].startswith(marcador))
                     dados_etp = json.loads(etp["{{ITENS}}"][len(marcador):])
                     self.assertEqual(list(dados_etp[0]), ["Item", "Descrição", "UN", "Qtd"])
-                    self.assertEqual(dfd["{{VALOR_ESTIMADO}}"], "R$ 1.300,00")
-                    self.assertEqual(etp["{{VALOR_ESTIMADO}}"], "R$ 1.300,00")
-                    self.assertEqual(tr["{{VALOR_ESTIMADO}}"], "R$ 1.300,00")
-                    self.assertEqual(etp["{{VALOR_ESTIMADO_APROXIMADO}}"], "R$ 1.300,00")
+                    self.assertEqual(dfd["{{VALOR_ESTIMADO}}"], "R$ 1.234,50")
+                    self.assertEqual(etp["{{VALOR_ESTIMADO}}"], "R$ 1.234,50")
+                    self.assertEqual(tr["{{VALOR_ESTIMADO}}"], "R$ 1.234,50")
+                    self.assertEqual(etp["{{VALOR_ESTIMADO_APROXIMADO}}"], "R$ 1.234,50")
 
                     self.assertTrue(tr["{{ITENS}}"].startswith("__TABLE__"))
                     dados_tr = json.loads(tr["{{ITENS}}"].replace("__TABLE__", "", 1))
