@@ -131,6 +131,7 @@ As modalidades Dispensa por e-mail (`DISPENSA_EMAIL`) e Dispensa com lances na B
 5. DFD, ETP e TR são gerados em etapas separadas; ETP recebe DFD e TR recebe DFD e ETP.
 6. DFD, ETP e TR passam por revisões específicas por documento, que corrigem somente o necessário e preservam trechos adequados. O worker monta os DOCX e o ZIP depois das revisões. Falhas ao inserir tabelas ou imagens interrompem a geração.
 7. O ZIP é enviado por e-mail e permanece disponível na fila durante o período de retenção para download autenticado. O acompanhamento encerra a consulta quando o job foi removido ou retorna 404.
+8. O identificador e o token de acompanhamento são persistidos no `localStorage` para permitir retomar a consulta após fechar e reabrir a aba no mesmo navegador. O registro é removido quando o fluxo é encerrado pelo usuário ou quando o acompanhamento é descartado; o token deve ser tratado como credencial de acesso.
 
 Tokens de status e confirmação são enviados em cabeçalhos, não na URL. O token de status deve ser tratado como credencial: não o grave em logs nem o compartilhe.
 
