@@ -373,6 +373,19 @@ class ProcessadorDocxTests(unittest.TestCase):
         self.assertTrue(tabela.rows[0].cells[0].paragraphs[0].runs[0].bold)
         self.assertIsNotNone(tabela.rows[1]._tr.trPr.find(qn("w:cantSplit")))
 
+    def test_modelo_etp_mantem_marcador_e_metodologia_do_valor_estimado(self):
+        modelo = TEST_ROOT / "modelos" / "ETP - BASE.docx"
+        documento = Document(modelo)
+        paragrafos = [paragrafo.text for paragrafo in documento.paragraphs]
+        alvo = next(
+            texto for texto in paragrafos
+            if "{{VALOR_ESTIMADO_APROXIMADO}}" in texto
+        )
+        self.assertIn("A estimativa do valor total da contratação", alvo)
+        self.assertIn("{{VALOR_ESTIMADO_APROXIMADO}}", alvo)
+        self.assertIn("soma dos valores estimados dos itens informados no processo", alvo)
+        self.assertNotIn("obtido a partir de consultas informais de preços na internet", alvo)
+
     def test_modificar_documento_preserva_texto_e_valor_estimado_no_mesmo_paragrafo(self):
         texto_usuario = (
             "Pesquisas informais junto às unidades apontaram falta de computadores "
