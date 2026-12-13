@@ -49,7 +49,9 @@ class FilaTests(unittest.TestCase):
                 )
 
         mensagem = smtp.send_message.call_args.args[0]
-        corpo = mensagem.get_content()
+        parte_texto = mensagem.get_body(preferencelist=("plain",))
+        self.assertIsNotNone(parte_texto)
+        corpo = parte_texto.get_content()
         self.assertIn("Pneu Michelin aro 15 -> Pneu aro 15", corpo)
         self.assertIn("Marca removida: Michelin", corpo)
         self.assertIn("ETP: valor estimado de R$ 79.000,00 localizado.", corpo)
