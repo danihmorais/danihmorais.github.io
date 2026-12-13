@@ -44,15 +44,15 @@ test("reenvio de e-mail usa o token original e devolve novo acompanhamento", asy
   assert.equal(job.status_token, "novo-token");
 });
 
-test("acompanhamento da fila é salvo apenas durante a sessão e pode ser descartado", () => {
+test("acompanhamento da fila persiste após fechar a aba e pode ser descartado", () => {
   const itens = new Map();
-  const sessionStorage = {
+  const localStorage = {
     getItem: (chave) => itens.get(chave) ?? null,
     setItem: (chave, valor) => itens.set(chave, valor),
     removeItem: (chave) => itens.delete(chave),
   };
   const api = loadTsModule("src/api.ts", {
-    globals: { window: { sessionStorage } },
+    globals: { window: { localStorage } },
   });
 
   api.salvarAcompanhamentoJob("job-123", "status-secret");
