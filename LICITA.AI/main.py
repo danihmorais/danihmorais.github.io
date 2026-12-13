@@ -741,6 +741,17 @@ def _reserva_contexto_etapas(etapas: list[dict]) -> int:
     return max(reservas, default=0)
 
 
+def _estimar_contexto_maximo(etapas: list[dict], caracteres_dados: int, caracteres_documentos: int) -> int:
+    estimativas = []
+    for etapa in etapas:
+        if not isinstance(etapa, dict):
+            continue
+        prompt = str(etapa.get("prompt") or "")
+        reserva = _reserva_contexto_etapas([etapa])
+        estimativas.append(len(prompt) + caracteres_dados + caracteres_documentos + reserva)
+    return max(estimativas, default=caracteres_dados + caracteres_documentos)
+
+
 def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[dict] | None = None) -> tuple[dict, dict]:
     dados_usuario = dict(req.dados_usuario)
     dados_usuario["INSTRUCOES_USUARIO"] = req.instrucoes.strip()
@@ -751,12 +762,11 @@ def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[d
 
     pipeline = dados_ia["__LICITA_PIPELINE__"]
     etapas = pipeline.get("etapas") or []
-    maior_prompt = max((len(str(etapa.get("prompt", ""))) for etapa in etapas if isinstance(etapa, dict)), default=0)
     dados_prompt = json.dumps(_dados_para_prompt(dados_usuario), ensure_ascii=False, indent=2)
     caracteres_documentos = sum(len(str(item.get("texto", ""))) + 200 for item in documentos or [])
     limite = limite_prompt_chars()
-    reserva_etapas_anteriores = _reserva_contexto_etapas(etapas)
-    excesso = maior_prompt + len(dados_prompt) + caracteres_documentos + reserva_etapas_anteriores - limite
+    contexto_estimado = _estimar_contexto_maximo(etapas, len(dados_prompt), caracteres_documentos)
+    excesso = contexto_estimado - limite
     if excesso > 0:
         raise HTTPException(
             status_code=400,
