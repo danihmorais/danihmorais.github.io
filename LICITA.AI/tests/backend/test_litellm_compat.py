@@ -89,7 +89,7 @@ class TestLiteLLMFila(unittest.TestCase):
         resposta_stream.status_code = 200
         resposta_stream.iter_lines.return_value = [
             'data: {"type":"tool_start","name":"web_search"}',
-            'data: {"choices":[{"delta":{"content":"Pesquisa concluída com fontes."}}]}',
+            'data: {"choices":[{"delta":{"content":"Pesquisa concluída com fontes."},"finish_reason":"stop"}]}',
             'data: {"type":"tool_end","name":"web_search","result":"fontes consultadas"}',
             "data: [DONE]",
         ]
@@ -141,7 +141,7 @@ class TestLiteLLMFila(unittest.TestCase):
             patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
             patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
             patch.object(fila_pipeline.httpx, "Client") as cliente_http,
-            self.assertRaisesRegex(RuntimeError, "conteúdo vazio"),
+            self.assertRaisesRegex(RuntimeError, "finish_reason"),
         ):
             cliente_http.return_value.__enter__.return_value.stream.return_value.__enter__.return_value = resposta_stream
             fila_pipeline._chamar_ia(
