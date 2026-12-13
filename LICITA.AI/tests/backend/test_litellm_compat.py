@@ -84,6 +84,53 @@ class TestLiteLLMFila(unittest.TestCase):
 
         self.assertEqual(cliente.post.call_count, 1)
 
+    def test_unsloth_usa_mcp_com_json_schema_na_geracao_documental(self):
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "documento_dfd",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {"DFD": {"type": "object"}},
+                    "required": ["DFD"],
+                    "additionalProperties": False,
+                },
+            },
+        }
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+        ):
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.post.return_value = self._resposta()
+            fila_pipeline._chamar_ia(
+                "Gere o DFD em JSON conforme o schema.",
+                "gemma-4-12B-it-GGUF:Q8_0",
+                response_format=response_format,
+                reasoning_effort="high",
+                mcp_knowledge_base=True,
+                system_prompt="Consulte a knowledge base legislativa quando pertinente.",
+            )
+
+        chamada = cliente.post.call_args
+        self.assertEqual(
+            chamada.args[0],
+            "https://servidor.test/litellm/v1/chat/completions",
+        )
+        payload = chamada.kwargs["json"]
+        self.assertEqual(payload["response_format"], response_format)
+        self.assertEqual(payload["reasoning_effort"], "high")
+        self.assertEqual(payload["tools"], [{
+            "type": "mcp",
+            "server_label": "unsloth_kb",
+            "server_url": "litellm_proxy/mcp/unsloth_kb",
+            "require_approval": "never",
+        }])
+        self.assertNotIn("enable_tools", payload)
+        self.assertNotIn("enabled_tools", payload)
+
     def test_pesquisa_unsloth_usa_somente_ferramenta_nativa_web_search(self):
         resposta_stream = MagicMock()
         resposta_stream.status_code = 200
