@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 from cancelamento_ia import contexto_job
 
 from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
-from fila_pipeline import ErroPermanente, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
+from fila_pipeline import ErroPermanente, ErroRetentavel, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
 from montador_variaveis import amostra_exigida
 from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA, REGRAS_GERAIS_SYSTEM_PROMPT
 from integridade_financeira import (
@@ -55,6 +55,8 @@ class JobCancelado(Exception):
 def _classificar_erro_permanente(exc: Exception) -> bool:
     if isinstance(exc, ErroPermanente):
         return True
+    if isinstance(exc, ErroRetentavel):
+        return False
     if isinstance(exc, JSONCorrompidoError):
         return False
     if isinstance(exc, smtplib.SMTPServerDisconnected):
