@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from fila_pipeline import _aplicar_auditoria_marcas, _dados_para_prompt, _extrair_json, _resumir_documento_para_prompt, _substituir_contextos, _validar_json_geracao
+from fila_pipeline import ErroRetentavel, _aplicar_auditoria_marcas, _dados_para_prompt, _extrair_json, _resumir_documento_para_prompt, _substituir_contextos, _validar_json_geracao
 from fila_pipeline_unificado import (
     _adicionar_documentos_de_referencia,
     _FASE_PREPARATORIA_CAMPOS,
@@ -466,7 +466,7 @@ class TestAutomaticModelResolution(unittest.TestCase):
         cliente = MagicMock()
         cliente.stream.return_value.__enter__.return_value = resposta
 
-        with self.assertRaisesRegex(RuntimeError, "sem informar finish_reason"):
+        with self.assertRaisesRegex(ErroRetentavel, "sem informar finish_reason"):
             pipeline._post_ia_unsloth_stream(
                 cliente,
                 "http://unsloth.test/v1/chat/completions",
