@@ -355,7 +355,9 @@ _FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
 def _schema_campo_documento(campo: str, *, nullable: bool = False, exigir_texto: bool = False) -> dict:
     texto = {"type": "string", **({"minLength": 1} if exigir_texto else {})}
     if campo != "REQUISITOS_TR":
-        return {"type": ["string", "null"]} if nullable else texto
+        if nullable:
+            return {"type": ["string", "null"], **({"minLength": 1} if exigir_texto else {})}
+        return texto
 
     item = {
         "type": "object",
