@@ -428,8 +428,6 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 eh_dfd = nome_modelo.startswith("dfd")
                 eh_etp = nome_modelo.startswith("etp")
 
-                # O valor global deve fechar com a soma exata dos itens atuais.
-                # Valores aproximados da IA e documentos anteriores não substituem essa fonte.
                 total_itens = calcular_valor_estimado_decimal(dados_usuario)
                 valor_estimado_global = (
                     formatar_moeda(total_itens)
