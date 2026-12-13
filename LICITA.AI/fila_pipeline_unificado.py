@@ -23,11 +23,6 @@ from montador_variaveis import amostra_exigida
 from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA, REGRAS_GERAIS_SYSTEM_PROMPT
 from integridade_financeira import (
     _calcular_valor_estimado_aproximado,
-    _extrair_total_itens_tr_anterior,
-    _normalizar_rotulo_financeiro,
-    _parse_valor_documento,
-    _total_explicito_tr,
-    _total_itens_tabela_tr,
 )
 from schemas_pipeline import (
     _FASE_PREPARATORIA_CAMPOS,
@@ -39,7 +34,6 @@ from schemas_pipeline import (
     _json_schema_correcao_documento,
     _json_schema_documento,
     _json_schema_fase_preparatoria,
-    _json_schema_itens_tr,
     _json_schema_pagamento_etapas,
     _requisitos_tr_validos,
     _response_format_estrito,
@@ -515,108 +509,6 @@ def _validar_json_pagamento_etapas(resultado: dict) -> dict:
     if not isinstance(pagamento, str) or not pagamento.strip():
         raise RuntimeError("A revisão do pagamento por etapas não retornou o campo PAGAMENTO.")
     return {"PAGAMENTO": pagamento}
-
-
-def _total_itens_tr_por_ia(
-    documentos_anteriores: list[dict] | None,
-    modelo: str,
-    temperatura: float = 0.3,
-) -> tuple[Decimal | None, str]:
-    """
-    Usa a IA como fallback para interpretar tabelas de TR cujo formato não foi
-    reconhecido com segurança pelas regras determinísticas. A soma é refeita em
-    Python; o modelo apenas identifica as linhas, quantidades e valores.
-    """
-    documentos_tr = [
-        documento for documento in (documentos_anteriores or [])
-        if isinstance(documento, dict)
-        and str(documento.get("tipo") or "").strip().upper() == "TR"
-        and str(documento.get("texto") or "").strip()
-    ]
-    modelo_atual = str(modelo or "auto").strip()
-
-    for documento in documentos_tr:
-        texto = str(documento.get("texto") or "").strip()
-        nome = str(documento.get("nome") or "TR anterior").strip()
-        prompt = (
-            "Tarefa de extração estruturada de dados financeiros de um Termo de Referência "
-            "anterior de contratação pública brasileira. Analise o documento integral abaixo.\n\n"
-            "Identifique TODAS as linhas de itens da tabela/lista principal de itens da contratação "
-            "(inclusive tabelas com cabeçalhos incomuns, tabelas quebradas entre páginas e valores "
-            "que aparecem em colunas ou linhas separadas). Para cada item, extraia número, descrição, "
-            "quantidade, preço unitário e valor total da linha, quando disponíveis. Preserve os valores "
-            "como aparecem no documento, sem estimar nem inventar dados. Não inclua subtotais, total "
-            "geral, linhas de resumo, pesquisa de preços de mercado, exemplos, cronogramas de entrega, "
-            "cabeçalhos repetidos nem valores referentes a outra contratação. Não conte duas vezes a "
-            "mesma linha se ela reaparecer por quebra de página.\n\n"
-            "Responda conforme o esquema JSON da resposta: cada item traz numero, descricao, quantidade, "
-            "valor_unitario e valor_total, como texto exatamente como aparece no documento (por exemplo "
-            '"10", "25,00", "250,00"). Use null para um campo que não esteja informado. Defina '
-            "todos_itens_identificados como true SOMENTE se conseguiu identificar todas as linhas "
-            "da lista principal e todas elas possuem valor_total, ou quantidade e valor_unitario "
-            "suficientes para calcular o total. Se o documento não permitir confirmar a lista completa, "
-            "se houver linhas de item sem preço/quantidade suficientes, ou se não houver lista de itens "
-            "valorizada, defina todos_itens_identificados como false e itens como lista vazia. "
-            "Não some os valores mentalmente; a aplicação fará a soma com aritmética decimal.\n\n"
-            f"DOCUMENTO: {nome}\n--- INÍCIO DO TR ---\n{texto}\n--- FIM DO TR ---"
-        )
-        try:
-            resultado, modelo_resolvido = _chamar_ia(
-                prompt,
-                modelo_atual,
-                temperatura,
-                response_format=_json_schema_itens_tr(),
-                system_prompt=_JSON_ESTRUTURADO_SYSTEM_PROMPT,
-            )
-            if modelo_resolvido:
-                modelo_atual = modelo_resolvido
-        except Exception:
-            logger.warning(
-                "Não foi possível analisar por IA os itens do TR anterior; será usada a estimativa disponível no wizard.",
-                exc_info=True,
-            )
-            continue
-
-        itens = resultado.get("itens") if isinstance(resultado, dict) else None
-        if not isinstance(resultado, dict) or resultado.get("todos_itens_identificados") is not True:
-            continue
-        if not isinstance(itens, list) or not itens:
-            continue
-
-        total_itens = Decimal("0")
-        linhas_validas = 0
-        completo = True
-        for item in itens:
-            if not isinstance(item, dict):
-                completo = False
-                break
-            descricao = str(item.get("descricao") or item.get("numero") or "").strip()
-            if not descricao:
-                completo = False
-                break
-
-            quantidade = _parse_valor_documento(item.get("quantidade"))
-            valor_unitario = _parse_valor_documento(item.get("valor_unitario"))
-            valor_total = _parse_valor_documento(item.get("valor_total"))
-
-            if valor_total is not None:
-                subtotal = valor_total
-            elif quantidade is not None and valor_unitario is not None:
-                subtotal = (quantidade * valor_unitario).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            else:
-                completo = False
-                break
-
-            if subtotal <= 0:
-                completo = False
-                break
-            total_itens += subtotal
-            linhas_validas += 1
-
-        if completo and linhas_validas == len(itens) and total_itens > 0:
-            return total_itens.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), modelo_atual
-
-    return None, modelo_atual
 
 
 def _adicionar_documentos_de_referencia(prompt: str, documentos: list[dict]) -> str:
