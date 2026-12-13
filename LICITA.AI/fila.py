@@ -16,13 +16,12 @@ import tempfile
 import uuid
 import zipfile
 from datetime import datetime, timezone
-from decimal import Decimal
 from email.message import EmailMessage
 from pathlib import Path
 
 import config
 from cancelamento_ia import cancelar_chamadas_ativas
-from montador_variaveis import amostra_exigida, arredondar_valor_estimado_decimal, calcular_valor_estimado_decimal, filtrar_chaves_docx, formatar_moeda, montar_variaveis_fixas, total_linha_item, valor_decimal, validar_consistencia_dados
+from montador_variaveis import amostra_exigida, calcular_valor_estimado_decimal, filtrar_chaves_docx, formatar_moeda, montar_variaveis_fixas, total_linha_item, valor_decimal, validar_consistencia_dados
 from processador_docx import extrair_placeholders_documento, modificar_documento
 
 logger = logging.getLogger(__name__)
