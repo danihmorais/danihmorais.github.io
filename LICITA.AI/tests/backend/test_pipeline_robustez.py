@@ -460,6 +460,7 @@ class TestAnaliseDoTrPersistida(unittest.TestCase):
                 patch.object(pipeline, "_write_json"),
                 patch.object(pipeline, "_chamar_ia", return_value=({"CAMPO": "x"}, "m")),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
+                patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}),
                 patch.object(pipeline, "_enviar_email", side_effect=[RuntimeError("SMTP caiu"), None]),
             ):
                 with self.assertRaisesRegex(RuntimeError, "SMTP caiu"):
