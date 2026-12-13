@@ -41,6 +41,18 @@ from main import app
 
 
 class LicitaBackendTests(unittest.TestCase):
+    def test_estimativa_usa_maior_total_simultaneo_por_etapa(self):
+        etapas = [
+            {"id": "ETAPA_PROMPT_LONGO", "prompt": "x" * 100},
+            {"id": "ETAPA_RESUMO", "prompt": "y__LICITA_PIPE_DFD_RESUMO__"},
+        ]
+        estimado = main._estimar_contexto_maximo(
+            etapas,
+            caracteres_dados=200,
+            caracteres_documentos=300,
+        )
+        self.assertEqual(estimado, len(etapas[1]["prompt"]) + 3500 + 200 + 300)
+
     def test_reserva_de_contexto_e_calculada_por_marcadores_de_cada_etapa(self):
         etapas = [
             {"id": "GERACAO_DFD", "prompt": "__LICITA_PIPE_DADOS_USUARIO__"},
