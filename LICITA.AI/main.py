@@ -634,6 +634,8 @@ async def gerar_ia_item(request: Request, req: IAItemRequest):
             resposta_auditoria = json.loads(resultado.get("content") or "")
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=502, detail="A auditoria de marcas retornou JSON inválido.") from exc
+        if not isinstance(resposta_auditoria, dict):
+            raise HTTPException(status_code=502, detail="A auditoria de marcas retornou um objeto JSON inválido.")
         itens_originais = []
         for indice, item in enumerate(req.itens, start=1):
             itens_originais.append({
