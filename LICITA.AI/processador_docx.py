@@ -223,8 +223,19 @@ def _inserir_tabela(paragraph, json_str, *, centralizar=False, justificar_conteu
         hdr_cells = table.rows[0].cells
         for i, key in enumerate(colunas):
             hdr_cells[i].text = _limpar_texto_xml(key)
+            for header_paragraph in hdr_cells[i].paragraphs:
+                for run in header_paragraph.runs:
+                    run.bold = True
+        header_properties = table.rows[0]._tr.get_or_add_trPr()
+        header_repeat = OxmlElement("w:tblHeader")
+        header_repeat.set(qn("w:val"), "true")
+        header_properties.append(header_repeat)
         for item in itens_validos:
-            row_cells = table.add_row().cells
+            nova_linha = table.add_row()
+            propriedades_linha = nova_linha._tr.get_or_add_trPr()
+            nao_dividir = OxmlElement("w:cantSplit")
+            propriedades_linha.append(nao_dividir)
+            row_cells = nova_linha.cells
             for i, key in enumerate(colunas):
                 row_cells[i].text = _limpar_texto_xml(item.get(key, ""))
 
@@ -253,7 +264,21 @@ def _adicionar_run_preservando_formatacao(paragraph, text, original_run_data, *,
     return new_run
 
 
+def _normalizar_markdown_docx(texto: str) -> str:
+    texto = re.sub(
+        r"\\*\\*(.+?)\\*\\*",
+        lambda match: f"[[LICITA_BOLD]]{match.group(1)}[[/LICITA_BOLD]]",
+        texto,
+        flags=re.DOTALL,
+    )
+    texto = re.sub(r"(?m)^\\s*[-*]\\s+", "• ", texto)
+    texto = re.sub(r"`([^`\\n]+)`", r"\\1", texto)
+    texto = re.sub(r"(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)", r"\\1", texto)
+    return texto
+
+
 def _adicionar_texto_formatado(paragraph, text, original_run_data):
+    text = _normalizar_markdown_docx(text)
     marcadores = list(FORMATO_NEGRITO_RE.finditer(text))
     if not marcadores:
         _adicionar_run_preservando_formatacao(paragraph, text, original_run_data)
@@ -389,5 +414,13 @@ def modificar_documento(cam_origem, cam_destino, modificacoes):
     substituir_blocos([doc])
     for section in doc.sections:
         substituir_blocos([section.header, section.footer])
+
+    for paragrafo in _iterar_paragrafos(doc):
+        try:
+            estilo = str(paragrafo.style.name or "").casefold()
+        except Exception:
+            estilo = ""
+        if estilo.startswith("heading") or estilo.startswith("título") or estilo.startswith("titulo"):
+            paragrafo.paragraph_format.keep_with_next = True
 
     doc.save(cam_destino)
