@@ -686,6 +686,30 @@ def _validar_marcadores_entrada(req: FasePreparatoriaRequest) -> None:
     validar(req.instrucoes)
 
 
+_LIMITES_CONTEXTO_ETAPAS_ANTERIORES = {
+    "__LICITA_PIPE_DFD__": 10_000,
+    "__LICITA_PIPE_ETP__": 15_000,
+    "__LICITA_PIPE_TR__": 12_000,
+    "__LICITA_PIPE_CONSULTA_HABILITACAO__": 12_000,
+    "__LICITA_PIPE_DFD_RESUMO__": 3_500,
+    "__LICITA_PIPE_ETP_RESUMO__": 20_000,
+    "__LICITA_PIPE_ETAPAS__": 60_000,
+}
+
+
+def _reserva_contexto_etapas(etapas: list[dict]) -> int:
+    reservas = []
+    for etapa in etapas:
+        prompt = str(etapa.get("prompt") or "") if isinstance(etapa, dict) else ""
+        reserva = sum(
+            limite
+            for marcador, limite in _LIMITES_CONTEXTO_ETAPAS_ANTERIORES.items()
+            if marcador in prompt
+        )
+        reservas.append(reserva)
+    return max(reservas, default=0)
+
+
 def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[dict] | None = None) -> tuple[dict, dict]:
     dados_usuario = dict(req.dados_usuario)
     dados_usuario["INSTRUCOES_USUARIO"] = req.instrucoes.strip()
@@ -700,13 +724,13 @@ def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[d
     dados_prompt = json.dumps(_dados_para_prompt(dados_usuario), ensure_ascii=False, indent=2)
     caracteres_documentos = sum(len(str(item.get("texto", ""))) + 200 for item in documentos or [])
     limite = limite_prompt_chars()
-    reserva_etapas_anteriores = 50_000
+    reserva_etapas_anteriores = _reserva_contexto_etapas(etapas)
     excesso = maior_prompt + len(dados_prompt) + caracteres_documentos + reserva_etapas_anteriores - limite
     if excesso > 0:
         raise HTTPException(
             status_code=400,
             detail=(
-                "Os dados, documentos de referência e a reserva para resultados das etapas anteriores ultrapassam o limite de "
+                "Os dados, documentos de referência e o contexto estimado das etapas anteriores ultrapassam o limite de "
                 f"contexto da IA. Reduza o conteúdo em pelo menos {excesso:,} caracteres "
                 "(por exemplo, removendo anexos ou páginas desnecessárias).".replace(",", ".")
             ),
