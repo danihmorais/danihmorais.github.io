@@ -417,7 +417,7 @@ def _corrigir_afirmacao_de_pesquisa_estimativa(doc) -> None:
     for paragrafo in _iterar_paragrafos(doc):
         texto = re.sub(r"\s+", " ", str(paragrafo.text or "")).casefold()
         menciona_pesquisa_informal = (
-            ("consulta informal" in texto or "pesquisa informal" in texto)
+            bool(re.search(r"\\b(?:consultas?|pesquisas?)\\s+informais?\\b", texto))
             and ("internet" in texto or "sites" in texto or "rede" in texto)
         )
         if menciona_pesquisa_informal:
