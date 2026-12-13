@@ -338,7 +338,7 @@ class TestAutomaticModelResolution(unittest.TestCase):
             patch.object(pipeline.httpx, "Client") as cliente_http,
         ):
             cliente_http.return_value.__enter__.return_value.post.return_value = resposta
-            with self.assertRaises(pipeline.JSONCorrompidoError):
+            with self.assertRaises(pipeline.ErroPermanente):
                 pipeline._chamar_ia("prompt de teste", "modelo-teste")
 
     def test_erro_503_do_provedor_permanece_retentavel(self):
