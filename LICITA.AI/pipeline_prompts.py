@@ -123,7 +123,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "A JUSTIFICATIVA deve conter motivação administrativa detalhada, interesse público, necessidade institucional, impactos da não contratação, alinhamento ao planejamento e continuidade administrativa.",
         "ESTIMATIVA_QUANTIDADES deve conter memória metodológica baseada nas quantidades e necessidades informadas; só mencione processo anterior quando documento de referência comprovar.",
         "RESULTADOS_ESPERADOS deve apresentar resultados administrativos verificáveis, continuidade do serviço, eficiência, qualidade, economicidade e indicadores de acompanhamento compatíveis com o objeto, sem inventar metas numéricas.",
-        "METAS DE EXTENSÃO E ROTEIRO — DFD (obrigatórias):\\n" + _instrucoes_densidade_documento("DFD"),
+        "METAS DE EXTENSÃO E ROTEIRO — DFD (obrigatórias):\n" + _instrucoes_densidade_documento("DFD"),
         "Profundidade mínima do DFD: JUSTIFICATIVA deve desenvolver necessidade, interesse público, finalidade, público atendido, consequência da não contratação e vínculo com o planejamento, em parágrafos completos; ESTIMATIVA_QUANTIDADES deve explicar fontes, período de consumo, memória de cálculo, premissas e limitações; RESULTADOS_ESPERADOS deve relacionar entregas e efeitos práticos à necessidade."
     ])
 
@@ -146,7 +146,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "PARCELAMENTO: analise parcelamento por item, lote ou global considerando economicidade, eficiência, competitividade, planejamento e dados fornecidos. " + diretriz_criterio,
         "CONCLUSAO: conclua sobre viabilidade, adequação da solução e providências pendentes, sem suprir lacunas com fatos inventados.",
         "ME/EPP observar LC 123/2006; sustentabilidade abordar impactos ambientais, logística reversa, descarte, durabilidade e eficiência quando pertinentes.",
-        "METAS DE EXTENSÃO E ROTEIRO — ETP (obrigatórias):\\n" + _instrucoes_densidade_documento("ETP"),
+        "METAS DE EXTENSÃO E ROTEIRO — ETP (obrigatórias):\n" + _instrucoes_densidade_documento("ETP"),
         "Profundidade mínima do ETP: MERCADO deve comparar alternativas e soluções viáveis por critérios técnicos, econômicos, operacionais e de risco, distinguindo evidências disponíveis de hipóteses; SOLUCAO deve justificar a solução integral e seu ciclo de vida, implantação, suporte, manutenção, compatibilidade e destinação final quando pertinentes; ME_EPP_ETP, GARANTIAS_ETP e CONCLUSAO devem conter motivação individual ligada aos dados e às consequências práticas, sem parágrafos genéricos ou repetição de fórmulas."
     ])
 
@@ -166,7 +166,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
             if pagamento_tipo == "POR_ETAPAS"
             else []
         ),
-        "METAS DE EXTENSÃO E ROTEIRO — TR (obrigatórias):\\n" + _instrucoes_densidade_documento(
+        "METAS DE EXTENSÃO E ROTEIRO — TR (obrigatórias):\n" + _instrucoes_densidade_documento(
             "TR",
             ("OBRIGACOES_CONTRATADA", "GARANTIAS_TR", "EXECUCAO", "LOCAL") + (("AMOSTRA_TR",) if exige_amostra else ()),
         ),
@@ -288,14 +288,14 @@ def _prompt_expansao_documento(documento: str, campos: list[str], documento_atua
     if documento not in {"DFD", "ETP", "TR"} or not campos:
         raise ValueError("Documento ou campos inválidos para expansão.")
     atuais = {campo: documento_atual.get(campo) for campo in campos}
-    return "\\n\\n".join([
+    return "\n\n".join([
         f"TAREFA: expansão técnica e jurídica exclusiva dos campos indicados do {documento}.",
-        "DADOS DA CONTRATAÇÃO (fonte factual prioritária):\\n" + _dados_json(),
-        "DOCUMENTO ATUAL COMPLETO (referência de coerência; não altere campos que não foram solicitados):\\n"
+        "DADOS DA CONTRATAÇÃO (fonte factual prioritária):\n" + _dados_json(),
+        "DOCUMENTO ATUAL COMPLETO (referência de coerência; não altere campos que não foram solicitados):\n"
         + json.dumps(documento_atual, ensure_ascii=False, indent=2),
-        "CAMPOS QUE DEVEM SER REESCRITOS INTEGRALMENTE:\\n"
+        "CAMPOS QUE DEVEM SER REESCRITOS INTEGRALMENTE:\n"
         + json.dumps(atuais, ensure_ascii=False, indent=2),
-        "METAS E ROTEIRO OBRIGATÓRIOS:\\n" + _instrucoes_densidade_documento(documento, campos),
+        "METAS E ROTEIRO OBRIGATÓRIOS:\n" + _instrucoes_densidade_documento(documento, campos),
         "Produza conteúdo materialmente mais desenvolvido, com análise própria em cada parágrafo ou item. Cada parágrafo deve integrar premissa factual disponível ou conhecimento técnico geral claramente identificável, fundamento pertinente e consequência administrativa/operacional. Não repita ideias para atingir a contagem. Não copie obrigações genéricas do modelo-base. Não invente fatos, preços, fornecedores, prazos, locais, dispositivos legais, julgados ou URLs. Se houver lacuna factual, mencione-a em no máximo uma frase e prossiga com a análise possível. Preserve rigorosamente o objeto, as quantidades, as decisões e as condições do processo.",
         "Retorne exclusivamente um objeto JSON com exatamente as chaves solicitadas no esquema estrito. Cada valor deve conter o texto final integral, sem Markdown ou explicações externas.",
     ])
