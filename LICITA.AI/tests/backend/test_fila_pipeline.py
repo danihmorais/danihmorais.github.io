@@ -971,6 +971,7 @@ class TestPipelineUnificado(unittest.TestCase):
             }
 
             with (
+                patch.dict("os.environ", {"LICITA_MODELO_GERACAO": "modelo-configurado"}),
                 patch.object(pipeline, "_job_path", side_effect=caminho_job),
                 patch.object(pipeline, "_artifact_path", side_effect=caminho_artifact),
                 patch.object(pipeline, "_write_json"),
@@ -981,7 +982,7 @@ class TestPipelineUnificado(unittest.TestCase):
             ):
                 pipeline._process_pipeline(job)
 
-        self.assertEqual(chamadas_modelo, ["auto", "modelo-resolvido"])
+        self.assertEqual(chamadas_modelo, ["modelo-configurado", "modelo-resolvido"])
         self.assertEqual(job["status"], "sent")
         self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 2.469,12")
         enviar_email.assert_called_once()
@@ -1028,6 +1029,7 @@ class TestPipelineUnificado(unittest.TestCase):
                 },
             }
             with (
+                patch.dict("os.environ", {"LICITA_MODELO_GERACAO": "modelo-configurado"}),
                 patch.object(pipeline, "_job_path", side_effect=lambda _id, suffix="": raiz / f"{_id}{suffix}.json"),
                 patch.object(pipeline, "_artifact_path", side_effect=lambda _id: raiz / f"{_id}.artifact.zip"),
                 patch.object(pipeline, "_write_json"),
@@ -1207,6 +1209,7 @@ class TestMontagemDiretaWorker(unittest.TestCase):
             }
 
             with (
+                patch.dict("os.environ", {"LICITA_MODELO_GERACAO": "modelo-configurado"}),
                 patch.object(pipeline, "QUEUE_DIR", raiz),
                 patch.object(pipeline, "_job_path", side_effect=lambda _id, suffix="": raiz / f"{_id}{suffix}.json"),
                 patch.object(pipeline, "_artifact_path", side_effect=lambda _id: raiz / f"{_id}.artifact.zip"),
