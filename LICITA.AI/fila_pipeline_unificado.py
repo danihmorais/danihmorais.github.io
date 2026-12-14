@@ -859,6 +859,17 @@ def _montar_dados_ia_final(resultados: dict) -> dict:
     return dados_ia_final
 
 
+def _resolver_modelo_geracao(job: dict, pipeline: dict) -> str:
+    modelo = str(job.get("resolved_model") or pipeline.get("model") or "auto").strip()
+    if not modelo or modelo.casefold() == "auto":
+        modelo = str(os.getenv("LICITA_MODELO_GERACAO") or "").strip()
+    if not modelo or modelo.casefold() == "auto":
+        raise ErroPermanente(
+            "Modelo de geração não configurado. Defina LICITA_MODELO_GERACAO com o identificador exato do modelo disponível no LiteLLM."
+        )
+    return modelo
+
+
 def _process_pipeline(job: dict) -> None:
     with contexto_job(str(job.get("job_id") or "")):
         _process_pipeline_impl(job)
@@ -882,13 +893,7 @@ def _process_pipeline_impl(job: dict) -> None:
     dados_usuario = dict(job.get("pipeline_dados_usuario") or job.get("dados_usuario") or {})
     resultados = dict(job.get("pipeline_results") or {})
     completed = {str(item).upper() for item in job.get("completed_stages", [])}
-    modelo = str(job.get("resolved_model") or pipeline.get("model") or "auto").strip()
-    if not modelo or modelo.casefold() == "auto":
-        modelo = str(os.getenv("LICITA_MODELO_GERACAO") or "").strip()
-        if not modelo or modelo.casefold() == "auto":
-            raise ErroPermanente(
-                "Modelo de geração não configurado. Defina LICITA_MODELO_GERACAO com o identificador exato do modelo disponível no LiteLLM."
-            )
+    modelo = _resolver_modelo_geracao(job, pipeline)
     temperatura = 1.0
     documentos_anteriores = pipeline.get("documentos_anteriores")
     if not isinstance(documentos_anteriores, list):
