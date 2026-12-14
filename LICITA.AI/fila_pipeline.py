@@ -37,9 +37,9 @@ class ErroRetentavel(RuntimeError):
 def limite_prompt_chars() -> int:
     """Limite seguro de caracteres do prompt, compartilhado por API, fila e chamada à IA."""
     try:
-        valor = int(os.getenv("LICITA_QUEUE_MAX_PROMPT_CHARS", "110000"))
+        valor = int(os.getenv("LICITA_QUEUE_MAX_PROMPT_CHARS", "118000"))
     except ValueError:
-        valor = 110_000
+        valor = 118_000
     return max(40_000, min(118_000, valor))
 
 
