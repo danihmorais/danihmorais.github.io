@@ -279,7 +279,7 @@ class ProcessadorDocxTests(unittest.TestCase):
             destino = Path(temp_dir) / "resultado.docx"
             doc = Document()
             doc.add_paragraph("Texto anterior.")
-            doc.add_paragraph("{{REQUISITOS_TR}}\\n")
+            doc.add_paragraph("{{REQUISITOS_TR}}\n")
             doc.add_paragraph("14. ADEQUAÇÃO ORÇAMENTÁRIA")
             doc.save(origem)
 
