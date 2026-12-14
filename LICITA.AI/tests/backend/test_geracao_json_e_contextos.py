@@ -78,14 +78,18 @@ class TestSubstituirContextos(unittest.TestCase):
 
 
 class TestLimitePromptChars(unittest.TestCase):
-    def test_limite_padrao_e_118_mil_caracteres(self):
+    def test_limite_padrao_e_150_mil_caracteres(self):
         with patch.dict(pipeline.os.environ):
             pipeline.os.environ.pop("LICITA_QUEUE_MAX_PROMPT_CHARS", None)
-            self.assertEqual(pipeline.limite_prompt_chars(), 118_000)
+            self.assertEqual(pipeline.limite_prompt_chars(), 150_000)
 
-    def test_limite_configurado_respeita_teto_seguro(self):
-        with patch.dict(pipeline.os.environ, {"LICITA_QUEUE_MAX_PROMPT_CHARS": "130000"}):
-            self.assertEqual(pipeline.limite_prompt_chars(), 118_000)
+    def test_limite_configurado_abaixo_do_teto_e_respeitado(self):
+        with patch.dict(pipeline.os.environ, {"LICITA_QUEUE_MAX_PROMPT_CHARS": "140000"}):
+            self.assertEqual(pipeline.limite_prompt_chars(), 140_000)
+
+    def test_limite_configurado_nao_ultrapassa_teto_seguro(self):
+        with patch.dict(pipeline.os.environ, {"LICITA_QUEUE_MAX_PROMPT_CHARS": "170000"}):
+            self.assertEqual(pipeline.limite_prompt_chars(), 150_000)
 
 
 class TestChamarIaFalhasDeRede(unittest.TestCase):
