@@ -79,7 +79,6 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         ):
             opcoes = _opcoes_chamada_ia_etapa(tipo, etapa_id)
             self.assertIsNotNone(opcoes["response_format"], tipo)
-        for etapa_id in ("REVISAO_DFD", "REVISAO_ETP", "REVISAO_TR"):
         self.assertNotIn("PRESERVAÇÃO:", revisoes["REVISAO_DFD"]["prompt"])
         self.assertIn("chave de nível superior chamada correcoes", revisoes["REVISAO_DFD"]["prompt"])
         self.assertIn("objeto com exatamente uma propriedade para cada campo permitido", revisoes["REVISAO_ETP"]["prompt"])
