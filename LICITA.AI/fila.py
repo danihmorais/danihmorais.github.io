@@ -454,6 +454,15 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 eh_dfd = nome_modelo.startswith("dfd")
                 eh_etp = nome_modelo.startswith("etp")
 
+                campos_justificativa_etp = {
+                    "{{JUSTIFICATIVA_CRITERIOS}}": "{{CRITERIOS}}",
+                    "{{JUSTIFICATIVA_MODALIDADE}}": "{{MODALIDADE}}",
+                }
+                for campo_ia, placeholder_modelo in campos_justificativa_etp.items():
+                    justificativa = modificacoes_documento.pop(campo_ia, None)
+                    if eh_etp and not _valor_vazio(justificativa):
+                        modificacoes_documento[placeholder_modelo] = justificativa
+
                 total_itens = calcular_valor_estimado_decimal(dados_usuario)
                 valor_estimado_global = (
                     formatar_moeda(total_itens)
