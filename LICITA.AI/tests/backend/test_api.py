@@ -329,6 +329,32 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertEqual(resposta.status_code, 422, resposta.text)
         self.assertIn("limite de contexto", resposta.json()["detail"])
 
+    def test_geracao_direta_ignora_temperatura_incompativel_informada(self):
+        captura = {}
+
+        async def mock_upstream(base_url, api_key, payload):
+            captura.update(payload)
+            return {
+                "choices": [{"message": {"content": "resposta de teste"}}],
+                "model": "modelo-teste",
+            }, 200
+
+        with (
+            patch.object(main, "API_LITELLM_URL", "http://litellm.test/v1"),
+            patch.object(main, "API_LITELLM_KEY", "chave-teste"),
+            patch.object(main, "_upstream_chat", side_effect=mock_upstream),
+        ):
+            resultado = asyncio.run(main._gerar_ia(
+                main.IAChatRequest(
+                    model="chatgpt/gpt-6-luna",
+                    prompt="Gere uma resposta.",
+                    temperature=0.1,
+                )
+            ))
+
+        self.assertEqual(resultado["provider"], "litellm")
+        self.assertEqual(captura["temperature"], 1.0)
+
     def test_ia_item_usa_modelo_e_schema_controlados_pelo_servidor(self):
         captura = {}
 
