@@ -46,6 +46,20 @@ class JobCancelado(Exception):
     """Cancelamento solicitado; o worker deve interromper entre etapas."""
 
 
+def _identificar_etapa_em_execucao(job: dict) -> str:
+    historico = job.get("stage_history")
+    if isinstance(historico, list):
+        for item in reversed(historico):
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("status") or "").casefold() != "processing" or item.get("ended_at"):
+                continue
+            etapa = str(item.get("stage") or "").strip().upper()
+            if etapa:
+                return etapa
+    return str(job.get("current_stage") or "PROCESSAMENTO").strip().upper() or "PROCESSAMENTO"
+
+
 def _classificar_erro_permanente(exc: Exception) -> bool:
     if isinstance(exc, ErroPermanente):
         return True
@@ -875,7 +889,10 @@ def _process_one_job() -> None:
             job.get("job_id"), attempts, "permanente" if permanente else "transitória", erro_texto,
             exc_info=not permanente,
         )
-        _finalizar_etapa(job, str(job.get("current_stage") or "PROCESSAMENTO"), "failed", erro_texto)
+        etapa_falha = _identificar_etapa_em_execucao(job)
+        job["failed_stage"] = etapa_falha
+        job["current_stage"] = etapa_falha
+        _finalizar_etapa(job, etapa_falha, "failed", erro_texto)
         job["last_error"] = erro_texto
         job["last_error_at"] = _utc_now()
         job["current_stage"] = job.get("current_stage") or "PROCESSAMENTO"
