@@ -282,8 +282,9 @@ def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str,
         substituicoes[_PIPE_ETP_RESUMO] = json.dumps(_resumir_documento_para_prompt(
             resultados.get("ETP", {}),
             (
-                "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "GARANTIAS_ETP", "SOLUCAO",
-                "AMOSTRA_ETP", "VISTORIA_ETP",
+                "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "ME_EPP_ETP", "MERCADO",
+                "CRITERIOS_SUSTENTABILIDADE", "PROVIDENCIAS_CONT", "JUSTIFICATIVA_ESTIMATIVA",
+                "GARANTIAS_ETP", "SOLUCAO", "AMOSTRA_ETP", "VISTORIA_ETP",
                 "PARCELAMENTO", "CONCLUSAO",
             ),
             limite_total=28_000,
