@@ -72,6 +72,48 @@ class TestVerificadorDocumental(unittest.TestCase):
         self.assertTrue(any("local informado no formulário" in item for item in resultado["avisos"]))
         self.assertTrue(any("município" in item for item in resultado["avisos"]))
 
+    def test_alerta_marcadores_pendentes_e_extensao_total_baixa(self):
+        caminho = _zip_documentos({
+            "DFD": "Documento de Formalização da Demanda. " + ("texto curto " * 20) + " {{JUSTIFICATIVA}}",
+            "ETP": "Estudo Técnico Preliminar. " + ("análise técnica " * 100),
+            "TR": "Termo de Referência. " + ("execução contratual " * 100),
+        })
+        try:
+            resultado = verificar_documentos_gerados(
+                caminho,
+                {**self.dados, "{{ITENS}}": "[]"},
+            )
+        finally:
+            caminho.unlink(missing_ok=True)
+
+        self.assertTrue(resultado["ok"], resultado["falhas"])
+        self.assertTrue(any("marcador(es) de modelo sem substituição" in item for item in resultado["avisos"]))
+        self.assertTrue(any("DFD: extensão total abaixo" in item for item in resultado["avisos"]))
+        self.assertTrue(any("palavras no documento" in item for item in resultado["verificacoes"]))
+
+    def test_inclui_alertas_de_densidade_persistidos_no_job(self):
+        caminho = _zip_documentos({
+            "DFD": "Documento de Formalização da Demanda.",
+            "ETP": "Estudo Técnico Preliminar.",
+            "TR": "Termo de Referência.",
+        })
+        alertas = [{
+            "documento": "ETP",
+            "tentativas_expansao": 2,
+            "campos": {
+                "MERCADO": {
+                    "motivos": ["2 parágrafos; mínimo 7", "parágrafo(s) abaixo de 100 palavras: 1"]
+                }
+            },
+        }]
+        try:
+            resultado = verificar_documentos_gerados(caminho, {**self.dados, "{{ITENS}}": "[]"}, alertas)
+        finally:
+            caminho.unlink(missing_ok=True)
+
+        self.assertTrue(resultado["ok"], resultado["falhas"])
+        self.assertTrue(any("MERCADO" in item and "2 tentativa(s)" in item for item in resultado["avisos"]))
+
     def test_rejeita_zip_sem_um_dos_documentos_obrigatorios(self):
         caminho = _zip_documentos({
             "DFD": "Documento de Formalização da Demanda.",

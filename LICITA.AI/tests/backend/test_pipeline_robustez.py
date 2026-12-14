@@ -292,6 +292,47 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
             pipeline._validar_pesquisa_habilitacao({"PESQUISA": "  "})
 
 
+class TestDensidadeDaFasePreparatória(unittest.TestCase):
+    @staticmethod
+    def _paragrafo(palavras: int) -> str:
+        return " ".join(["fundamentação"] * palavras)
+
+    def test_detecta_justificativa_com_paragrafo_unico_e_curto(self):
+        bloco = {"JUSTIFICATIVA": self._paragrafo(75)}
+        abaixo = pipeline._campos_abaixo_da_meta("DFD", bloco)
+        self.assertIn("JUSTIFICATIVA", abaixo)
+        self.assertTrue(any("parágrafo" in motivo for motivo in abaixo["JUSTIFICATIVA"]["motivos"]))
+        self.assertEqual(abaixo["JUSTIFICATIVA"]["palavras_por_paragrafo"], [75])
+
+    def test_aceita_justificativa_com_seis_paragrafos_no_piso(self):
+        bloco = {"JUSTIFICATIVA": "\n\n".join(self._paragrafo(90) for _ in range(6))}
+        self.assertEqual(pipeline._campos_abaixo_da_meta("DFD", bloco), {})
+
+    def test_detecta_obrigacoes_curta_e_aceita_itens_completos(self):
+        curtas = {"OBRIGACOES_CONTRATADA": "\n".join(self._paragrafo(18) for _ in range(10))}
+        abaixo = pipeline._campos_abaixo_da_meta("TR", curtas)
+        self.assertIn("OBRIGACOES_CONTRATADA", abaixo)
+        completas = {"OBRIGACOES_CONTRATADA": "\n".join(self._paragrafo(30) for _ in range(10))}
+        self.assertEqual(pipeline._campos_abaixo_da_meta("TR", completas), {})
+
+    def test_schema_de_expansao_contem_apenas_os_campos_solicitados(self):
+        schema = pipeline._json_schema_expansao_documento("DFD", ["JUSTIFICATIVA"])
+        formato = schema["json_schema"]
+        self.assertTrue(formato["strict"])
+        self.assertEqual(formato["schema"]["required"], ["JUSTIFICATIVA"])
+        self.assertEqual(set(formato["schema"]["properties"]), {"JUSTIFICATIVA"})
+
+    def test_modelo_auto_exige_identificador_configurado(self):
+        with patch.dict(os.environ, {"LICITA_MODELO_GERACAO": ""}, clear=False):
+            with self.assertRaisesRegex(ErroPermanente, "LICITA_MODELO_GERACAO"):
+                pipeline._resolver_modelo_geracao({}, {"model": "auto"})
+        with patch.dict(os.environ, {"LICITA_MODELO_GERACAO": "modelo-documental"}, clear=False):
+            self.assertEqual(
+                pipeline._resolver_modelo_geracao({}, {"model": "auto"}),
+                "modelo-documental",
+            )
+
+
 class TestAuditoriaMarcasEmLotes(unittest.TestCase):
     def test_auditoria_de_250_itens_e_dividida_em_chamadas_limitadas(self):
         itens = [
@@ -478,6 +519,7 @@ class TestAnaliseDoTrPersistida(unittest.TestCase):
                 }},
             }
             with (
+                patch.dict("os.environ", {"LICITA_MODELO_GERACAO": "modelo-configurado"}),
                 patch.object(pipeline, "_job_path", side_effect=lambda i, suffix="": raiz / f"{i}{suffix}.json"),
                 patch.object(pipeline, "_artifact_path", side_effect=lambda i: raiz / f"{i}.artifact.zip"),
                 patch.object(pipeline, "_write_json"),

@@ -51,7 +51,7 @@ class LicitaBackendTests(unittest.TestCase):
             caracteres_dados=200,
             caracteres_documentos=300,
         )
-        self.assertEqual(estimado, len(etapas[1]["prompt"]) + 3500 + 200 + 300)
+        self.assertEqual(estimado, len(etapas[1]["prompt"]) + 12_000 + 200 + 300)
 
     def test_reserva_de_contexto_e_calculada_por_marcadores_de_cada_etapa(self):
         etapas = [
@@ -67,7 +67,7 @@ class LicitaBackendTests(unittest.TestCase):
                 ),
             },
         ]
-        self.assertEqual(main._reserva_contexto_etapas(etapas), 47_500)
+        self.assertEqual(main._reserva_contexto_etapas(etapas), 64_000)
         self.assertEqual(main._reserva_contexto_etapas([]), 0)
 
     def test_metrics_prometheus_exige_token_e_inclui_metricas_ia(self):

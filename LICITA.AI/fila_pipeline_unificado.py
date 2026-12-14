@@ -19,6 +19,7 @@ from cancelamento_ia import contexto_job
 from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
 from fila_pipeline import ErroPermanente, ErroRetentavel, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
 from montador_variaveis import amostra_exigida
+from pipeline_prompts import _prompt_expansao_documento
 from prompts_compartilhados import AUDITORIA_MARCAS_SYSTEM_PROMPT, DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA, REGRAS_GERAIS_SYSTEM_PROMPT
 from integridade_financeira import (
     _calcular_valor_estimado_aproximado,
@@ -27,12 +28,14 @@ from verificador_documental import verificar_documentos_gerados
 from schemas_pipeline import (
     _FASE_PREPARATORIA_CAMPOS,
     _FASE_PREPARATORIA_SYSTEM_PROMPT,
+    ESPEC_CAMPOS,
     _JSON_ESTRUTURADO_SYSTEM_PROMPT,
     _campos_documento,
     _campo_documento_valido,
     _json_schema_auditoria_marcas,
     _json_schema_correcao_documento,
     _json_schema_documento,
+    _json_schema_expansao_documento,
     _json_schema_fase_preparatoria,
     _json_schema_pagamento_etapas,
     _requisitos_tr_validos,
@@ -443,6 +446,229 @@ def _validar_json_documento(
     return {nome: bloco}
 
 
+def _contar_palavras_densidade(texto: str) -> int:
+    return len(re.findall(r"\b[\wÀ-ÿ]+(?:[-'][\wÀ-ÿ]+)*\b", str(texto or "")))
+
+
+def _campos_abaixo_da_meta(documento: str, bloco: dict) -> dict:
+    """Mede as metas de extensão definidas em schemas_pipeline. Retorna só os campos insuficientes."""
+    abaixo = {}
+    for campo, especificacao in ESPEC_CAMPOS.get(documento, {}).items():
+        if campo not in bloco or not isinstance(bloco[campo], str):
+            continue
+        texto = bloco[campo].strip()
+        if "min_itens" in especificacao:
+            itens = [
+                re.sub(r"^\s*(?:[-•*]|\d+[.)])\s*", "", linha).strip()
+                for linha in texto.splitlines()
+                if linha.strip()
+            ]
+            palavras = [_contar_palavras_densidade(item) for item in itens]
+            motivos = []
+            if len(itens) < especificacao["min_itens"]:
+                motivos.append(f"{len(itens)} itens; mínimo {especificacao['min_itens']}")
+            if len(itens) > especificacao["max_itens"]:
+                motivos.append(f"{len(itens)} itens; máximo {especificacao['max_itens']}")
+            curtos = [indice + 1 for indice, total in enumerate(palavras) if total < especificacao["min_palavras_item"]]
+            longos = [indice + 1 for indice, total in enumerate(palavras) if total > especificacao["max_palavras_item"]]
+            if curtos:
+                motivos.append(
+                    f"itens abaixo de {especificacao['min_palavras_item']} palavras: "
+                    + ", ".join(map(str, curtos[:10]))
+                )
+            if longos:
+                motivos.append(
+                    f"itens acima de {especificacao['max_palavras_item']} palavras: "
+                    + ", ".join(map(str, longos[:10]))
+                )
+            if motivos:
+                abaixo[campo] = {
+                    "motivos": motivos,
+                    "itens": len(itens),
+                    "palavras_por_item": palavras,
+                }
+            continue
+
+        paragrafos = [
+            re.sub(r"\s+", " ", parte).strip()
+            for parte in re.split(r"\n\s*\n+", texto)
+            if parte.strip()
+        ]
+        palavras = [_contar_palavras_densidade(paragrafo) for paragrafo in paragrafos]
+        motivos = []
+        minimo_paragrafos = especificacao["min_paragrafos"]
+        minimo_palavras = especificacao["min_palavras_paragrafo"]
+        if len(paragrafos) < minimo_paragrafos:
+            motivos.append(f"{len(paragrafos)} parágrafo(s); mínimo {minimo_paragrafos}")
+        curtos = [indice + 1 for indice, total in enumerate(palavras) if total < minimo_palavras]
+        if curtos:
+            motivos.append(
+                f"parágrafo(s) abaixo de {minimo_palavras} palavras: " + ", ".join(map(str, curtos[:10]))
+            )
+        if motivos:
+            abaixo[campo] = {
+                "motivos": motivos,
+                "paragrafos": len(paragrafos),
+                "palavras_por_paragrafo": palavras,
+            }
+    return abaixo
+
+
+def _validar_json_expansao_documento(resultado: dict, documento: str, campos: list[str]) -> dict:
+    resultado = _validar_json_geracao(resultado)
+    if set(resultado) != set(campos):
+        raise RuntimeError("A expansão deve retornar exclusivamente os campos solicitados.")
+    invalidos = [
+        campo for campo, valor in resultado.items()
+        if not _campo_documento_valido(campo, valor)
+    ]
+    if invalidos:
+        raise RuntimeError("A expansão retornou campos vazios ou inválidos: " + ", ".join(invalidos))
+    return resultado
+
+
+def _registrar_aviso_densidade(job: dict, documento: str, abaixo: dict, tentativa: int, erro: str | None = None) -> None:
+    avisos = job.setdefault("avisos_densidade_documental", [])
+    if not isinstance(avisos, list):
+        avisos = []
+        job["avisos_densidade_documental"] = avisos
+    aviso = {
+        "documento": documento,
+        "campos": {
+            campo: {
+                "motivos": dados.get("motivos", []),
+                "paragrafos": dados.get("paragrafos"),
+                "palavras_por_paragrafo": dados.get("palavras_por_paragrafo"),
+                "itens": dados.get("itens"),
+                "palavras_por_item": dados.get("palavras_por_item"),
+            }
+            for campo, dados in abaixo.items()
+        },
+        "tentativas_expansao": tentativa,
+    }
+    if erro:
+        aviso["erro"] = str(erro)[:1000]
+    avisos.append(aviso)
+
+
+def _expandir_documento_por_densidade(
+    job: dict,
+    documento: str,
+    bloco: dict,
+    dados_usuario: dict,
+    resultados: dict,
+    modelo: str,
+    completed: set[str],
+    exigir_amostra_tr: bool,
+    incluir_pagamento_etapas: bool,
+) -> tuple[dict, str]:
+    """Expande somente campos abaixo do piso; duas tentativas no máximo e sem derrubar o pedido."""
+    atual = dict(bloco)
+    abaixo = _campos_abaixo_da_meta(documento, atual)
+    if not abaixo:
+        return atual, modelo
+
+    tentativas_ja_realizadas = [
+        int(match.group(1))
+        for etapa in completed
+        if (match := re.fullmatch(rf"EXPANSAO_{re.escape(documento)}_([12])", str(etapa)))
+    ]
+    tentativas_ja_registradas = [
+        int(item.get("tentativas_expansao") or 0)
+        for item in job.get("avisos_densidade_documental", [])
+        if isinstance(item, dict) and item.get("documento") == documento
+    ]
+    tentativa = max(tentativas_ja_realizadas + tentativas_ja_registradas + [0])
+    for tentativa in range(tentativa + 1, 3):
+        if not abaixo:
+            break
+        etapa_id = f"EXPANSAO_{documento}_{tentativa}"
+        _checar_cancelamento(job)
+        _iniciar_etapa(job, etapa_id)
+        job["status"] = "processing"
+        _write_json(_job_path(job["job_id"], ".processing"), job)
+        try:
+            campos = list(abaixo)
+            prompt = _prompt_expansao_documento(documento, campos, atual)
+            prompt_processado = _substituir_contextos(prompt, dados_usuario, resultados)
+            limite = limite_prompt_chars()
+            if len(prompt_processado) > limite:
+                raise ErroPermanente(
+                    f"O prompt de expansão excede o limite seguro ({len(prompt_processado):,} caracteres; limite {limite:,})."
+                )
+            _checar_cancelamento(job)
+            inicio_stage = time.perf_counter()
+            resultado, modelo_resolvido = _chamar_ia(
+                prompt_processado,
+                modelo,
+                1.0,
+                response_format=_json_schema_expansao_documento(documento, campos),
+                reasoning_effort="high",
+                mcp_knowledge_base=True,
+                system_prompt=_FASE_PREPARATORIA_SYSTEM_PROMPT,
+            )
+            modelo_etapa = modelo_resolvido or modelo
+            logger.info(
+                "ai_stage_completed",
+                extra={
+                    "job_id": job["job_id"],
+                    "request_id": job.get("request_id"),
+                    "stage": etapa_id,
+                    "model": modelo_etapa,
+                    "duration_seconds": round(time.perf_counter() - inicio_stage, 3),
+                },
+            )
+            _checar_cancelamento(job)
+            if modelo_resolvido:
+                modelo = modelo_resolvido
+                job["resolved_model"] = modelo_resolvido
+            expandidos = _validar_json_expansao_documento(resultado, documento, campos)
+            for campo, texto in expandidos.items():
+                texto_atual = str(atual.get(campo) or "")
+                if len(texto.strip()) > len(texto_atual.strip()):
+                    atual[campo] = texto.strip()
+            abaixo = _campos_abaixo_da_meta(documento, atual)
+            completed.add(etapa_id)
+            _finalizar_etapa(job, etapa_id, "completed")
+        except JobCancelado:
+            raise
+        except Exception as exc:
+            erro = str(exc) or type(exc).__name__
+            _finalizar_etapa(job, etapa_id, "failed", erro)
+            abaixo = _campos_abaixo_da_meta(documento, atual)
+            _registrar_aviso_densidade(job, documento, abaixo, tentativa, erro)
+            logger.warning(
+                "Expansão de densidade do %s falhou na etapa %s: %s",
+                documento, etapa_id, erro,
+            )
+            job["pipeline_results"] = resultados
+            job["pipeline_dados_usuario"] = dados_usuario
+            job["completed_stages"] = sorted(completed)
+            _write_json(_job_path(job["job_id"], ".processing"), job)
+            break
+
+        resultados[documento] = atual
+        job["pipeline_results"] = resultados
+        job["pipeline_dados_usuario"] = dados_usuario
+        job["completed_stages"] = sorted(completed)
+        _write_json(_job_path(job["job_id"], ".processing"), job)
+
+    abaixo = _campos_abaixo_da_meta(documento, atual)
+    if abaixo and not any(
+        item.get("documento") == documento
+        and item.get("tentativas_expansao") == tentativa
+        for item in job.get("avisos_densidade_documental", [])
+        if isinstance(item, dict)
+    ):
+        _registrar_aviso_densidade(job, documento, abaixo, tentativa)
+    resultados[documento] = atual
+    job["pipeline_results"] = resultados
+    job["pipeline_dados_usuario"] = dados_usuario
+    job["completed_stages"] = sorted(completed)
+    _write_json(_job_path(job["job_id"], ".processing"), job)
+    return atual, modelo
+
+
 def _validar_json_correcao_documento(
     resultado: dict,
     nome: str,
@@ -578,7 +804,7 @@ def _gerar_documentos_e_enviar(job: dict, dados_usuario: dict, dados_ia_final: d
     temp_root = generated_path.parent
     artifact_path = _artifact_path(job["job_id"])
     try:
-        verificacao = verificar_documentos_gerados(generated_path, dados_usuario)
+        verificacao = verificar_documentos_gerados(generated_path, dados_usuario, job.get("avisos_densidade_documental"))
         job["verificacao_documental"] = verificacao
         _write_json(_job_path(job["job_id"], ".processing"), job)
         if not verificacao.get("ok", False):
@@ -643,6 +869,17 @@ def _montar_dados_ia_final(resultados: dict) -> dict:
     return dados_ia_final
 
 
+def _resolver_modelo_geracao(job: dict, pipeline: dict) -> str:
+    modelo = str(job.get("resolved_model") or pipeline.get("model") or "auto").strip()
+    if not modelo or modelo.casefold() == "auto":
+        modelo = str(os.getenv("LICITA_MODELO_GERACAO") or "").strip()
+    if not modelo or modelo.casefold() == "auto":
+        raise ErroPermanente(
+            "Modelo de geração não configurado. Defina LICITA_MODELO_GERACAO com o identificador exato do modelo disponível no LiteLLM."
+        )
+    return modelo
+
+
 def _process_pipeline(job: dict) -> None:
     with contexto_job(str(job.get("job_id") or "")):
         _process_pipeline_impl(job)
@@ -666,7 +903,7 @@ def _process_pipeline_impl(job: dict) -> None:
     dados_usuario = dict(job.get("pipeline_dados_usuario") or job.get("dados_usuario") or {})
     resultados = dict(job.get("pipeline_results") or {})
     completed = {str(item).upper() for item in job.get("completed_stages", [])}
-    modelo = str(job.get("resolved_model") or pipeline.get("model") or "auto")
+    modelo = _resolver_modelo_geracao(job, pipeline)
     temperatura = 1.0
     documentos_anteriores = pipeline.get("documentos_anteriores")
     if not isinstance(documentos_anteriores, list):
@@ -788,6 +1025,29 @@ def _process_pipeline_impl(job: dict) -> None:
         _finalizar_etapa(job, etapa_id, "completed")
         _write_json(_job_path(job["job_id"], ".processing"), job)
 
+    # A verificação de densidade ocorre depois da revisão individual dos três documentos.
+    # Assim, cada documento recebe no máximo duas expansões no total, e não duas após
+    # a geração mais outras duas após a revisão.
+    for documento_densidade in ("DFD", "ETP", "TR"):
+        if not isinstance(resultados.get(documento_densidade), dict):
+            continue
+        bloco_expandido, modelo = _expandir_documento_por_densidade(
+            job,
+            documento_densidade,
+            resultados[documento_densidade],
+            dados_usuario,
+            resultados,
+            modelo,
+            completed,
+            exigir_amostra_tr,
+            incluir_pagamento_etapas,
+        )
+        resultados[documento_densidade] = bloco_expandido
+        job["resolved_model"] = modelo
+        job["pipeline_results"] = resultados
+        job["completed_stages"] = sorted(completed)
+        _write_json(_job_path(job["job_id"], ".processing"), job)
+
     dados_ia_final = _montar_dados_ia_final(resultados)
 
     valor_estimado_atual = _calcular_valor_estimado_aproximado(dados_usuario)
@@ -811,7 +1071,7 @@ def _process_email_only_retry(job: dict) -> None:
     temp_root = generated_path.parent
     artifact_path = _artifact_path(job["job_id"])
     try:
-        verificacao = verificar_documentos_gerados(generated_path, dados_usuario)
+        verificacao = verificar_documentos_gerados(generated_path, dados_usuario, job.get("avisos_densidade_documental"))
         job["verificacao_documental"] = verificacao
         _write_json(_job_path(job["job_id"], ".processing"), job)
         if not verificacao.get("ok", False):
