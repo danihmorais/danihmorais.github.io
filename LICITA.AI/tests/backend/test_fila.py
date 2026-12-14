@@ -141,7 +141,7 @@ class FilaTests(unittest.TestCase):
             {},
             {"REQUISITOS_TR": "Não há documentos adicionais"},
         )
-        self.assertEqual(modificacoes["{{REQUISITOS_TR}}"], "Não há documentos adicionais")
+        self.assertEqual(modificacoes["{{REQUISITOS_TR}}"], fila.REMOVER_PARAGRAFO)
         self.assertEqual(
             modificacoes["{{XX}}"],
             "[[LICITA_BOLD]]11[[/LICITA_BOLD]]",
@@ -179,8 +179,13 @@ class FilaTests(unittest.TestCase):
         ):
             with self.subTest(frase=frase):
                 modificacoes = self._modificacoes_de_gerar_zip({}, {"REQUISITOS_TR": frase})
-                self.assertEqual(modificacoes["{{REQUISITOS_TR}}"], "Não há documentos adicionais")
+                self.assertEqual(modificacoes["{{REQUISITOS_TR}}"], fila.REMOVER_PARAGRAFO)
                 self.assertEqual(modificacoes["{{XX}}"], "[[LICITA_BOLD]]11[[/LICITA_BOLD]]")
+
+    def test_gerar_zip_remove_requisitos_tr_quando_ia_omite_o_campo(self):
+        modificacoes = self._modificacoes_de_gerar_zip({}, {})
+        self.assertEqual(modificacoes["{{REQUISITOS_TR}}"], fila.REMOVER_PARAGRAFO)
+        self.assertEqual(modificacoes["{{XX}}"], "[[LICITA_BOLD]]11[[/LICITA_BOLD]]")
 
     def test_placeholder_literal_na_saida_da_ia_nao_e_expandido(self):
         modificacoes = self._modificacoes_de_gerar_zip(
