@@ -107,11 +107,10 @@ def _resumir_itens_para_prompt(valor) -> dict:
         grupo["itens"] += 1
         grupo["quantidade_total"] += _numero_decimal_prompt(item.get("qtd", item.get("quantidade", 0)))
 
-    amostra = []
-    for indice in _amostrar_indices_prompt(len(itens), 30):
-        item = itens[indice]
+    itens_contexto = []
+    for indice, item in enumerate(itens[:300]):
         descricao = re.sub(r"\s+", " ", str(item.get("descricao") or "").strip())
-        amostra.append({
+        itens_contexto.append({
             "numero": str(item.get("numero", indice + 1)),
             "descricao": descricao[:160],
             "unidade": str(item.get("un") or item.get("unidade") or "").strip(),
@@ -128,11 +127,8 @@ def _resumir_itens_para_prompt(valor) -> dict:
     return {
         "quantidade_total_de_itens": len(itens),
         "distribuicao_por_unidade": unidades,
-        "itens_exemplificativos": amostra,
-        "observacao": (
-            "A amostra não é exaustiva. A lista integral, inclusive descrições, quantidades e valores, "
-            "permanece nos dados originais e é usada pelo backend para montar as tabelas dos documentos."
-        ),
+        "itens": itens_contexto,
+        "descricoes_completas_no_limite_de_160_caracteres": len(itens_contexto) == len(itens),
     }
 
 
@@ -273,7 +269,14 @@ def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str,
         substituicoes[_PIPE_DFD_RESUMO] = json.dumps(_resumir_documento_para_prompt(
             resultados.get("DFD", {}),
             ("OBJETO", "TIPO_OBJ", "JUSTIFICATIVA", "ESTIMATIVA_QUANTIDADES", "RESULTADOS_ESPERADOS"),
-            limite_total=3500,
+            limite_total=12_000,
+            limites_campos={
+                "OBJETO": 1_500,
+                "TIPO_OBJ": 500,
+                "JUSTIFICATIVA": 5_000,
+                "ESTIMATIVA_QUANTIDADES": 2_500,
+                "RESULTADOS_ESPERADOS": 2_500,
+            },
         ), ensure_ascii=False, indent=2)
     if _PIPE_ETP_RESUMO in marcadores_presentes:
         substituicoes[_PIPE_ETP_RESUMO] = json.dumps(_resumir_documento_para_prompt(
@@ -283,16 +286,21 @@ def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str,
                 "AMOSTRA_ETP", "VISTORIA_ETP",
                 "PARCELAMENTO", "CONCLUSAO",
             ),
-            limite_total=20_000,
+            limite_total=28_000,
             limites_campos={
                 "REQUISITOS_ETP": 5_000,
-                "SUBCONTRATACAO_ETP": 1_500,
+                "SUBCONTRATACAO_ETP": 1_800,
+                "ME_EPP_ETP": 2_500,
+                "MERCADO": 4_500,
                 "GARANTIAS_ETP": 2_500,
-                "SOLUCAO": 2_000,
+                "SOLUCAO": 4_500,
+                "CRITERIOS_SUSTENTABILIDADE": 2_500,
+                "PROVIDENCIAS_CONT": 2_500,
+                "JUSTIFICATIVA_ESTIMATIVA": 2_000,
                 "AMOSTRA_ETP": 1_500,
                 "VISTORIA_ETP": 1_500,
-                "PARCELAMENTO": 3_000,
-                "CONCLUSAO": 1_500,
+                "PARCELAMENTO": 2_500,
+                "CONCLUSAO": 2_000,
             },
         ), ensure_ascii=False, indent=2)
 
