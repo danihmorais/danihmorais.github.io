@@ -683,6 +683,22 @@ export default function Wizard() {
             {geracaoSucesso && <button className="button button-primary" onClick={novaSolicitacao}>Nova solicitação (limpar formulário)</button>}
           </div>
         </section>
+        {confirmacaoWizard && (
+          <ConfirmDialog
+            title={confirmacaoWizard.title}
+            message={confirmacaoWizard.message}
+            confirmLabel={confirmacaoWizard.confirmLabel}
+            cancelLabel={confirmacaoWizard.cancelLabel}
+            variant={confirmacaoWizard.variant}
+            onCancel={() => setConfirmacaoWizard(null)}
+            onDismiss={() => setConfirmacaoWizard(null)}
+            onConfirm={() => {
+              const confirmar = confirmacaoWizard.onConfirm;
+              setConfirmacaoWizard(null);
+              confirmar();
+            }}
+          />
+        )}
       </main>
     );
   }
