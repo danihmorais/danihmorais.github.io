@@ -446,6 +446,85 @@ class TestLiteLLMFila(unittest.TestCase):
                 payload={"model": "chatgpt/gpt-6-luna", "input": "prompt"},
             )
 
+    def test_responses_stream_consume_rodadas_mcp_ate_resposta_textual_final(self):
+        chamada_ferramenta = {
+            "id": "fc_1",
+            "type": "function_call",
+            "name": "unsloth_kb-list_unsloth_knowledge_bases",
+            "arguments": "{}",
+            "call_id": "call_1",
+            "status": "completed",
+        }
+        chamada_mcp = {
+            "id": "mcp_1",
+            "type": "mcp_call",
+            "name": "unsloth_kb-list_unsloth_knowledge_bases",
+            "output": "Bases disponíveis",
+            "status": "completed",
+        }
+        mensagem_final = {
+            "id": "msg_2",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{
+                "type": "output_text",
+                "text": "Pesquisa concluída com sucesso.",
+                "annotations": [],
+            }],
+        }
+        eventos = [
+            {"type": "response.output_item.done", "item": chamada_ferramenta},
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_1",
+                    "status": "completed",
+                    "output": [chamada_ferramenta],
+                },
+            },
+            {"type": "response.output_item.done", "item": chamada_mcp},
+            {"type": "response.output_text.delta", "delta": "Pesquisa concluída com sucesso."},
+            {"type": "response.output_item.done", "item": mensagem_final},
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_2",
+                    "status": "completed",
+                    "output": [mensagem_final],
+                },
+            },
+        ]
+        linhas_consumidas = []
+
+        def iterar_linhas():
+            for evento in eventos:
+                linha = "data: " + json.dumps(evento)
+                linhas_consumidas.append(linha)
+                yield linha
+            linhas_consumidas.append("data: [DONE]")
+            yield "data: [DONE]"
+
+        resposta_stream = MagicMock()
+        resposta_stream.status_code = 200
+        resposta_stream.iter_lines.side_effect = iterar_linhas
+        cliente = MagicMock()
+        cliente.stream.return_value.__enter__.return_value = resposta_stream
+
+        resultado = fila_pipeline._post_ia_responses_stream(
+            cliente,
+            "https://servidor.test/litellm/v1/responses",
+            headers={"Authorization": "Bearer chave-virtual"},
+            payload={"model": "chatgpt/gpt-6-luna", "input": "prompt"},
+        )
+
+        self.assertEqual(resultado["id"], "resp_2")
+        self.assertEqual(
+            fila_pipeline._extrair_texto_responses(resultado),
+            "Pesquisa concluída com sucesso.",
+        )
+        self.assertEqual(len(linhas_consumidas), len(eventos) + 1)
+
     def test_modelo_sem_busca_nativa_nao_chama_servico_externo(self):
         with (
             patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),

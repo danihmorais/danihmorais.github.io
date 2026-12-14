@@ -682,7 +682,7 @@ def _post_ia(client, url: str, **kwargs):
 
 
 def _post_ia_responses_stream(client, url: str, *, headers: dict, payload: dict) -> dict:
-    """Consome a Responses API até a resposta terminal, incluindo todas as rodadas MCP."""
+    """Consome todo o SSE, inclusive as rodadas intermediárias de ferramentas MCP."""
     payload_stream = {**payload, "stream": True}
     resposta_final = None
     ultimo_evento = None
@@ -743,7 +743,6 @@ def _post_ia_responses_stream(client, url: str, *, headers: dict, payload: dict)
                             "status",
                             "incomplete" if tipo_evento == "response.incomplete" else "completed",
                         )
-                    break
     except ErroPermanente:
         raise
     except httpx.TimeoutException as exc:
