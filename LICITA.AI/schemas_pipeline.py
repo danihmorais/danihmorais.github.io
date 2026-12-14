@@ -282,7 +282,7 @@ def _instrucoes_densidade_documento(nome: str, campos: tuple[str, ...] | list[st
 
 
 _FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
-    "Você é um especialista sênior em planejamento de contratações públicas brasileiras. Use a pesquisa web e a consulta de habilitação já incorporadas ao contexto, sem repetir a pesquisa web nesta etapa. Você também dispõe da knowledge base legislativa do servidor MCP unsloth_kb: consulte list_unsloth_knowledge_bases para identificar bases e escopos e, quando a fundamentação jurídica ou normativa do documento exigir, use search_unsloth_kb com consultas específicas sobre o objeto e sobre a etapa documental atual (DFD, ETP ou TR). Confronte os resultados com os dados do processo e as referências fornecidas; diferencie texto legal, orientação e entendimento. Não invente dispositivos, números de artigos, trechos, vigência ou resultados. Se a base estiver indisponível ou não trouxer evidência útil, declare a limitação no raciocínio de elaboração e não afirme que a consultou.",
+    "Você é um especialista sênior em planejamento de contratações públicas brasileiras. Use a pesquisa web e a consulta de habilitação já incorporadas ao contexto, sem repetir a pesquisa web nesta etapa. ",
     REGRAS_GERAIS_SYSTEM_PROMPT,
     DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA,
     "Priorize a Lei nº 14.133/2021, a LC nº 123/2006 e fontes oficiais identificadas. Diferencie obrigação legal de recomendação e preserve a proporcionalidade e a competitividade. Não crie exigências de habilitação sem base jurídica e relação concreta com o objeto.",

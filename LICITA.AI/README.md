@@ -34,7 +34,7 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 
 A API e a fila usam a API Chat Completions do LiteLLM para as etapas comuns. As etapas de elaboração e consulta jurídica enviam `reasoning_effort: "high"`; o parâmetro solicita raciocínio ao gateway, que o traduz conforme o provedor e o modelo. O campo `reasoning_content` é conteúdo de resposta padronizado pelo LiteLLM, não um parâmetro de entrada. Modelos personalizados devem estar identificados no gateway com `model_info.supports_reasoning: true` quando suportarem raciocínio; consulte `/model_group/info` e configure `reasoning_effort_levels` quando o deployment aceitar somente níveis específicos.
 
-A fila documental exige `LICITA_MODELO_GERACAO` com o identificador exato do modelo disponibilizado pelo LiteLLM. O worker não seleciona mais o primeiro item de `/models`, evitando que a ordem de retorno altere silenciosamente o modelo usado. Configure um modelo que suporte `reasoning_effort: "high"`, JSON Schema estrito, chamadas MCP e pesquisa web nativa para a etapa de consulta de habilitação. O modelo efetivamente usado é registrado em `ai_stage_completed` e no job. Nenhum parâmetro `rag_scope` é enviado: as variáveis antigas de RAG do Unsloth permanecem sem efeito até que a integração com os recursos de recuperação disponíveis no LiteLLM seja definida.
+A fila documental exige `LICITA_MODELO_GERACAO` com o identificador exato do modelo disponibilizado pelo LiteLLM. O worker não seleciona mais o primeiro item de `/models`, evitando que a ordem de retorno altere silenciosamente o modelo usado. Configure um modelo que suporte `reasoning_effort: "high"`, JSON Schema estrito e pesquisa web nativa para a etapa de consulta de habilitação. O modelo efetivamente usado é registrado em `ai_stage_completed` e no job. Nenhum parâmetro `rag_scope` é enviado: as variáveis antigas de RAG do Unsloth permanecem sem efeito até que a integração com os recursos de recuperação disponíveis no LiteLLM seja definida.
 
 #### Pesquisa web nativa do provedor
 
@@ -42,7 +42,7 @@ A etapa `CONSULTA_HABILITACAO` solicita pesquisa pela própria infraestrutura do
 
 O modo `auto` (padrão) escolhe a integração pelo identificador do modelo:
 - Unsloth/GGUF: envia `enable_tools: true` e `enabled_tools: ["web_search"]` ao endpoint Chat Completions do LiteLLM e consome o fluxo SSE do loop nativo de ferramentas até a resposta final. Não habilita Python nem terminal.
-- OpenAI GPT e ChatGPT/Codex: usam o endpoint `/responses` do LiteLLM com a ferramenta nativa `web_search` e `reasoning.effort`. Modelos OpenAI dedicados à busca, como `gpt-5-search-api`, usam Chat Completions com `web_search_options: {}`. Para grupos `chatgpt/`, a knowledge base `unsloth_kb` é consultada antes por Chat Completions com o MCP do LiteLLM; a síntese retornada é incorporada à entrada da Responses API, que recebe somente a ferramenta nativa `web_search`.
+- OpenAI GPT e ChatGPT/Codex: usam o endpoint `/responses` do LiteLLM com a ferramenta nativa `web_search` e `reasoning.effort`. Modelos OpenAI dedicados à busca, como `gpt-5-search-api`, usam Chat Completions com `web_search_options: {}`.
 - Anthropic/Claude, Gemini/Vertex AI e xAI/Grok: usa Chat Completions com `web_search_options: {}`, que o LiteLLM encaminha à busca nativa do respectivo provedor.
 
 Quando o nome público do modelo não permite identificar o provedor, configure `LICITA_LITELLM_WEB_SEARCH_MODE`:
@@ -52,23 +52,6 @@ Quando o nome público do modelo não permite identificar o provedor, configure 
 - `auto`: detecção pelo nome do modelo (padrão).
 
 O modo não instala nem chama um serviço de busca. A pesquisa pode gerar custos de uso do próprio provedor de IA. No Unsloth, a ferramenta precisa estar habilitada no servidor e a chave da API deve permanecer protegida; a requisição habilita somente `web_search`, não Python ou terminal. Consulte a [documentação de API do Unsloth](https://unsloth.ai/docs/basics/api) e a [documentação de Web Search do LiteLLM](https://docs.litellm.ai/docs/completion/web_search).
-
-#### Knowledge base legislativa via MCP
-
-Na etapa `CONSULTA_HABILITACAO`, o modelo também recebe acesso ao servidor MCP `unsloth_kb`, cadastrado no LiteLLM. Esse servidor disponibiliza a knowledge base de legislação de licitações e contratações públicas por meio das ferramentas `list_unsloth_knowledge_bases` e `search_unsloth_kb`.
-
-O prompt orienta o modelo a:
-1. Consultar `list_unsloth_knowledge_bases` para identificar as bases e os escopos disponíveis.
-2. Pesquisar a legislação pertinente com `search_unsloth_kb`, usando consultas específicas e o escopo retornado pela listagem.
-3. Na consulta de habilitação, confrontar os resultados da base com a pesquisa web nativa, verificando redação, vigência, aplicabilidade e fontes oficiais.
-4. Nas gerações DFD, ETP e TR, consultar a base novamente quando a fundamentação jurídica ou normativa do documento exigir, considerando o objeto e a etapa atual.
-5. Informar quando a base MCP estiver indisponível ou não trouxer evidência útil, sem inventar resultados ou alegar que foi consultada.
-
-A chamada ao LiteLLM inclui o servidor MCP com `server_url: "litellm_proxy/mcp/unsloth_kb"` e `require_approval: "never"`, permitindo que o gateway execute automaticamente as ferramentas escolhidas pelo modelo. **A chave virtual usada pelo backend precisa ter permissão para acessar o servidor `unsloth_kb`**. O MCP está disponível nas etapas `CONSULTA_HABILITACAO`, `GERACAO_DFD`, `GERACAO_ETP`, `GERACAO_TR` e também na geração unificada. Nas gerações documentais, a resposta continua sujeita ao JSON Schema estrito; o resultado da consulta é usado como contexto para redigir os campos do documento. O MCP não é anexado às revisões, à auditoria de marcas, à etapa específica de pagamento ou a tarefas sem fundamentação legislativa.
-
-Nas chamadas de consulta de habilitação que usam a Responses API de grupos `chatgpt/`, o MCP é consultado em uma chamada Chat Completions prévia, e somente a síntese textual é encaminhada à Responses API junto à pesquisa nativa. Nas gerações documentais estruturadas, a chamada envia o MCP junto ao contrato JSON Schema pelo endpoint Chat Completions do LiteLLM. O gateway converte as ferramentas MCP em chamadas de função e executa automaticamente os resultados antes de devolver a resposta final. Esse fluxo depende de o modelo configurado suportar tool calling.
-
-O servidor MCP é configurado no LiteLLM, não no LICITA.AI. Se o nome/alias do servidor mudar, atualize a constante `server_label`/`server_url` em `fila_pipeline.py` e os testes correspondentes. Consulte a [documentação MCP do LiteLLM](https://docs.litellm.ai/docs/mcp).
 
 Após alterar a configuração, reinicie o serviço do LiteLLM, o backend do LICITA.AI e o worker da fila.
 

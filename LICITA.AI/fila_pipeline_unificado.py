@@ -186,10 +186,8 @@ def _opcoes_chamada_ia_etapa(
         return {
             "reasoning_effort": "high",
             "web_search": True,
-            "mcp_knowledge_base": True,
             "system_prompt": "\n\n".join([
                 "Você é um pesquisador jurídico-técnico de contratações públicas brasileiras. Utilize a pesquisa web nativa do provedor do modelo nesta chamada antes de concluir, priorizando fontes oficiais e vigentes; confira vigência e âmbito de aplicação. Se o provedor não oferecer pesquisa nativa ou não retornar evidência suficiente, declare a limitação e não invente fontes ou URLs.",
-                "Você também tem acesso ao servidor MCP 'unsloth_kb', que contém uma knowledge base de legislação sobre licitações e contratações públicas. Consulte primeiro a ferramenta list_unsloth_knowledge_bases para identificar as bases e o escopo disponíveis; em seguida, use search_unsloth_kb para pesquisar os dispositivos legais, normas e orientações pertinentes ao objeto. Faça consultas específicas e complementares quando necessário, utilizando o escopo retornado pela listagem e top_k adequado. Considere o conteúdo recuperado como fonte de pesquisa, confira a redação, vigência e aplicabilidade dos dispositivos e não invente resultados. Combine a base jurídica com a pesquisa web nativa para verificar atualizações e fontes oficiais. Se o MCP estiver indisponível, informe que a base não pôde ser consultada e prossiga somente com as fontes efetivamente acessadas.",
                 REGRAS_GERAIS_SYSTEM_PROMPT,
                 DIRETRIZ_ATESTADOS_CAPACIDADE_TECNICA,
                 "Apresente requisitos de habilitação pertinentes, fundamentos legais, justificativas, ressalvas de competitividade e URLs das fontes. Sinalize a incerteza quando não puder confirmar um requisito. Este resultado será usado somente como contexto para a geração documental posterior; retorne texto claro e estruturado, não JSON."
@@ -213,7 +211,6 @@ def _opcoes_chamada_ia_etapa(
                 incluir_pagamento_etapas,
             ),
             "reasoning_effort": "high",
-            "mcp_knowledge_base": True,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
         }
     if tipo == "geracao_unificada":
@@ -223,7 +220,6 @@ def _opcoes_chamada_ia_etapa(
                 incluir_pagamento_etapas,
             ),
             "reasoning_effort": "high",
-            "mcp_knowledge_base": True,
             "system_prompt": _FASE_PREPARATORIA_SYSTEM_PROMPT,
         }
     return {}
@@ -236,7 +232,6 @@ def _chamar_ia(
     response_format: dict | None = None,
     reasoning_effort: str | None = None,
     web_search: bool = False,
-    mcp_knowledge_base: bool = False,
     system_prompt: str | None = None,
     retornar_texto: bool = False,
 ) -> tuple[dict, str]:
@@ -248,7 +243,6 @@ def _chamar_ia(
         response_format=response_format,
         reasoning_effort=reasoning_effort,
         web_search=web_search,
-        mcp_knowledge_base=mcp_knowledge_base,
         system_prompt=system_prompt,
         retornar_texto=retornar_texto,
     )
@@ -604,7 +598,6 @@ def _expandir_documento_por_densidade(
                 1.0,
                 response_format=_json_schema_expansao_documento(documento, campos),
                 reasoning_effort="high",
-                mcp_knowledge_base=True,
                 system_prompt=_FASE_PREPARATORIA_SYSTEM_PROMPT,
             )
             modelo_etapa = modelo_resolvido or modelo

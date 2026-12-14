@@ -63,7 +63,6 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("exclusivamente com objeto JSON válido", _FASE_PREPARATORIA_SYSTEM_PROMPT)
         self.assertIn("Preserve os dados factuais fornecidos", _FASE_PREPARATORIA_SYSTEM_PROMPT)
         consulta = _opcoes_chamada_ia_etapa("consulta_habilitacao")
-        self.assertTrue(consulta["mcp_knowledge_base"])
         self.assertIn("TC-007748.989.25-8", consulta["system_prompt"])
         self.assertIn("não adote proibição nem exigência automática", consulta["system_prompt"])
         self.assertIn("TC-013361.989.26-2", _FASE_PREPARATORIA_SYSTEM_PROMPT)
@@ -72,10 +71,6 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertNotIn("uma lista vazia significa que o documento está adequado", _FASE_PREPARATORIA_SYSTEM_PROMPT)
         self.assertIn("com exatamente todas as propriedades permitidas", _FASE_PREPARATORIA_SYSTEM_PROMPT)
         self.assertIn("use null para cada campo sem alteração", _FASE_PREPARATORIA_SYSTEM_PROMPT)
-        self.assertIn("unsloth_kb", consulta["system_prompt"])
-        self.assertIn("list_unsloth_knowledge_bases", consulta["system_prompt"])
-        self.assertIn("search_unsloth_kb", consulta["system_prompt"])
-        self.assertIn("knowledge base", consulta["system_prompt"])
         for tipo, etapa_id in (
             ("geracao_dfd", "GERACAO_DFD"),
             ("geracao_etp", "GERACAO_ETP"),
@@ -83,12 +78,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
             ("geracao_unificada", "FASE_PREPARATORIA"),
         ):
             opcoes = _opcoes_chamada_ia_etapa(tipo, etapa_id)
-            self.assertTrue(opcoes["mcp_knowledge_base"], tipo)
             self.assertIsNotNone(opcoes["response_format"], tipo)
-            self.assertIn("list_unsloth_knowledge_bases", opcoes["system_prompt"])
-            self.assertIn("search_unsloth_kb", opcoes["system_prompt"])
-        for etapa_id in ("REVISAO_DFD", "REVISAO_ETP", "REVISAO_TR"):
-            self.assertNotIn("mcp_knowledge_base", _opcoes_chamada_ia_etapa("geracao_dfd", etapa_id))
         self.assertNotIn("PRESERVAÇÃO:", revisoes["REVISAO_DFD"]["prompt"])
         self.assertIn("chave de nível superior chamada correcoes", revisoes["REVISAO_DFD"]["prompt"])
         self.assertIn("objeto com exatamente uma propriedade para cada campo permitido", revisoes["REVISAO_ETP"]["prompt"])
