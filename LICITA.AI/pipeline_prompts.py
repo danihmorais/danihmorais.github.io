@@ -144,7 +144,8 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
 
     diretriz_modalidade += (
         " Em todos os casos, redija texto formal e específico para o ETP, preserve a opção feita pelo usuário, "
-        "reformule a motivação em vez de apenas copiá-la e destaque apenas vantagens da escolha selecionada. "
+        "use RAW_MOTIVO_MODALIDADE quando preenchido, reformule a motivação em vez de apenas copiá-la e destaque "
+        "apenas vantagens da escolha selecionada. "
         "Não mencione desvantagens de alternativas, não recomende trocar a opção e não invente fatos, pesquisas, "
         "dispositivos legais, valores, limites ou resultados."
     )
