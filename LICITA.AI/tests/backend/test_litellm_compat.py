@@ -264,13 +264,150 @@ class TestLiteLLMFila(unittest.TestCase):
                 "gpt-6.2-astra",
                 reasoning_effort="high",
                 web_search=True,
-                mcp_knowledge_base=True,
+                mcp_knowledge_base=False,
                 retornar_texto=True,
             )
 
         chamada = cliente.post.call_args
         self.assertEqual(chamada.args[0], "https://servidor.test/litellm/v1/responses")
         payload = chamada.kwargs["json"]
+        self.assertEqual(payload["tools"], [{"type": "web_search"}])
+        self.assertEqual(payload["tool_choice"], "auto")
+        self.assertEqual(payload["reasoning"], {"effort": "high"})
+        self.assertEqual(payload["input"], "pesquise a legislação aplicável")
+        self.assertIn("Lei de Licitações", resultado["PESQUISA"])
+        self.assertIn("https://www.planalto.gov.br/lei", resultado["PESQUISA"])
+        self.assertEqual(modelo, "gpt-6.2-astra")
+
+    def test_chatgpt_usa_responses_stream_mcp_e_json_schema_na_geracao_documental(self):
+        schema = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "documento_dfd",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {"DFD": {"type": "object"}},
+                    "required": ["DFD"],
+                    "additionalProperties": False,
+                },
+            },
+        }
+        json_final = json.dumps({"DFD": {"OBJETO": "Aquisição de materiais"}}, ensure_ascii=False)
+        resposta_stream = MagicMock()
+        resposta_stream.status_code = 200
+        eventos = [
+            {"type": "response.output_item.done", "item": {"type": "mcp_call", "name": "list_unsloth_knowledge_bases"}},
+            {"type": "response.output_item.done", "item": {"type": "mcp_call", "name": "search_unsloth_kb"}},
+            {
+                "type": "response.completed",
+                "response": {
+                    "model": "chatgpt/gpt-6-luna",
+                    "status": "completed",
+                    "output": [{
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": json_final, "annotations": []}],
+                    }],
+                    "usage": {"input_tokens": 1200, "output_tokens": 400, "total_tokens": 1600},
+                },
+            },
+        ]
+        resposta_stream.iter_lines.return_value = [
+            "data: " + json.dumps(evento, ensure_ascii=False) for evento in eventos
+        ] + ["data: [DONE]"]
+
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+        ):
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.stream.return_value.__enter__.return_value = resposta_stream
+            resultado, modelo = fila_pipeline._chamar_ia(
+                "Gere o DFD em JSON conforme o schema.",
+                "chatgpt/gpt-6-luna",
+                response_format=schema,
+                reasoning_effort="high",
+                mcp_knowledge_base=True,
+                system_prompt="Consulte a knowledge base legislativa quando pertinente.",
+            )
+
+        chamada = cliente.stream.call_args
+        self.assertEqual(chamada.args[0], "POST")
+        self.assertEqual(chamada.args[1], "https://servidor.test/litellm/v1/responses")
+        payload = chamada.kwargs["json"]
+        self.assertTrue(payload["stream"])
+        self.assertEqual(payload["model"], "chatgpt/gpt-6-luna")
+        self.assertEqual(payload["instructions"], "Consulte a knowledge base legislativa quando pertinente.")
+        self.assertEqual(payload["input"], "Gere o DFD em JSON conforme o schema.")
+        self.assertEqual(payload["reasoning"], {"effort": "high"})
+        self.assertEqual(payload["tools"], [{
+            "type": "mcp",
+            "server_label": "unsloth_kb",
+            "server_url": "litellm_proxy/mcp/unsloth_kb",
+            "require_approval": "never",
+        }])
+        self.assertEqual(payload["text"], {
+            "format": {
+                "type": "json_schema",
+                "name": "documento_dfd",
+                "strict": True,
+                "schema": schema["json_schema"]["schema"],
+            }
+        })
+        self.assertNotIn("response_format", payload)
+        self.assertEqual(resultado, {"DFD": {"OBJETO": "Aquisição de materiais"}})
+        self.assertEqual(modelo, "chatgpt/gpt-6-luna")
+
+    def test_chatgpt_usa_web_search_e_mcp_na_mesma_responses_stream(self):
+        resposta_stream = MagicMock()
+        resposta_stream.status_code = 200
+        resposta_stream.iter_lines.return_value = [
+            "data: " + json.dumps({
+                "type": "response.completed",
+                "response": {
+                    "model": "chatgpt/gpt-6-luna",
+                    "status": "completed",
+                    "output": [{
+                        "type": "message",
+                        "content": [{
+                            "type": "output_text",
+                            "text": "A análise jurídica foi confrontada com fontes oficiais.",
+                            "annotations": [{
+                                "type": "url_citation",
+                                "title": "Lei nº 14.133/2021",
+                                "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm",
+                            }],
+                        }],
+                    }],
+                    "usage": {"input_tokens": 1200, "output_tokens": 300, "total_tokens": 1500},
+                },
+            }, ensure_ascii=False),
+            "data: [DONE]",
+        ]
+        with (
+            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
+            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
+            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "chat"}),
+            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
+        ):
+            cliente = cliente_http.return_value.__enter__.return_value
+            cliente.stream.return_value.__enter__.return_value = resposta_stream
+            resultado, modelo = fila_pipeline._chamar_ia(
+                "Pesquise a habilitação para o objeto informado.",
+                "chatgpt/gpt-6-luna",
+                reasoning_effort="high",
+                web_search=True,
+                mcp_knowledge_base=True,
+                retornar_texto=True,
+            )
+
+        chamada = cliente.stream.call_args
+        self.assertEqual(chamada.args[0], "POST")
+        self.assertEqual(chamada.args[1], "https://servidor.test/litellm/v1/responses")
+        payload = chamada.kwargs["json"]
+        self.assertTrue(payload["stream"])
         self.assertEqual(payload["tools"], [
             {"type": "web_search"},
             {
@@ -282,77 +419,32 @@ class TestLiteLLMFila(unittest.TestCase):
         ])
         self.assertEqual(payload["tool_choice"], "auto")
         self.assertEqual(payload["reasoning"], {"effort": "high"})
-        self.assertEqual(payload["input"], "pesquise a legislação aplicável")
-        self.assertIn("Lei de Licitações", resultado["PESQUISA"])
-        self.assertIn("https://www.planalto.gov.br/lei", resultado["PESQUISA"])
-        self.assertEqual(modelo, "gpt-6.2-astra")
-
-    def test_chatgpt_usa_web_search_e_consulta_mcp_pelo_gateway_antes_da_responses(self):
-        resposta_mcp = self._resposta()
-        resposta_mcp.json.return_value = {
-            "choices": [{
-                "message": {
-                    "content": "A Lei nº 14.133/2021, art. 18, trata da fase preparatória."
-                }
-            }],
-            "model": "chatgpt/gpt-6-luna",
-        }
-        resposta_responses = self._resposta()
-        resposta_responses.json.return_value = {
-            "model": "chatgpt/gpt-6-luna",
-            "status": "completed",
-            "output": [{
-                "type": "message",
-                "content": [{
-                    "type": "output_text",
-                    "text": "A análise jurídica foi confrontada com fontes oficiais.",
-                    "annotations": [{
-                        "type": "url_citation",
-                        "title": "Lei nº 14.133/2021",
-                        "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm",
-                    }],
-                }],
-            }],
-        }
-        with (
-            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
-            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
-            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
-            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
-        ):
-            cliente = cliente_http.return_value.__enter__.return_value
-            cliente.post.side_effect = [resposta_mcp, resposta_responses]
-            resultado, modelo = fila_pipeline._chamar_ia(
-                "Pesquise a habilitação para o objeto informado.",
-                "chatgpt/gpt-6-luna",
-                reasoning_effort="high",
-                web_search=True,
-                mcp_knowledge_base=True,
-                retornar_texto=True,
-            )
-
-        chamadas = cliente.post.call_args_list
-        self.assertEqual(len(chamadas), 2)
-        self.assertTrue(chamadas[0].args[0].endswith("/chat/completions"))
-        payload_mcp = chamadas[0].kwargs["json"]
-        self.assertEqual(payload_mcp["tools"], [{
-            "type": "mcp",
-            "server_label": "unsloth_kb",
-            "server_url": "litellm_proxy/mcp/unsloth_kb",
-            "require_approval": "never",
-        }])
-        self.assertEqual(payload_mcp["tool_choice"], "auto")
-        self.assertEqual(payload_mcp["reasoning_effort"], "high")
-        self.assertIn("list_unsloth_knowledge_bases", payload_mcp["messages"][0]["content"])
-
-        self.assertTrue(chamadas[1].args[0].endswith("/responses"))
-        payload_responses = chamadas[1].kwargs["json"]
-        self.assertEqual(payload_responses["tools"], [{"type": "web_search"}])
-        self.assertNotIn("mcp", json.dumps(payload_responses["tools"]))
-        self.assertEqual(payload_responses["reasoning"], {"effort": "high"})
-        self.assertIn("Lei nº 14.133/2021, art. 18", payload_responses["input"])
-        self.assertIn("https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm", resultado["PESQUISA"])
+        self.assertEqual(payload["input"], "Pesquise a habilitação para o objeto informado.")
+        self.assertEqual(
+            resultado["PESQUISA"],
+            "A análise jurídica foi confrontada com fontes oficiais.\n\nFontes consultadas:\n"
+            "- [Lei nº 14.133/2021](https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm)",
+        )
         self.assertEqual(modelo, "chatgpt/gpt-6-luna")
+
+
+    def test_responses_stream_sem_evento_terminal_retorna_erro_retentavel(self):
+        resposta_stream = MagicMock()
+        resposta_stream.status_code = 200
+        resposta_stream.iter_lines.return_value = [
+            'data: {"type":"response.output_text.delta","delta":"trecho parcial"}',
+            "data: [DONE]",
+        ]
+        cliente = MagicMock()
+        cliente.stream.return_value.__enter__.return_value = resposta_stream
+
+        with self.assertRaisesRegex(fila_pipeline.ErroRetentavel, "response.completed/response.incomplete"):
+            fila_pipeline._post_ia_responses_stream(
+                cliente,
+                "https://servidor.test/litellm/v1/responses",
+                headers={"Authorization": "Bearer chave-virtual"},
+                payload={"model": "chatgpt/gpt-6-luna", "input": "prompt"},
+            )
 
     def test_modelo_sem_busca_nativa_nao_chama_servico_externo(self):
         with (
