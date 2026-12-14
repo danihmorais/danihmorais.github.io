@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import fila_pipeline_unificado as pipeline
+import pipeline_prompts
 from fila_pipeline import ErroPermanente, _substituir_contextos
 
 JOB_ID = "d" * 32
@@ -201,6 +202,18 @@ class TestChavesPermitidasDaIA(unittest.TestCase):
 
 
 class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
+    def test_pipeline_define_temperature_1_para_geracao_dfd_etp_tr(self):
+        dados = pipeline_prompts.montar_pipeline({})["__LICITA_PIPELINE__"]
+        etapas = {etapa["id"]: etapa for etapa in dados["etapas"]}
+
+        for etapa_id in ("GERACAO_DFD", "GERACAO_ETP", "GERACAO_TR"):
+            with self.subTest(etapa=etapa_id):
+                self.assertEqual(etapas[etapa_id]["temperature"], 1.0)
+
+        for etapa_id in ("REVISAO_DFD", "REVISAO_ETP", "REVISAO_TR"):
+            with self.subTest(etapa=etapa_id):
+                self.assertEqual(etapas[etapa_id]["temperature"], 0.1)
+
     def test_auditoria_de_marcas_usa_schema_estrito_sem_pesquisa_ou_raciocinio(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("auditoria_marcas")
         self.assertNotIn("reasoning_effort", opcoes)
