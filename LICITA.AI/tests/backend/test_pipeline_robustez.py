@@ -212,7 +212,17 @@ class TestFerramentasEmEtapasMecanicas(unittest.TestCase):
 
         for etapa_id in ("REVISAO_DFD", "REVISAO_ETP", "REVISAO_TR"):
             with self.subTest(etapa=etapa_id):
-                self.assertEqual(etapas[etapa_id]["temperature"], 0.1)
+                self.assertEqual(etapas[etapa_id]["temperature"], 1.0)
+
+    def test_falha_usa_a_ultima_etapa_realmente_em_execucao(self):
+        job = {
+            "current_stage": "GERACAO_DFD",
+            "stage_history": [
+                {"stage": "GERACAO_DFD", "status": "completed", "ended_at": "2026-12-14T10:00:00+00:00"},
+                {"stage": "REVISAO_DFD", "status": "processing"},
+            ],
+        }
+        self.assertEqual(pipeline._identificar_etapa_em_execucao(job), "REVISAO_DFD")
 
     def test_auditoria_de_marcas_usa_schema_estrito_sem_pesquisa_ou_raciocinio(self):
         opcoes = pipeline._opcoes_chamada_ia_etapa("auditoria_marcas")
