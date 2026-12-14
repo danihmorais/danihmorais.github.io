@@ -794,7 +794,7 @@ def _gerar_documentos_e_enviar(job: dict, dados_usuario: dict, dados_ia_final: d
     temp_root = generated_path.parent
     artifact_path = _artifact_path(job["job_id"])
     try:
-        verificacao = verificar_documentos_gerados(generated_path, dados_usuario)
+        verificacao = verificar_documentos_gerados(generated_path, dados_usuario, job.get("avisos_densidade_documental"))
         job["verificacao_documental"] = verificacao
         _write_json(_job_path(job["job_id"], ".processing"), job)
         if not verificacao.get("ok", False):
@@ -1067,7 +1067,7 @@ def _process_email_only_retry(job: dict) -> None:
     temp_root = generated_path.parent
     artifact_path = _artifact_path(job["job_id"])
     try:
-        verificacao = verificar_documentos_gerados(generated_path, dados_usuario)
+        verificacao = verificar_documentos_gerados(generated_path, dados_usuario, job.get("avisos_densidade_documental"))
         job["verificacao_documental"] = verificacao
         _write_json(_job_path(job["job_id"], ".processing"), job)
         if not verificacao.get("ok", False):
