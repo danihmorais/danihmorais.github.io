@@ -77,6 +77,21 @@ class TestSubstituirContextos(unittest.TestCase):
         self.assertIn("__LICITA_PIPE_DESCONHECIDO__", resultado)
 
 
+class TestLimitePromptChars(unittest.TestCase):
+    def test_limite_padrao_e_150_mil_caracteres(self):
+        with patch.dict(pipeline.os.environ):
+            pipeline.os.environ.pop("LICITA_QUEUE_MAX_PROMPT_CHARS", None)
+            self.assertEqual(pipeline.limite_prompt_chars(), 150_000)
+
+    def test_limite_configurado_abaixo_do_teto_e_respeitado(self):
+        with patch.dict(pipeline.os.environ, {"LICITA_QUEUE_MAX_PROMPT_CHARS": "140000"}):
+            self.assertEqual(pipeline.limite_prompt_chars(), 140_000)
+
+    def test_limite_configurado_nao_ultrapassa_teto_seguro(self):
+        with patch.dict(pipeline.os.environ, {"LICITA_QUEUE_MAX_PROMPT_CHARS": "170000"}):
+            self.assertEqual(pipeline.limite_prompt_chars(), 150_000)
+
+
 class TestChamarIaFalhasDeRede(unittest.TestCase):
     def _chamar(self, erro):
         with (
