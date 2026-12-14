@@ -362,7 +362,7 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(captura["model"], "modelo-teste")
         self.assertNotIn("enable_thinking", captura)
-        self.assertEqual(captura["temperature"], 0.0)
+        self.assertEqual(captura["temperature"], 1.0)
         self.assertEqual(captura["response_format"]["type"], "json_schema")
         self.assertEqual(captura["response_format"]["json_schema"]["strict"], True)
         self.assertEqual(captura["messages"][0]["role"], "system")
@@ -580,6 +580,30 @@ class LicitaBackendTests(unittest.TestCase):
 
         self.assertEqual(bloqueado.status_code, 429)
         self.assertIn("limite de solicitações", bloqueado.json()["detail"].lower())
+
+    def test_status_da_fila_retorna_etapa_que_causou_a_falha(self):
+        from unittest.mock import patch
+
+        job_id = "e" * 32
+        job = {
+            "job_id": job_id,
+            "status_token": "token-status",
+            "status": "failed",
+            "current_stage": "REVISAO_DFD",
+            "failed_stage": "REVISAO_DFD",
+        }
+        with (
+            patch.object(main, "get_job", return_value=job),
+            patch.object(main, "_queue_position", return_value=(None, None)),
+            TestClient(app) as client,
+        ):
+            response = client.get(
+                f"/api/fila/{job_id}",
+                headers={"X-Status-Token": "token-status"},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["failed_stage"], "REVISAO_DFD")
 
     def test_endpoint_rejeita_job_id_invalido(self):
         with TestClient(app) as client:
