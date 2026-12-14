@@ -279,6 +279,32 @@ class FilaTests(unittest.TestCase):
             "Os licitantes deverão entregar amostras em até 7 dias úteis.",
         )
 
+
+    def test_gerar_zip_remove_numeracao_escrita_pela_ia_nas_obrigacoes(self):
+        modificacoes = self._modificacoes_de_gerar_zip(
+            {},
+            {
+                "OBRIGACOES_CONTRATADA": (
+                    "1. Entregar os materiais conforme as especificações aprovadas.\\n"
+                    "2) Comunicar imediatamente qualquer ocorrência relevante.\\n"
+                    "(3) Corrigir falhas identificadas pela fiscalização.\\n"
+                    "IV - Manter os registros necessários à comprovação da execução.\\n"
+                    "Item 5: Apresentar os documentos de recebimento.\\n"
+                    "**6.** Cumprir as condições estabelecidas no Termo de Referência."
+                )
+            },
+        )
+        esperado = (
+            "Entregar os materiais conforme as especificações aprovadas.\\n"
+            "Comunicar imediatamente qualquer ocorrência relevante.\\n"
+            "Corrigir falhas identificadas pela fiscalização.\\n"
+            "Manter os registros necessários à comprovação da execução.\\n"
+            "Apresentar os documentos de recebimento.\\n"
+            "Cumprir as condições estabelecidas no Termo de Referência."
+        )
+        self.assertEqual(modificacoes["{{OBRIGACOES_CONTRATADA}}"], esperado)
+        self.assertEqual(modificacoes["{{OBRIG_CONTRATADA}}"], esperado)
+
     def test_remove_barras_soltas_no_fim_dos_paragrafos_sem_alterar_barras_legitimas(self):
         texto = (
             "Primeiro parágrafo. /\n"
