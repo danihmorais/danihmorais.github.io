@@ -149,8 +149,9 @@ class TestFilaPipeline(unittest.TestCase):
         self.assertNotIn("{{ITENS}}", resumo)
         self.assertNotIn("LOTES_DADOS", resumo)
         self.assertEqual(resumo["RESUMO_ITENS"]["quantidade_total_de_itens"], 250)
-        self.assertEqual(len(resumo["RESUMO_ITENS"]["itens_exemplificativos"]), 30)
-        self.assertEqual(resumo["RESUMO_ITENS"]["itens_exemplificativos"][-1]["numero"], "250")
+        self.assertEqual(len(resumo["RESUMO_ITENS"]["itens"]), 250)
+        self.assertEqual(resumo["RESUMO_ITENS"]["itens"][-1]["numero"], "250")
+        self.assertTrue(resumo["RESUMO_ITENS"]["descricoes_completas_no_limite_de_160_caracteres"])
         self.assertEqual(resumo["RESUMO_ITENS"]["distribuicao_por_unidade"]["UN"]["itens"], 125)
         self.assertEqual(resumo["LOTES_RESUMO"]["quantidade_total_de_lotes"], 25)
         self.assertNotIn('"valor":', serializado)
@@ -970,6 +971,7 @@ class TestPipelineUnificado(unittest.TestCase):
             }
 
             with (
+                patch.dict("os.environ", {"LICITA_MODELO_GERACAO": "modelo-configurado"}),
                 patch.object(pipeline, "_job_path", side_effect=caminho_job),
                 patch.object(pipeline, "_artifact_path", side_effect=caminho_artifact),
                 patch.object(pipeline, "_write_json"),
@@ -980,7 +982,7 @@ class TestPipelineUnificado(unittest.TestCase):
             ):
                 pipeline._process_pipeline(job)
 
-        self.assertEqual(chamadas_modelo, ["auto", "modelo-resolvido"])
+        self.assertEqual(chamadas_modelo, ["modelo-configurado", "modelo-resolvido"])
         self.assertEqual(job["status"], "sent")
         self.assertEqual(job["dados_ia"]["VALOR_ESTIMADO_APROXIMADO"], "R$ 2.469,12")
         enviar_email.assert_called_once()
@@ -1027,10 +1029,12 @@ class TestPipelineUnificado(unittest.TestCase):
                 },
             }
             with (
+                patch.dict("os.environ", {"LICITA_MODELO_GERACAO": "modelo-configurado"}),
                 patch.object(pipeline, "_job_path", side_effect=lambda _id, suffix="": raiz / f"{_id}{suffix}.json"),
                 patch.object(pipeline, "_artifact_path", side_effect=lambda _id: raiz / f"{_id}.artifact.zip"),
                 patch.object(pipeline, "_write_json"),
                 patch.object(pipeline, "_chamar_ia", side_effect=chamar_ia),
+                patch.object(pipeline, "_campos_abaixo_da_meta", return_value={}),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
                 patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}),
                 patch.object(pipeline, "_enviar_email"),
@@ -1206,11 +1210,13 @@ class TestMontagemDiretaWorker(unittest.TestCase):
             }
 
             with (
+                patch.dict("os.environ", {"LICITA_MODELO_GERACAO": "modelo-configurado"}),
                 patch.object(pipeline, "QUEUE_DIR", raiz),
                 patch.object(pipeline, "_job_path", side_effect=lambda _id, suffix="": raiz / f"{_id}{suffix}.json"),
                 patch.object(pipeline, "_artifact_path", side_effect=lambda _id: raiz / f"{_id}.artifact.zip"),
                 patch.object(pipeline, "_write_json", side_effect=gravar_json),
                 patch.object(pipeline, "_chamar_ia", side_effect=chamar_ia) as chamar,
+                patch.object(pipeline, "_campos_abaixo_da_meta", return_value={}),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
                 patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}) as montar,
                 patch.object(pipeline, "_enviar_email") as enviar,

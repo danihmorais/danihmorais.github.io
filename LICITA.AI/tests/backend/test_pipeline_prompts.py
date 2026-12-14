@@ -146,7 +146,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertEqual(sistema_descricao, MELHORIA_DESCRICAO_SYSTEM_PROMPT)
         self.assertEqual(temperatura_descricao, 1.0)
         self.assertIn("quantidade", MELHORIA_DESCRICAO_SYSTEM_PROMPT)
-        self.assertIn("Não invente fatos", REGRAS_GERAIS_SYSTEM_PROMPT)
+        self.assertIn("É proibido inventar fatos", REGRAS_GERAIS_SYSTEM_PROMPT)
 
     def test_ata_de_registro_de_precos_e_aplicada_a_bens_e_servicos(self):
         dados = self.dados_base()
@@ -178,17 +178,21 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("não exija atestado como regra", por_id["GERACAO_ETP"])
         self.assertNotIn("QUALIFICACAO_TECNICA", por_id["GERACAO_TR"])
         self.assertIn("deveres concretos e fiscalizáveis", por_id["GERACAO_TR"])
-        self.assertIn("JUSTIFICATIVA: 4 a 10", por_id["GERACAO_DFD"])
-        self.assertIn("ESTIMATIVA_QUANTIDADES: 1 a 2", por_id["GERACAO_DFD"])
-        self.assertIn("RESULTADOS_ESPERADOS: 3 a 4", por_id["GERACAO_DFD"])
-        self.assertIn("MERCADO: 5 a 10", por_id["GERACAO_ETP"])
-        self.assertIn("SOLUCAO: 5 a 8", por_id["GERACAO_ETP"])
-        self.assertIn("GARANTIAS_ETP: 3 a 5", por_id["GERACAO_ETP"])
-        self.assertIn("EXECUCAO: 4 a 6", por_id["GERACAO_TR"])
-        self.assertIn("OBRIGACOES_CONTRATADA: 10 a 30", por_id["GERACAO_TR"])
-        self.assertNotIn("VISTORIA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
-        self.assertNotIn("AMOSTRA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
-        self.assertNotIn("AMOSTRA_TR: 4 a 5", por_id["GERACAO_TR"])
+        self.assertIn("JUSTIFICATIVA: no mínimo 6 parágrafo(s)", por_id["GERACAO_DFD"])
+        self.assertIn("pelo menos 90 palavras", por_id["GERACAO_DFD"])
+        self.assertIn("ESTIMATIVA_QUANTIDADES: no mínimo 2 parágrafo(s)", por_id["GERACAO_DFD"])
+        self.assertIn("RESULTADOS_ESPERADOS: no mínimo 3 parágrafo(s)", por_id["GERACAO_DFD"])
+        self.assertIn("MERCADO: no mínimo 7 parágrafo(s)", por_id["GERACAO_ETP"])
+        self.assertIn("cada parágrafo com pelo menos 100 palavras", por_id["GERACAO_ETP"])
+        self.assertIn("SOLUCAO: no mínimo 6 parágrafo(s)", por_id["GERACAO_ETP"])
+        self.assertIn("GARANTIAS_ETP: no mínimo 3 parágrafo(s)", por_id["GERACAO_ETP"])
+        self.assertIn("EXECUCAO: no mínimo 5 parágrafo(s)", por_id["GERACAO_TR"])
+        self.assertIn("OBRIGACOES_CONTRATADA: de 10 a 30 itens", por_id["GERACAO_TR"])
+        self.assertIn("cada um com 25 a 40 palavras", por_id["GERACAO_TR"])
+        self.assertIn("VISTORIA_ETP: no mínimo 1 parágrafo(s)", por_id["GERACAO_ETP"])
+        self.assertIn("AMOSTRA_ETP: no mínimo 1 parágrafo(s)", por_id["GERACAO_ETP"])
+        self.assertNotIn("AMOSTRA_TR: de 4 a 5", por_id["GERACAO_TR"])
+        self.assertNotIn("AMOSTRA_TR: no mínimo 4", por_id["REVISAO_TR"])
 
     def test_modalidade_dispensa_e_diretriz_de_vistoria_sem_contradicao(self):
         dados = self.dados_base()
@@ -208,7 +212,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
 
         self.assertIn("VISTORIA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
         self.assertIn("AMOSTRA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
-        self.assertIn("AMOSTRA_TR: 4 a 5", por_id["GERACAO_TR"])
+        self.assertIn("AMOSTRA_TR: no mínimo 4 parágrafo(s)", por_id["GERACAO_TR"])
 
 
     def test_campos_e_instrucoes_nao_sao_concatenados_ao_prompt(self):
