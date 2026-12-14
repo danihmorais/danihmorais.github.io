@@ -31,7 +31,7 @@ PLACEHOLDER_RE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 _NUMERACAO_OBRIGACOES_RE = re.compile(
     r"^[ \t]*(?:(?:\*\*|__)?(?:\(\s*\d{1,3}\s*\)|\d{1,3}(?:\.\d{1,3})*[.)]|\d{1,3}\s*[-–—:]|"
     r"[IVXLCDM]{1,8}[.)]|[IVXLCDM]{1,8}\s*[-–—:]|"
-    r"(?:item|obrigação)\s+(?:n[ºo.]?\s*)?\d{1,3}[.)\-–—:]?)(?:\*\*|__)?[ \t]+",
+    r"(?:item|obriga(?:ção|ções))\s+(?:n[ºo.]?\s*)?\d{1,3}[.)\-–—:]?)(?:\*\*|__)?[ \t]+",
     re.IGNORECASE,
 )
 QUEUE_DIR = Path(os.getenv("LICITA_QUEUE_DIR", str(Path.home() / ".local" / "share" / "licita-ai" / "fila"))).expanduser()
