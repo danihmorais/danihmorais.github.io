@@ -304,7 +304,7 @@ class TestAuditoriaMarcasEmLotes(unittest.TestCase):
         }
         lotes_recebidos = []
 
-        def chamar_ia(prompt, model, temperature=0.3, **opcoes):
+        def chamar_ia(prompt, model, temperature=1.0, **opcoes):
             bloco = prompt.split("DADOS DA CONTRATAÇÃO:\n", 1)[1]
             dados_prompt = json.loads(bloco)
             lote = json.loads(dados_prompt["{{ITENS}}"])
