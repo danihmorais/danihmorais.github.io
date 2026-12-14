@@ -56,6 +56,231 @@ def _campos_documento(
     return tuple(campos)
 
 
+# Fonte única de requisitos de extensão: o prompt e a validação do backend consomem
+# estas mesmas metas para evitar divergência entre o que se solicita e o que se aceita.
+ESPEC_CAMPOS = {
+    "DFD": {
+        "JUSTIFICATIVA": {
+            "min_paragrafos": 6,
+            "min_palavras_paragrafo": 90,
+            "roteiro": [
+                "contexto institucional e atribuições da secretaria demandante",
+                "problema concreto e necessidade administrativa ligados ao objeto",
+                "público atendido e serviços públicos afetados",
+                "consequências administrativas e operacionais da não contratação",
+                "alinhamento ao planejamento, ao PAC e ao art. 18 da Lei nº 14.133/2021, conforme os dados",
+                "interesse público, economicidade e continuidade administrativa",
+            ],
+        },
+        "ESTIMATIVA_QUANTIDADES": {
+            "min_paragrafos": 2,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "necessidade que origina as quantidades e unidades solicitadas",
+                "memória de cálculo, fontes, período de referência e premissas efetivamente disponíveis",
+            ],
+        },
+        "RESULTADOS_ESPERADOS": {
+            "min_paragrafos": 3,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "entregas ou resultados diretamente relacionados ao objeto",
+                "efeitos esperados sobre a prestação do serviço público e os usuários",
+                "critérios qualitativos ou indicadores verificáveis, sem inventar metas numéricas",
+            ],
+        },
+    },
+    "ETP": {
+        "SUBCONTRATACAO_ETP": {
+            "min_paragrafos": 1,
+            "min_palavras_paragrafo": 70,
+            "roteiro": ["decisão sobre subcontratação, fundamento técnico, riscos e proporcionalidade"],
+        },
+        "ME_EPP_ETP": {
+            "min_paragrafos": 3,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "enquadramento jurídico à luz da LC nº 123/2006 e do valor/objeto informado",
+                "análise de exclusividade, cota reservada ou ampla concorrência conforme os dados",
+                "efeitos da decisão sobre competitividade, parcelamento e participação empresarial",
+            ],
+        },
+        "JUSTIFICATIVA_PAC": {
+            "min_paragrafos": 1,
+            "min_palavras_paragrafo": 70,
+            "roteiro": ["situação do objeto no planejamento, providência adotada e motivação baseada nos dados"],
+        },
+        "MERCADO": {
+            "min_paragrafos": 7,
+            "min_palavras_paragrafo": 100,
+            "roteiro": [
+                "delimitação da necessidade e dos requisitos funcionais da solução",
+                "alternativa de atendimento por aquisição, locação, serviço ou outra forma pertinente",
+                "pluralidade de soluções e práticas usuais de mercado compatíveis com o objeto",
+                "vantagens e limitações técnicas das alternativas consideradas",
+                "impactos operacionais, logísticos, de manutenção e de ciclo de vida",
+                "riscos, dependências e condições que afetam a escolha",
+                "justificativa comparativa da solução mais adequada, distinguindo fatos de premissas gerais",
+            ],
+        },
+        "SOLUCAO": {
+            "min_paragrafos": 6,
+            "min_palavras_paragrafo": 100,
+            "roteiro": [
+                "descrição integrada da solução e sua aderência à necessidade",
+                "componentes, entregas e condições essenciais do ciclo de vida",
+                "implantação, fornecimento ou prestação e articulação operacional",
+                "suporte, manutenção, assistência e garantias quando pertinentes",
+                "compatibilidade, continuidade, riscos e medidas de mitigação",
+                "justificativa da escolha em relação às alternativas de mercado",
+            ],
+        },
+        "CRITERIOS_SUSTENTABILIDADE": {
+            "min_paragrafos": 3,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "impactos ambientais relevantes associados ao objeto",
+                "durabilidade, eficiência no uso de recursos e logística reversa quando aplicáveis",
+                "descarte, destinação final e meios proporcionais de verificação",
+            ],
+        },
+        "PROVIDENCIAS_CONT": {
+            "min_paragrafos": 3,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "providências prévias à contratação e organização dos responsáveis",
+                "capacitação, gestão e fiscalização necessárias à execução",
+                "controles, recebimento, tratamento de ocorrências e mitigação de riscos",
+            ],
+        },
+        "CORRELATAS_INTER": {
+            "min_paragrafos": 1,
+            "min_palavras_paragrafo": 70,
+            "roteiro": ["relações com contratações, estruturas ou serviços existentes e seus efeitos na execução"],
+        },
+        "JUSTIFICATIVA_ESTIMATIVA": {
+            "min_paragrafos": 2,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "metodologia e fontes utilizadas para formar a estimativa",
+                "premissas, limitações e tratamento dos dados, sem reproduzir preços unitários ou subtotais",
+            ],
+        },
+        "GARANTIAS_ETP": {
+            "min_paragrafos": 3,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "necessidade de garantia contratual ou motivação para sua dispensa",
+                "garantia de proposta, quando cabível, e efeitos sobre a competitividade",
+                "assistência técnica, garantia do produto/serviço e riscos cobertos",
+            ],
+        },
+        "VISTORIA_ETP": {
+            "min_paragrafos": 1,
+            "min_palavras_paragrafo": 70,
+            "roteiro": ["necessidade ou dispensa da vistoria, nexo com o objeto e proporcionalidade"],
+        },
+        "AMOSTRA_ETP": {
+            "min_paragrafos": 1,
+            "min_palavras_paragrafo": 70,
+            "roteiro": ["necessidade ou dispensa da amostra, riscos avaliados e critérios objetivos"],
+        },
+        "PARCELAMENTO": {
+            "min_paragrafos": 3,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "viabilidade técnica de divisão do objeto e autonomia das parcelas",
+                "efeitos sobre competitividade, economia de escala e gestão contratual",
+                "motivação da adjudicação por item, lote ou global à luz dos dados",
+            ],
+        },
+        "CONCLUSAO": {
+            "min_paragrafos": 3,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "síntese da necessidade, adequação da solução e atendimento dos requisitos",
+                "viabilidade técnica, econômica e administrativa e riscos remanescentes",
+                "providências pendentes e conclusão motivada sobre o prosseguimento",
+            ],
+        },
+    },
+    "TR": {
+        "OBRIGACOES_CONTRATADA": {
+            "min_itens": 10,
+            "max_itens": 30,
+            "min_palavras_item": 25,
+            "max_palavras_item": 40,
+            "roteiro": [
+                "deveres específicos do objeto e das entregas",
+                "padrões de qualidade e documentação que possam ser conferidos",
+                "comunicação de ocorrências, correção de falhas e cooperação com a fiscalização",
+                "critérios objetivos de comprovação do cumprimento de cada obrigação",
+            ],
+        },
+        "GARANTIAS_TR": {
+            "min_paragrafos": 2,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "prazo, abrangência e condições da garantia efetivamente prevista",
+                "acionamento, atendimento, correção e responsabilidades durante a garantia",
+            ],
+        },
+        "EXECUCAO": {
+            "min_paragrafos": 5,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "forma de início da execução e emissão das ordens pertinentes",
+                "sequência operacional das entregas ou atividades",
+                "prazos e condições informados para execução e atendimento",
+                "recebimento, conferência, fiscalização e critérios de aceite",
+                "tratamento de desconformidades, correção e registro das ocorrências",
+            ],
+        },
+        "LOCAL": {
+            "min_paragrafos": 1,
+            "min_palavras_paragrafo": 60,
+            "roteiro": ["local e condições de entrega/execução, sem criar endereço ou horário não informado"],
+        },
+        "AMOSTRA_TR": {
+            "min_paragrafos": 4,
+            "min_palavras_paragrafo": 80,
+            "roteiro": [
+                "momento, prazo e forma de apresentação conforme os dados",
+                "responsáveis, local e procedimento de avaliação",
+                "critérios técnicos objetivos de aprovação ou rejeição",
+                "registro do resultado, consequências e convocação subsequente",
+            ],
+        },
+    },
+}
+
+
+def _instrucoes_densidade_documento(nome: str, campos: tuple[str, ...] | list[str] | None = None) -> str:
+    """Gera as instruções de extensão diretamente da fonte usada pelo validador."""
+    especificacoes = ESPEC_CAMPOS.get(nome, {})
+    ativos = set(campos) if campos is not None else set(especificacoes)
+    instrucoes = []
+    for campo, especificacao in especificacoes.items():
+        if campo not in ativos:
+            continue
+        roteiro = "; ".join(especificacao.get("roteiro", []))
+        if "min_itens" in especificacao:
+            instrucoes.append(
+                f"{campo}: de {especificacao['min_itens']} a {especificacao['max_itens']} itens, "
+                f"cada um com {especificacao['min_palavras_item']} a {especificacao['max_palavras_item']} palavras. "
+                f"Roteiro: {roteiro}."
+            )
+        else:
+            instrucoes.append(
+                f"{campo}: no mínimo {especificacao['min_paragrafos']} parágrafo(s), "
+                f"cada parágrafo com pelo menos {especificacao['min_palavras_paragrafo']} palavras, "
+                f"separados por uma linha em branco. Roteiro, na ordem indicada: {roteiro}."
+            )
+    return "\n".join(instrucoes)
+
+
+
+
 _FASE_PREPARATORIA_SYSTEM_PROMPT = "\n\n".join([
     "Você é um especialista sênior em planejamento de contratações públicas brasileiras. Use a pesquisa web e a consulta de habilitação já incorporadas ao contexto, sem repetir a pesquisa web nesta etapa. Você também dispõe da knowledge base legislativa do servidor MCP unsloth_kb: consulte list_unsloth_knowledge_bases para identificar bases e escopos e, quando a fundamentação jurídica ou normativa do documento exigir, use search_unsloth_kb com consultas específicas sobre o objeto e sobre a etapa documental atual (DFD, ETP ou TR). Confronte os resultados com os dados do processo e as referências fornecidas; diferencie texto legal, orientação e entendimento. Não invente dispositivos, números de artigos, trechos, vigência ou resultados. Se a base estiver indisponível ou não trouxer evidência útil, declare a limitação no raciocínio de elaboração e não afirme que a consultou.",
     REGRAS_GERAIS_SYSTEM_PROMPT,
@@ -139,6 +364,26 @@ def _json_schema_fase_preparatoria(
             },
         },
     }
+
+
+def _json_schema_expansao_documento(nome: str, campos: list[str] | tuple[str, ...]) -> dict:
+    """Schema estrito restrito aos campos que precisam ser aprofundados."""
+    permitidos = set(_campos_documento(nome))
+    campos = list(dict.fromkeys(campos))
+    if nome not in _FASE_PREPARATORIA_CAMPOS or not campos or any(campo not in permitidos for campo in campos):
+        raise ErroPermanente("Campos inválidos para expansão documental.")
+    return _response_format_estrito(
+        "expansao_" + nome.casefold(),
+        {
+            "type": "object",
+            "properties": {
+                campo: _schema_campo_documento(campo, exigir_texto=True)
+                for campo in campos
+            },
+            "required": campos,
+            "additionalProperties": False,
+        },
+    )
 
 
 def _json_schema_documento(
