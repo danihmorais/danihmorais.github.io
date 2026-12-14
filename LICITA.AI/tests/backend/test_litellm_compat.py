@@ -327,6 +327,7 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertEqual(chamada.args[0], "https://servidor.test/litellm/v1/responses")
         payload = chamada.kwargs["json"]
         self.assertFalse(payload["stream"])
+        self.assertFalse(payload["store"])
         self.assertEqual(payload["model"], "chatgpt/gpt-6-luna")
         self.assertEqual(payload["instructions"], "Consulte a knowledge base legislativa quando pertinente.")
         self.assertEqual(payload["input"], "Gere o DFD em JSON conforme o schema.")
@@ -393,6 +394,7 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertEqual(chamada.args[0], "https://servidor.test/litellm/v1/responses")
         payload = chamada.kwargs["json"]
         self.assertFalse(payload["stream"])
+        self.assertFalse(payload["store"])
         self.assertEqual(payload["tools"], [
             {"type": "web_search"},
             {

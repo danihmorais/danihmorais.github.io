@@ -1076,6 +1076,8 @@ def _chamar_ia(
             endpoint = "responses"
             if mcp_knowledge_base:
                 payload["stream"] = False
+                if modelo.casefold().startswith("chatgpt/"):
+                    payload["store"] = False
         else:
             endpoint = "chat/completions"
 
