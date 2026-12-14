@@ -158,6 +158,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("memória metodológica", por_id["GERACAO_DFD"])
         self.assertIn("Profundidade mínima do ETP", por_id["GERACAO_ETP"])
         self.assertIn("Justifique o Pregão Eletrônico", por_id["GERACAO_ETP"])
+        self.assertIn("JUSTIFICATIVA_MODALIDADE", por_id["GERACAO_ETP"])
+        self.assertIn("JUSTIFICATIVA_CRITERIOS", por_id["GERACAO_ETP"])
+        self.assertIn("vantagens positivas", por_id["GERACAO_ETP"])
         self.assertIn("alternativas e soluções viáveis", por_id["GERACAO_ETP"])
         self.assertIn("Profundidade mínima do TR", por_id["GERACAO_TR"])
         self.assertIn("array JSON", por_id["GERACAO_TR"])
@@ -190,8 +193,25 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         etapas = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
         por_id = {etapa["id"]: etapa["prompt"] for etapa in etapas}
         self.assertIn("Justifique a contratação direta", por_id["GERACAO_ETP"])
+        self.assertIn("possibilidade de lances", por_id["GERACAO_ETP"])
         self.assertIn("vistoria prévia é desnecessária", por_id["GERACAO_ETP"])
         self.assertNotIn("Retorne exatamente a frase", por_id["GERACAO_ETP"])
+
+    def test_justificativas_preservam_as_escolhas_e_detalham_apenas_suas_vantagens(self):
+        dados = self.dados_base()
+        dados["{{CRITERIOS}}"] = "LOTE"
+        dados["RAW_MOTIVO_CRITERIO"] = "Integração operacional dos itens cadastrados."
+        dados["{{MODALIDADE}}"] = "PREGAO_PRESENCIAL"
+        dados["RAW_MOTIVO_MODALIDADE"] = "Necessidade de esclarecimentos presenciais durante a sessão."
+        etapas = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
+        prompt_etp = next(etapa["prompt"] for etapa in etapas if etapa["id"] == "GERACAO_ETP")
+        self.assertIn("LOTES_RESUMO", prompt_etp)
+        self.assertIn("RAW_MOTIVO_CRITERIO", prompt_etp)
+        self.assertIn("RAW_MOTIVO_MODALIDADE", prompt_etp)
+        self.assertIn("integração funcional dos itens", prompt_etp)
+        self.assertIn("interação direta na sessão", prompt_etp)
+        self.assertIn("não compare negativamente", prompt_etp)
+        self.assertIn("destaque apenas vantagens", prompt_etp)
 
     def test_limites_de_amostra_e_vistoria_respeitam_as_opcoes(self):
         dados = self.dados_base()

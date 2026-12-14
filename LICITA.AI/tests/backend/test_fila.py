@@ -197,6 +197,58 @@ class FilaTests(unittest.TestCase):
             "A fiscalização será feita por {{GESTORES}}.",
         )
 
+    def test_gerar_zip_aplica_justificativas_geradas_pela_ia_no_etp_e_no_tr(self):
+        import shutil
+        import tempfile
+        from unittest.mock import patch
+
+        dados_usuario = {
+            "{{MODALIDADE}}": "DISPENSA_BLL",
+            "{{CRITERIOS}}": "LOTE",
+        }
+        dados_ia = {
+            "JUSTIFICATIVA_MODALIDADE": "A dispensa com disputa eletrônica na BLL permite registrar propostas e lances em ambiente eletrônico.",
+            "JUSTIFICATIVA_CRITERIOS": "O menor preço por lote favorece a coordenação integrada dos itens agrupados.",
+        }
+        nomes_modelos = ["DFD - BASE.docx", "ETP - BASE.docx", "TR - BASE.docx"]
+        modificacoes_por_documento = {}
+
+        with tempfile.TemporaryDirectory() as diretorio_modelos:
+            for nome in nomes_modelos:
+                (Path(diretorio_modelos) / nome).write_bytes(b"modelo de teste")
+
+            def modificar_falso(_origem, destino, modificacoes):
+                nome = Path(destino).name.removeprefix("Pronto_")
+                modificacoes_por_documento[nome] = dict(modificacoes)
+                Path(destino).write_bytes(b"documento de teste")
+
+            with (
+                patch.object(fila.config, "PASTA_MODELOS", diretorio_modelos),
+                patch.object(fila.config, "BASE_FILES", nomes_modelos),
+                patch.object(fila, "modificar_documento", side_effect=modificar_falso),
+            ):
+                caminho_zip, _ = fila.gerar_zip(dados_usuario, dados_ia, "justificativas")
+                try:
+                    dfd = modificacoes_por_documento["DFD - BASE.docx"]
+                    etp = modificacoes_por_documento["ETP - BASE.docx"]
+                    tr = modificacoes_por_documento["TR - BASE.docx"]
+
+                    self.assertEqual(etp["{{MODALIDADE}}"], dados_ia["JUSTIFICATIVA_MODALIDADE"])
+                    self.assertEqual(etp["{{CRITERIOS}}"], dados_ia["JUSTIFICATIVA_CRITERIOS"])
+                    self.assertEqual(etp["{{MODALIDADE_NOME}}"], "Dispensa Eletrônica com Lances (BLL)")
+                    self.assertEqual(etp["{{CRITERIOS_NOME}}"], "Menor Preço por Lote")
+                    self.assertEqual(dfd["{{MODALIDADE}}"], "Dispensa Eletrônica com Lances (BLL)")
+                    self.assertEqual(dfd["{{CRITERIOS}}"], "Menor Preço por Lote")
+                    self.assertEqual(tr["{{MODALIDADE}}"], dados_ia["JUSTIFICATIVA_MODALIDADE"])
+                    self.assertEqual(tr["{{CRITERIOS}}"], dados_ia["JUSTIFICATIVA_CRITERIOS"])
+                    self.assertEqual(tr["{{MODALIDADE_NOME}}"], "Dispensa Eletrônica com Lances (BLL)")
+                    self.assertEqual(tr["{{CRITERIOS_NOME}}"], "Menor Preço por Lote")
+                    for documento in (dfd, etp, tr):
+                        self.assertNotIn("{{JUSTIFICATIVA_MODALIDADE}}", documento)
+                        self.assertNotIn("{{JUSTIFICATIVA_CRITERIOS}}", documento)
+                finally:
+                    shutil.rmtree(caminho_zip.parent, ignore_errors=True)
+
     def test_gerar_zip_aplica_regras_de_tabela_e_valor_exato_no_etp(self):
         import json
         import shutil
@@ -451,8 +503,10 @@ class FilaTests(unittest.TestCase):
             "SUBCONTRATACAO_ETP": "Vedada",
             "ME_EPP_ETP": "Aplicável",
             "JUSTIFICATIVA_PAC": "PAC",
+            "JUSTIFICATIVA_MODALIDADE": "Justificativa da modalidade.",
             "MERCADO": "Mercado",
             "SOLUCAO": "Solução",
+            "JUSTIFICATIVA_CRITERIOS": "Justificativa do critério.",
             "CRITERIOS_SUSTENTABILIDADE": "Sustentabilidade",
             "PROVIDENCIAS_CONT": "Providências",
             "CORRELATAS_INTER": "Correlatas",

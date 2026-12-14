@@ -170,6 +170,8 @@ class TestFilaPipeline(unittest.TestCase):
                 },
                 "ETP": {
                     "REQUISITOS_ETP": "Qualificação proporcional.",
+                    "JUSTIFICATIVA_MODALIDADE": "Justificativa da modalidade escolhida.",
+                    "JUSTIFICATIVA_CRITERIOS": "Justificativa do critério escolhido.",
                     "GARANTIAS_ETP": "Garantia de 12 meses.",
                     "CAMPO_LONGO": "Não deve entrar no resumo.",
                 },
@@ -177,6 +179,8 @@ class TestFilaPipeline(unittest.TestCase):
         )
         self.assertIn("Aquisição de materiais", resultado)
         self.assertIn("Qualificação proporcional.", resultado)
+        self.assertIn("Justificativa da modalidade escolhida.", resultado)
+        self.assertIn("Justificativa do critério escolhido.", resultado)
         self.assertNotIn("Não deve entrar no resumo.", resultado)
 
 
@@ -207,8 +211,9 @@ seguinte"}"""
         campos = {
             "DFD": ["OBJETO", "TIPO_OBJ", "JUSTIFICATIVA", "ESTIMATIVA_QUANTIDADES", "RESULTADOS_ESPERADOS"],
             "ETP": [
-                "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "ME_EPP_ETP", "JUSTIFICATIVA_PAC", "MERCADO",
-                "SOLUCAO", "CRITERIOS_SUSTENTABILIDADE",
+                "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "ME_EPP_ETP", "JUSTIFICATIVA_PAC",
+                "JUSTIFICATIVA_MODALIDADE", "MERCADO",
+                "SOLUCAO", "JUSTIFICATIVA_CRITERIOS", "CRITERIOS_SUSTENTABILIDADE",
                 "PROVIDENCIAS_CONT", "CORRELATAS_INTER",
                 "JUSTIFICATIVA_ESTIMATIVA", "GARANTIAS_ETP", "VISTORIA_ETP", "AMOSTRA_ETP",
                 "PARCELAMENTO", "CONCLUSAO",
@@ -604,8 +609,9 @@ class TestStaleQueueCancellation(unittest.TestCase):
         for nome, campos in {
             "DFD": {"OBJETO", "TIPO_OBJ", "JUSTIFICATIVA", "ESTIMATIVA_QUANTIDADES", "RESULTADOS_ESPERADOS"},
             "ETP": {
-                "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "ME_EPP_ETP", "JUSTIFICATIVA_PAC", "MERCADO",
-                "SOLUCAO", "CRITERIOS_SUSTENTABILIDADE",
+                "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "ME_EPP_ETP", "JUSTIFICATIVA_PAC",
+                "JUSTIFICATIVA_MODALIDADE", "MERCADO",
+                "SOLUCAO", "JUSTIFICATIVA_CRITERIOS", "CRITERIOS_SUSTENTABILIDADE",
                 "PROVIDENCIAS_CONT", "CORRELATAS_INTER",
                 "JUSTIFICATIVA_ESTIMATIVA", "GARANTIAS_ETP", "VISTORIA_ETP", "AMOSTRA_ETP",
                 "PARCELAMENTO", "CONCLUSAO",
