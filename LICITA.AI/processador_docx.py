@@ -14,6 +14,7 @@ from docx.table import _Cell
 from docx.text.paragraph import Paragraph
 
 PLACEHOLDER_RE = re.compile(r"\{\{\s*[^{}]+?\s*\}\}")
+REMOVER_PARAGRAFO = "__REMOVER_PARAGRAFO__"
 FORMATO_NEGRITO_RE = re.compile(r"\[\[LICITA_BOLD\]\](.*?)\[\[/LICITA_BOLD\]\]", re.DOTALL)
 _TITULO_NUMERADO_RE = re.compile(r"^\s*\d+(?:\.\d+)*\s*(?:[.)\-–—:]|\s)\s*\S")
 # Caracteres que o XML do Word não aceita (python-docx levanta ValueError). Costumam chegar
@@ -372,6 +373,20 @@ def replace_text_in_paragraph(paragraph, replacements):
     # Isso é essencial para preservar desenhos/imagens do modelo, inclusive
     # imagens inseridas nos cabeçalhos e rodapés.
     texto_original = "".join(run_data["text"] for run_data in extracted_runs_data)
+    chaves_remocao = [
+        chave for chave, valor in replacements.items()
+        if valor == REMOVER_PARAGRAFO and chave in texto_original
+    ]
+    if chaves_remocao:
+        texto_sem_chaves = texto_original
+        for chave in chaves_remocao:
+            texto_sem_chaves = texto_sem_chaves.replace(chave, "")
+        if not texto_sem_chaves.strip():
+            elemento = paragraph._element
+            pai = elemento.getparent()
+            if pai is not None:
+                pai.remove(elemento)
+            return
     if not any(old_text and old_text in texto_original for old_text in replacements):
         return
 
@@ -385,6 +400,8 @@ def replace_text_in_paragraph(paragraph, replacements):
     espaco_final = "".join(item["text"] for item in linear_content).rstrip(" \t").endswith("\n")
 
     for old_text, new_text in replacements.items():
+        if new_text == REMOVER_PARAGRAFO:
+            new_text = ""
         linear_content = _replace_in_linear_content(linear_content, old_text, new_text)
 
     paragraph_groups = _split_linear_content_for_paragraphs(linear_content)
