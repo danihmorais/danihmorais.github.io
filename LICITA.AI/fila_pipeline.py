@@ -682,7 +682,7 @@ def _post_ia(client, url: str, **kwargs):
 
 
 def _post_ia_responses_stream(client, url: str, *, headers: dict, payload: dict) -> dict:
-    """Consome todo o SSE, inclusive as rodadas intermediárias de ferramentas MCP."""
+    """Consome o fluxo SSE da Responses API até a conclusão da resposta."""
     payload_stream = {**payload, "stream": True}
     resposta_final = None
     ultimo_evento = None
@@ -938,16 +938,6 @@ def _modo_pesquisa_web(modelo: str) -> str:
     )
 
 
-def _ferramenta_mcp_knowledge_base() -> dict:
-    """Expõe ao modelo o MCP de legislação de licitações cadastrado no LiteLLM."""
-    return {
-        "type": "mcp",
-        "server_label": "unsloth_kb",
-        "server_url": "litellm_proxy/mcp/unsloth_kb",
-        "require_approval": "never",
-    }
-
-
 
 def _extrair_texto_responses(data: dict) -> str:
     texto_direto = data.get("output_text")
@@ -991,7 +981,6 @@ def _chamar_ia(
     response_format: dict | None = None,
     reasoning_effort: str | None = None,
     web_search: bool = False,
-    mcp_knowledge_base: bool = False,
     system_prompt: str | None = None,
     retornar_texto: bool = False,
 ) -> tuple[dict, str]:
@@ -1017,8 +1006,6 @@ def _chamar_ia(
         payload["response_format"] = response_format
     if reasoning_effort:
         payload["reasoning_effort"] = reasoning_effort
-    if mcp_knowledge_base:
-        payload["tools"] = [_ferramenta_mcp_knowledge_base()]
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
     with httpx.Client(timeout=_timeout_ia()) as client, cliente_ia_ativo(client):
         if _modelo_automatico(modelo):
@@ -1046,8 +1033,6 @@ def _chamar_ia(
             payload["model"] = modelo
 
         modo_pesquisa = _modo_pesquisa_web(modelo) if web_search else None
-        if mcp_knowledge_base and _modelo_responses_nativo(modelo):
-            modo_pesquisa = "responses"
 
         if modo_pesquisa == "unsloth":
             payload["enable_tools"] = True
@@ -1060,8 +1045,6 @@ def _chamar_ia(
             ferramentas_responses = []
             if web_search:
                 ferramentas_responses.append({"type": "web_search"})
-            if mcp_knowledge_base:
-                ferramentas_responses.append(_ferramenta_mcp_knowledge_base())
             payload = {
                 "model": modelo,
                 "instructions": system_prompt or PESQUISA_WEB_SYSTEM_PROMPT,
@@ -1074,10 +1057,6 @@ def _chamar_ia(
             if response_format is not None:
                 payload["text"] = _converter_response_format_responses(response_format)
             endpoint = "responses"
-            if mcp_knowledge_base:
-                payload["stream"] = False
-                if modelo.casefold().startswith("chatgpt/"):
-                    payload["store"] = False
         else:
             endpoint = "chat/completions"
 
