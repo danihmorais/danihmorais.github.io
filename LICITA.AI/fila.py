@@ -28,6 +28,12 @@ logger = logging.getLogger(__name__)
 
 EMAIL_RE = re.compile(r"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}", re.IGNORECASE)
 PLACEHOLDER_RE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+_NUMERACAO_OBRIGACOES_RE = re.compile(
+    r"^[ \t]*(?:(?:\*\*|__)?(?:\(\s*\d{1,3}\s*\)|\d{1,3}(?:\.\d{1,3})*[.)]|\d{1,3}\s*[-–—:]|"
+    r"[IVXLCDM]{1,8}[.)]|[IVXLCDM]{1,8}\s*[-–—:]|"
+    r"(?:item|obriga(?:ção|ções))\s+(?:n[ºo.]?\s*)?\d{1,3}[.)\-–—:]?)(?:\*\*|__)?)[ \t]+",
+    re.IGNORECASE,
+)
 QUEUE_DIR = Path(os.getenv("LICITA_QUEUE_DIR", str(Path.home() / ".local" / "share" / "licita-ai" / "fila"))).expanduser()
 POLL_INTERVAL_SECONDS = max(1, int(os.getenv("LICITA_QUEUE_POLL_SECONDS", "3")))
 MAX_ATTEMPTS = max(1, int(os.getenv("LICITA_QUEUE_MAX_ATTEMPTS", "3")))
@@ -268,6 +274,17 @@ def _extrair_nomes_documentos_adicionais(valor) -> list[str]:
     return nomes
 
 
+
+def _remover_numeracao_obrigacoes_contratada(texto: str) -> str:
+    if not isinstance(texto, str):
+        return texto
+    linhas = texto.splitlines()
+    return "\n".join(
+        _NUMERACAO_OBRIGACOES_RE.sub("", linha, count=1)
+        for linha in linhas
+    )
+
+
 def _formatar_documentos_adicionais(valor) -> tuple[str | None, int]:
     nomes = _extrair_nomes_documentos_adicionais(valor)
     if not nomes:
@@ -390,6 +407,13 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 modificacoes[chave2] = val1
             elif not vazio2 and vazio1:
                 modificacoes[chave1] = val2
+
+        for chave_obrigacoes in ("{{OBRIGACOES_CONTRATADA}}", "{{OBRIG_CONTRATADA}}"):
+            valor_obrigacoes = modificacoes.get(chave_obrigacoes)
+            if isinstance(valor_obrigacoes, str):
+                modificacoes[chave_obrigacoes] = _remover_numeracao_obrigacoes_contratada(
+                    valor_obrigacoes
+                )
 
         if _valor_vazio(modificacoes.get("{{MES_INICIO}}")):
             modificacoes["{{MES_INICIO}}"] = [

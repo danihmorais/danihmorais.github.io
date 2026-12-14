@@ -35,8 +35,9 @@ CHAVES_RAW = {
 LIMITE_EXCLUSIVIDADE_MEEPP = Decimal(config.LIMITE_EXCLUSIVIDADE_ME_EPP_CENTAVOS) / Decimal(100)
 SIM_VALORES = {"sim", "s", "x", "true", "1"}
 
-# Texto fixo do item de amostra do TR quando a amostra não é exigida: não passa pela IA.
+# Textos fixos da seção VISTORIA/AMOSTRA do TR quando cada condição não é exigida.
 TEXTO_AMOSTRA_TR_NAO_EXIGIDA = "Não há exigência de amostra para esta contratação."
+TEXTO_VISTORIA_TR_NAO_EXIGIDA = "Não há exigência de vistoria prévia para esta contratação."
 
 # Linha em branco "real" nos blocos de várias linhas: o processador de DOCX descarta linhas vazias
 # (quebras consecutivas viram uma só), mas mantém uma linha que contém apenas espaço não separável.
@@ -182,7 +183,9 @@ def montar_variaveis_fixas(dados_usuario: dict) -> dict:
     vistoria_opt = dados_usuario.get("{{VIST}}", "nao")
     texto_vistoria = config.TEXTOS.get("vistoria_tr", "") if _converter_para_sim(vistoria_opt) else ""
     resultado["{{VISTORIA}}"] = texto_vistoria
-    resultado["{{VISTORIA_TR}}"] = texto_vistoria
+    resultado["{{VISTORIA_TR}}"] = (
+        texto_vistoria if _converter_para_sim(vistoria_opt) else TEXTO_VISTORIA_TR_NAO_EXIGIDA
+    )
 
     instrumento_raw = dados_usuario.get("{{INSTRUMENTO}}", "CONTRATO")
     resultado["{{INSTRUMENTO}}"] = INSTRUMENTO_TEXTO.get(instrumento_raw, instrumento_raw)

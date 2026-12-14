@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from pipeline_prompts import montar_pipeline, _prompt_auditoria, _prompt_consulta, _prompt_pagamento
+from pipeline_prompts import montar_pipeline, _prompt_auditoria, _prompt_consulta, _prompt_pagamento, _prompt_expansao_documento
 from fila_pipeline import PESQUISA_WEB_SYSTEM_PROMPT, _dados_para_prompt
 from fila_pipeline_unificado import _FASE_PREPARATORIA_SYSTEM_PROMPT, _opcoes_chamada_ia_etapa
 from main import IAItemRequest, _preparar_ia_item
@@ -328,6 +328,23 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ultrapassam o limite"):
             montar_pipeline(self.dados_base(), "x" * 12001)
 
+
+    def test_prompt_tr_preserva_vistoria_amostra_independentes_e_nao_enumera_obrigacoes(self):
+        etapas = montar_pipeline(self.dados_base())["__LICITA_PIPELINE__"]["etapas"]
+        por_id = {etapa["id"]: etapa["prompt"] for etapa in etapas}
+        for etapa in ("GERACAO_TR", "REVISAO_TR"):
+            with self.subTest(etapa=etapa):
+                self.assertIn("VISTORIA/AMOSTRA", por_id[etapa])
+                self.assertIn("sem numeração", por_id[etapa])
+                self.assertIn("numeração", por_id[etapa])
+        self.assertIn("exigidas simultaneamente", por_id["GERACAO_TR"])
+        expansao = _prompt_expansao_documento(
+            "TR",
+            ["OBRIGACOES_CONTRATADA"],
+            {"OBRIGACOES_CONTRATADA": "Obrigação atual"},
+        )
+        self.assertIn("sem numeração", expansao)
+        self.assertIn("numeração é aplicada automaticamente", expansao)
 
 if __name__ == "__main__":
     unittest.main()

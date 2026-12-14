@@ -295,6 +295,31 @@ class ProcessadorDocxTests(unittest.TestCase):
             ["Texto anterior.", "14. ADEQUAÇÃO ORÇAMENTÁRIA"],
         )
 
+
+    def test_modelo_tr_posiciona_declaracoes_de_vistoria_e_amostra_logo_abaixo_do_item(self):
+        from montador_variaveis import (
+            TEXTO_AMOSTRA_TR_NAO_EXIGIDA,
+            TEXTO_VISTORIA_TR_NAO_EXIGIDA,
+            filtrar_chaves_docx,
+            montar_variaveis_fixas,
+        )
+
+        modelo = TEST_ROOT / "modelos" / "TR - BASE.docx"
+        modificacoes = filtrar_chaves_docx(montar_variaveis_fixas({
+            "{{AMOST}}": "nao",
+            "{{VIST}}": "nao",
+        }))
+        with tempfile.TemporaryDirectory() as diretorio:
+            destino = Path(diretorio) / "tr.docx"
+            modificar_documento(str(modelo), str(destino), modificacoes)
+            paragrafos = Document(str(destino)).paragraphs
+
+        indice = next(i for i, p in enumerate(paragrafos) if p.text.strip() == "VISTORIA/AMOSTRA")
+        self.assertEqual(paragrafos[indice + 1].text, TEXTO_VISTORIA_TR_NAO_EXIGIDA)
+        self.assertEqual(paragrafos[indice + 2].text, TEXTO_AMOSTRA_TR_NAO_EXIGIDA)
+        self.assertTrue(paragrafos[indice + 1].text.strip())
+        self.assertTrue(paragrafos[indice + 2].text.strip())
+
     def test_modelo_tr_base_mantem_linha_em_branco_antes_da_adequacao_orcamentaria(self):
         from montador_variaveis import filtrar_chaves_docx, montar_variaveis_fixas
 
