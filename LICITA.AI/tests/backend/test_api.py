@@ -67,7 +67,7 @@ class LicitaBackendTests(unittest.TestCase):
                 ),
             },
         ]
-        self.assertEqual(main._reserva_contexto_etapas(etapas), 47_500)
+        self.assertEqual(main._reserva_contexto_etapas(etapas), 64_000)
         self.assertEqual(main._reserva_contexto_etapas([]), 0)
 
     def test_metrics_prometheus_exige_token_e_inclui_metricas_ia(self):
