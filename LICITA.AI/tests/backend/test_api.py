@@ -41,35 +41,6 @@ from main import app
 
 
 class LicitaBackendTests(unittest.TestCase):
-    def test_estimativa_usa_maior_total_simultaneo_por_etapa(self):
-        etapas = [
-            {"id": "ETAPA_PROMPT_LONGO", "prompt": "x" * 100},
-            {"id": "ETAPA_RESUMO", "prompt": "y__LICITA_PIPE_DFD_RESUMO__"},
-        ]
-        estimado = main._estimar_contexto_maximo(
-            etapas,
-            caracteres_dados=200,
-            caracteres_documentos=300,
-        )
-        self.assertEqual(estimado, len(etapas[1]["prompt"]) + 12_000 + 200 + 300)
-
-    def test_reserva_de_contexto_e_calculada_por_marcadores_de_cada_etapa(self):
-        etapas = [
-            {"id": "GERACAO_DFD", "prompt": "__LICITA_PIPE_DADOS_USUARIO__"},
-            {"id": "GERACAO_ETP", "prompt": "__LICITA_PIPE_DFD__"},
-            {
-                "id": "REVISAO_TR",
-                "prompt": (
-                    "__LICITA_PIPE_DFD_RESUMO__"
-                    "__LICITA_PIPE_ETP_RESUMO__"
-                    "__LICITA_PIPE_CONSULTA_HABILITACAO__"
-                    "__LICITA_PIPE_TR__"
-                ),
-            },
-        ]
-        self.assertEqual(main._reserva_contexto_etapas(etapas), 64_000)
-        self.assertEqual(main._reserva_contexto_etapas([]), 0)
-
     def test_metrics_prometheus_exige_token_e_inclui_metricas_ia(self):
         with patch.dict(os.environ, {"LICITA_METRICS_TOKEN": ""}):
             with TestClient(app) as client:
@@ -255,7 +226,7 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertIn("__LICITA_PIPE_ETP_RESUMO__", prompts_por_id["REVISAO_TR"])
         self.assertTrue(all("Objeto atual" not in etapa["prompt"] for etapa in pipeline["etapas"]))
 
-    def test_endpoint_rejeita_no_envio_documentos_que_estouram_o_contexto(self):
+    def test_endpoint_agenda_solicitacao_sem_bloqueio_por_estimativa_agregada(self):
         documento = Document()
         documento.add_paragraph("DOCUMENTO DE FORMALIZAÇÃO DA DEMANDA")
         documento.add_paragraph("Texto de referência. " * 400)
@@ -271,9 +242,12 @@ class LicitaBackendTests(unittest.TestCase):
                 data={"payload": json.dumps(payload)},
                 files={"dfd": ("DFD.docx", buffer.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
             )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("ultrapassam o limite", response.json()["detail"])
-        self.assertEqual(list(QUEUE_DIR.glob("[0-9a-f]*.json")), [])
+        self.assertEqual(response.status_code, 200, response.text)
+        job = fila.get_job(response.json()["job_id"])
+        self.assertIsNotNone(job)
+        documentos = job["dados_ia"]["__LICITA_PIPELINE__"]["documentos_anteriores"]
+        self.assertEqual(len(documentos), 1)
+        self.assertIn("Texto de referência", documentos[0]["texto"])
 
     def test_ia_item_usa_prompt_servidor_schema_estrito_e_desativa_thinking(self):
         captura = {}

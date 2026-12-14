@@ -35,7 +35,7 @@ from fila import (
     reservar_reenvio_sqlite, confirmar_reenvio_sqlite, liberar_reenvio_sqlite,
     listar_resumos_jobs_sqlite,
 )
-from fila_pipeline import _aplicar_auditoria_marcas, _dados_para_prompt, _requer_temperature_1_para_raciocinio, limite_prompt_chars
+from fila_pipeline import _aplicar_auditoria_marcas, _requer_temperature_1_para_raciocinio
 from fila_pipeline_unificado import iniciar_worker
 from pipeline_prompts import montar_pipeline
 from admin_pedidos import (
@@ -719,40 +719,6 @@ def _validar_marcadores_entrada(req: FasePreparatoriaRequest) -> None:
     validar(req.instrucoes)
 
 
-_LIMITES_CONTEXTO_ETAPAS_ANTERIORES = {
-    "__LICITA_PIPE_DFD__": 10_000,
-    "__LICITA_PIPE_ETP__": 15_000,
-    "__LICITA_PIPE_TR__": 12_000,
-    "__LICITA_PIPE_CONSULTA_HABILITACAO__": 12_000,
-    "__LICITA_PIPE_DFD_RESUMO__": 12_000,
-    "__LICITA_PIPE_ETP_RESUMO__": 28_000,
-    "__LICITA_PIPE_ETAPAS__": 60_000,
-}
-
-
-def _reserva_contexto_etapas(etapas: list[dict]) -> int:
-    reservas = []
-    for etapa in etapas:
-        prompt = str(etapa.get("prompt") or "") if isinstance(etapa, dict) else ""
-        reserva = sum(
-            limite
-            for marcador, limite in _LIMITES_CONTEXTO_ETAPAS_ANTERIORES.items()
-            if marcador in prompt
-        )
-        reservas.append(reserva)
-    return max(reservas, default=0)
-
-
-def _estimar_contexto_maximo(etapas: list[dict], caracteres_dados: int, caracteres_documentos: int) -> int:
-    estimativas = []
-    for etapa in etapas:
-        if not isinstance(etapa, dict):
-            continue
-        prompt = str(etapa.get("prompt") or "")
-        reserva = _reserva_contexto_etapas([etapa])
-        estimativas.append(len(prompt) + caracteres_dados + caracteres_documentos + reserva)
-    return max(estimativas, default=caracteres_dados + caracteres_documentos)
-
 
 def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[dict] | None = None) -> tuple[dict, dict]:
     dados_usuario = dict(req.dados_usuario)
@@ -763,21 +729,6 @@ def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[d
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     pipeline = dados_ia["__LICITA_PIPELINE__"]
-    etapas = pipeline.get("etapas") or []
-    dados_prompt = json.dumps(_dados_para_prompt(dados_usuario), ensure_ascii=False, indent=2)
-    caracteres_documentos = sum(len(str(item.get("texto", ""))) + 200 for item in documentos or [])
-    limite = limite_prompt_chars()
-    contexto_estimado = _estimar_contexto_maximo(etapas, len(dados_prompt), caracteres_documentos)
-    excesso = contexto_estimado - limite
-    if excesso > 0:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Os dados, documentos de referência e o contexto estimado das etapas anteriores ultrapassam o limite de "
-                f"contexto da IA. Reduza o conteúdo em pelo menos {excesso:,} caracteres "
-                "(por exemplo, removendo anexos ou páginas desnecessárias).".replace(",", ".")
-            ),
-        )
     if documentos:
         pipeline["documentos_anteriores"] = documentos
 
