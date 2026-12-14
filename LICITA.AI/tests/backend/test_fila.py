@@ -197,7 +197,7 @@ class FilaTests(unittest.TestCase):
             "A fiscalização será feita por {{GESTORES}}.",
         )
 
-    def test_gerar_zip_aplica_justificativas_geradas_pela_ia_somente_no_etp(self):
+    def test_gerar_zip_aplica_justificativas_geradas_pela_ia_no_etp_e_no_tr(self):
         import shutil
         import tempfile
         from unittest.mock import patch
@@ -239,8 +239,10 @@ class FilaTests(unittest.TestCase):
                     self.assertEqual(etp["{{CRITERIOS_NOME}}"], "Menor Preço por Lote")
                     self.assertEqual(dfd["{{MODALIDADE}}"], "Dispensa Eletrônica com Lances (BLL)")
                     self.assertEqual(dfd["{{CRITERIOS}}"], "Menor Preço por Lote")
-                    self.assertEqual(tr["{{MODALIDADE}}"], "Dispensa Eletrônica com Lances (BLL)")
-                    self.assertEqual(tr["{{CRITERIOS}}"], "Menor Preço por Lote")
+                    self.assertEqual(tr["{{MODALIDADE}}"], dados_ia["JUSTIFICATIVA_MODALIDADE"])
+                    self.assertEqual(tr["{{CRITERIOS}}"], dados_ia["JUSTIFICATIVA_CRITERIOS"])
+                    self.assertEqual(tr["{{MODALIDADE_NOME}}"], "Dispensa Eletrônica com Lances (BLL)")
+                    self.assertEqual(tr["{{CRITERIOS_NOME}}"], "Menor Preço por Lote")
                     for documento in (dfd, etp, tr):
                         self.assertNotIn("{{JUSTIFICATIVA_MODALIDADE}}", documento)
                         self.assertNotIn("{{JUSTIFICATIVA_CRITERIOS}}", documento)
