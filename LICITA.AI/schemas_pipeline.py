@@ -18,8 +18,10 @@ _FASE_PREPARATORIA_CAMPOS = {
         "SUBCONTRATACAO_ETP",
         "ME_EPP_ETP",
         "JUSTIFICATIVA_PAC",
+        "JUSTIFICATIVA_MODALIDADE",
         "MERCADO",
         "SOLUCAO",
+        "JUSTIFICATIVA_CRITERIOS",
         "CRITERIOS_SUSTENTABILIDADE",
         "PROVIDENCIAS_CONT",
         "CORRELATAS_INTER",
@@ -110,6 +112,15 @@ ESPEC_CAMPOS = {
             "min_palavras_paragrafo": 70,
             "roteiro": ["situação do objeto no planejamento, providência adotada e motivação baseada nos dados"],
         },
+        "JUSTIFICATIVA_MODALIDADE": {
+            "min_paragrafos": 1,
+            "min_palavras_paragrafo": 70,
+            "roteiro": [
+                "identificação inequívoca da modalidade ou forma de seleção escolhida pelo usuário",
+                "motivação informada pelo usuário e vantagens positivas pertinentes à forma selecionada e ao objeto",
+                "fundamentação jurídica e administrativa sem presumir fatos, enquadramentos ou requisitos não informados",
+            ],
+        },
         "MERCADO": {
             "min_paragrafos": 7,
             "min_palavras_paragrafo": 100,
@@ -121,6 +132,15 @@ ESPEC_CAMPOS = {
                 "impactos operacionais, logísticos, de manutenção e de ciclo de vida",
                 "riscos, dependências e condições que afetam a escolha",
                 "justificativa comparativa da solução mais adequada, distinguindo fatos de premissas gerais",
+            ],
+        },
+        "JUSTIFICATIVA_CRITERIOS": {
+            "min_paragrafos": 1,
+            "min_palavras_paragrafo": 70,
+            "roteiro": [
+                "identificação inequívoca do critério de julgamento escolhido pelo usuário",
+                "motivação informada pelo usuário e vantagens positivas pertinentes ao critério e ao objeto",
+                "coerência com os itens e, quando aplicável, com os lotes efetivamente cadastrados",
             ],
         },
         "SOLUCAO": {
