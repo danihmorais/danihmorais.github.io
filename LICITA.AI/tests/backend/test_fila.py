@@ -285,21 +285,21 @@ class FilaTests(unittest.TestCase):
             {},
             {
                 "OBRIGACOES_CONTRATADA": (
-                    "1. Entregar os materiais conforme as especificações aprovadas.\\n"
-                    "2) Comunicar imediatamente qualquer ocorrência relevante.\\n"
-                    "(3) Corrigir falhas identificadas pela fiscalização.\\n"
-                    "IV - Manter os registros necessários à comprovação da execução.\\n"
-                    "Item 5: Apresentar os documentos de recebimento.\\n"
+                    "1. Entregar os materiais conforme as especificações aprovadas.\n"
+                    "2) Comunicar imediatamente qualquer ocorrência relevante.\n"
+                    "(3) Corrigir falhas identificadas pela fiscalização.\n"
+                    "IV - Manter os registros necessários à comprovação da execução.\n"
+                    "Item 5: Apresentar os documentos de recebimento.\n"
                     "**6.** Cumprir as condições estabelecidas no Termo de Referência."
                 )
             },
         )
         esperado = (
-            "Entregar os materiais conforme as especificações aprovadas.\\n"
-            "Comunicar imediatamente qualquer ocorrência relevante.\\n"
-            "Corrigir falhas identificadas pela fiscalização.\\n"
-            "Manter os registros necessários à comprovação da execução.\\n"
-            "Apresentar os documentos de recebimento.\\n"
+            "Entregar os materiais conforme as especificações aprovadas.\n"
+            "Comunicar imediatamente qualquer ocorrência relevante.\n"
+            "Corrigir falhas identificadas pela fiscalização.\n"
+            "Manter os registros necessários à comprovação da execução.\n"
+            "Apresentar os documentos de recebimento.\n"
             "Cumprir as condições estabelecidas no Termo de Referência."
         )
         self.assertEqual(modificacoes["{{OBRIGACOES_CONTRATADA}}"], esperado)
