@@ -686,6 +686,8 @@ def _post_ia_responses_stream(client, url: str, *, headers: dict, payload: dict)
     payload_stream = {**payload, "stream": True}
     resposta_final = None
     ultimo_evento = None
+    itens_concluidos = []
+    partes_texto = []
 
     try:
         with client.stream("POST", url, headers=headers, json=payload_stream) as response:
@@ -725,6 +727,11 @@ def _post_ia_responses_stream(client, url: str, *, headers: dict, payload: dict)
                         + (str(detalhe) if detalhe else tipo_evento)
                     )
 
+                if tipo_evento == "response.output_item.done" and isinstance(evento.get("item"), dict):
+                    itens_concluidos.append(evento["item"])
+                elif tipo_evento == "response.output_text.delta":
+                    partes_texto.append(str(evento.get("delta") or ""))
+
                 if tipo_evento in {"response.completed", "response.incomplete"}:
                     corpo = evento.get("response")
                     if isinstance(corpo, dict):
@@ -753,6 +760,13 @@ def _post_ia_responses_stream(client, url: str, *, headers: dict, payload: dict)
             "O streaming da Responses API terminou sem response.completed/response.incomplete "
             f"(último evento: {ultimo_evento or 'nenhum'}). A resposta será tentada novamente."
         )
+    # Alguns backends (ex.: chatgpt/ via LiteLLM) encerram com output vazio e enviam
+    # o conteúdo somente nos eventos do streaming.
+    if not _extrair_texto_responses(resposta_final):
+        if itens_concluidos:
+            resposta_final["output"] = itens_concluidos
+        if not _extrair_texto_responses(resposta_final) and partes_texto:
+            resposta_final["output_text"] = "".join(partes_texto)
     return resposta_final
 
 
