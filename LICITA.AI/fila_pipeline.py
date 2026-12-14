@@ -885,7 +885,7 @@ def _chamar_ia(
         )
     payload = {
         "model": modelo,
-        "temperature": float(temperature),
+        "temperature": 1.0,
         "messages": [
             {"role": "system", "content": system_prompt or PESQUISA_WEB_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
@@ -942,7 +942,7 @@ def _chamar_ia(
                 if modelo.casefold().startswith("chatgpt/"):
                     payload_mcp = {
                         "model": modelo,
-                        "temperature": float(temperature),
+                        "temperature": 1.0,
                         "messages": [
                             {"role": "system", "content": _MCP_KNOWLEDGE_BASE_SYSTEM_PROMPT},
                             {"role": "user", "content": prompt},
