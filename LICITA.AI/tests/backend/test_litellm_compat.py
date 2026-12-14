@@ -389,7 +389,7 @@ class TestLiteLLMFila(unittest.TestCase):
         with (
             patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
             patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
-            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "auto"}),
+            patch.dict("os.environ", {"LICITA_LITELLM_WEB_SEARCH_MODE": "chat"}),
             patch.object(fila_pipeline.httpx, "Client") as cliente_http,
         ):
             cliente = cliente_http.return_value.__enter__.return_value
