@@ -78,23 +78,76 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         diretriz_objeto = "O OBJETO deve iniciar com 'Aquisição' para aquisição comum ou 'Contratação de empresa especializada' para serviços."
 
     if criterio == "ITEM":
-        diretriz_criterio = "Na justificativa de parcelamento, priorize adjudicação por item como regra geral para ampliar a competitividade, desde que tecnicamente viável."
+        diretriz_criterio = (
+            "JUSTIFICATIVA_CRITERIOS: fundamente a escolha do menor preço por item. Destaque somente vantagens positivas "
+            "pertinentes ao objeto, como a possibilidade de disputa e adjudicação independentes por item, comparação "
+            "objetiva dos preços de cada item e participação de fornecedores aptos a atender parcelas específicas, "
+            "sem afirmar resultados que os dados não comprovem. Use RAW_MOTIVO_CRITERIO quando preenchido. "
+            "Não compare negativamente outros critérios, não descreva desvantagens e não invente divisibilidade, "
+            "fornecedores, economia ou ampliação efetiva da disputa. "
+            "PARCELAMENTO: priorize adjudicação por item como escolha que favorece a competitividade, desde que "
+            "tecnicamente compatível com o objeto."
+        )
     elif criterio == "LOTE":
         diretriz_criterio = (
-            "O julgamento é por menor preço por lote. Use LOTES_RESUMO e os campos de lote dos itens para respeitar exatamente os grupos e nomes cadastrados. Não crie, exclua ou redistribua itens. "
-            "Desenvolva a motivação técnica do agrupamento a partir do campo RAW_MOTIVO_CRITERIO e dos dados; não invente pesquisa, fornecedores ou economias quantificadas."
+            "JUSTIFICATIVA_CRITERIOS: fundamente a escolha do menor preço por lote com base em RAW_MOTIVO_CRITERIO, "
+            "nos dados e na composição efetivamente cadastrada. Use LOTES_RESUMO e os campos de lote dos itens para "
+            "respeitar exatamente os grupos e nomes; não crie, exclua ou redistribua itens. Ressalte somente vantagens "
+            "positivas que decorram concretamente do agrupamento escolhido, como integração funcional dos itens, "
+            "coordenação do fornecimento, gestão conjunta, padronização ou ganhos operacionais, quando sustentados "
+            "pelos dados. Não invente pesquisa, fornecedores, dependência técnica ou economias quantificadas; não "
+            "compare negativamente outros critérios nem descreva desvantagens. "
+            "PARCELAMENTO: respeite integralmente os lotes cadastrados e motive a adjudicação por lote com os mesmos limites."
         )
     else:
         diretriz_criterio = (
-            "O julgamento é global. Desenvolva a motivação de forma técnica a partir do campo RAW_MOTIVO_CRITERIO e dos dados, sem inventar fatos ou economias quantificadas."
+            "JUSTIFICATIVA_CRITERIOS: fundamente a escolha do menor preço global a partir de RAW_MOTIVO_CRITERIO, "
+            "dos dados do objeto e da solução pretendida. Ressalte somente vantagens positivas que sejam concretamente "
+            "pertinentes, como gestão integrada, coordenação centralizada, padronização e unidade de responsabilidade, "
+            "quando compatíveis com o objeto. Não presuma indivisibilidade, integração técnica, economia ou redução "
+            "de custos sem suporte nos dados; não compare negativamente outros critérios nem descreva desvantagens. "
+            "PARCELAMENTO: analise a adequação da adjudicação global à configuração concreta do objeto, preservando "
+            "a escolha informada e sem inventar fatos."
         )
 
     if modalidade == "PREGAO_ELETRONICO":
-        diretriz_modalidade = "Justifique o Pregão Eletrônico como modalidade para bens e serviços comuns, priorizando competitividade e transparência."
-    elif modalidade in {"DISPENSA_EMAIL", "DISPENSA_BLL"}:
-        diretriz_modalidade = "Justifique a contratação direta com base no motivo informado nos dados, sem inventar valores, limites, fornecedor ou prazo."
+        diretriz_modalidade = (
+            "JUSTIFICATIVA_MODALIDADE: Justifique o Pregão Eletrônico para o objeto concreto. Destaque somente "
+            "vantagens positivas pertinentes, como participação remota, alcance de interessados, disputa eletrônica, "
+            "registro dos atos, transparência e eficiência procedimental, sem afirmar resultados não comprovados. "
+            "Não declare que a modalidade é obrigatória sem fundamento específico nos dados ou na lei."
+        )
+    elif modalidade == "DISPENSA_EMAIL":
+        diretriz_modalidade = (
+            "JUSTIFICATIVA_MODALIDADE: Justifique a contratação direta pela forma selecionada de recebimento de "
+            "propostas por e-mail, usando RAW_MOTIVO_MODALIDADE e os dados. Ressalte somente vantagens positivas "
+            "pertinentes, como simplicidade operacional, comunicação escrita, registro das propostas e agilidade "
+            "procedimental, sem presumir número de fornecedores, competição efetiva ou economia. Não invente valor, "
+            "limite legal, enquadramento, fornecedor, prazo ou fundamento jurídico."
+        )
+    elif modalidade == "DISPENSA_BLL":
+        diretriz_modalidade = (
+            "JUSTIFICATIVA_MODALIDADE: Justifique a contratação direta com disputa eletrônica na plataforma BLL, "
+            "usando RAW_MOTIVO_MODALIDADE e os dados. Ressalte somente vantagens positivas pertinentes, como "
+            "recebimento eletrônico de propostas, possibilidade de lances, registro dos atos e rastreabilidade "
+            "procedimental. Não presuma número de participantes, economia ou resultado competitivo; não invente "
+            "valor, limite legal, enquadramento, fornecedor, prazo ou fundamento jurídico."
+        )
     else:
-        diretriz_modalidade = "Justifique a excepcionalidade do pregão presencial com base no motivo informado nos dados, sem inventar fatos."
+        diretriz_modalidade = (
+            "JUSTIFICATIVA_MODALIDADE: justifique a escolha excepcional do Pregão Presencial com base em "
+            "RAW_MOTIVO_MODALIDADE e nos fatos efetivamente informados. Ressalte somente vantagens positivas "
+            "concretamente pertinentes, como interação direta na sessão e possibilidade de esclarecimentos "
+            "imediatos, quando relacionadas à necessidade descrita. Não compare negativamente o meio eletrônico "
+            "nem invente fatos, restrições técnicas ou fundamento jurídico para a excepcionalidade."
+        )
+
+    diretriz_modalidade += (
+        " Em todos os casos, redija texto formal e específico para o ETP, preserve a opção feita pelo usuário, "
+        "reformule a motivação em vez de apenas copiá-la e destaque apenas vantagens da escolha selecionada. "
+        "Não mencione desvantagens de alternativas, não recomende trocar a opção e não invente fatos, pesquisas, "
+        "dispositivos legais, valores, limites ou resultados."
+    )
 
     amostra_etp = (
         "AMOSTRA_ETP: Detalhe a exigência conforme necessidade e proporcionalidade, justificando-a, sem antecipar características técnicas que pertencem ao TR."
@@ -136,7 +189,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "ME_EPP_ETP: trate da LC 123/2006 e da incidência do tratamento favorecido à luz dos dados.",
         "JUSTIFICATIVA_PAC: se não previsto no PAC, justifique excepcionalidade com base nos dados.",
         "MERCADO: compare alternativas e práticas de mercado; não invente fornecedores, consultas ou preços.",
-        "SOLUCAO: concentre-se na contratação como um todo, modalidade, julgamento, execução, necessidade, assistência e garantias; não antecipe especificações dos itens.",
+        "SOLUCAO: concentre-se na contratação como um todo, necessidade, execução, assistência e garantias; mencione a modalidade e o julgamento de forma coerente, sem substituir nem repetir as justificativas específicas dos campos JUSTIFICATIVA_MODALIDADE e JUSTIFICATIVA_CRITERIOS.",
         "PROVIDENCIAS_CONT: aborde instrução de fiscais, planejamento de fiscalização, controle da execução, mitigação de riscos e providências administrativas proporcionais.",
         "CORRELATAS_INTER: identifique contratações correlatas/interdependentes a partir dos dados; não presuma inexistência sem fundamento.",
         "JUSTIFICATIVA_ESTIMATIVA: explique metodologia sem reproduzir preços unitários, subtotais ou total numérico; o valor global será inserido pelo sistema.",
@@ -261,7 +314,7 @@ def _prompt_revisao_documento(
 
     verificacoes = {
         "DFD": "Confira necessidade administrativa, objeto, secretaria/setor, justificativa, estimativa metodológica das quantidades e resultados esperados.",
-        "ETP": "Confira alternativas, solução, requisitos, mercado, parcelamento, sustentabilidade, riscos, estimativas, viabilidade e fundamentação. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
+        "ETP": "Confira alternativas, solução, requisitos, mercado, parcelamento, sustentabilidade, riscos, estimativas, viabilidade e fundamentação. Confira também se JUSTIFICATIVA_MODALIDADE e JUSTIFICATIVA_CRITERIOS preservam exatamente as escolhas do usuário, reformulam os motivos informados e ressaltam apenas vantagens pertinentes da opção escolhida, sem comparação depreciativa ou fatos inventados. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
         "TR": "Confira se as condições são objetivas e executáveis, se obrigações, execução, prazos, local, garantias, amostra e qualificação são proporcionais e se os documentos adicionais coincidem exatamente com os nomes e a ordem definidos no ETP.",
     }[documento]
     if documento == "TR" and incluir_pagamento_etapas:
@@ -269,7 +322,7 @@ def _prompt_revisao_documento(
 
     regras_redacao = {
         "DFD": "REGRAS DE REDAÇÃO: preserve objeto, necessidade, secretaria, quantidades e resultados conforme os dados atuais; não crie estimativas nem fatos históricos. A justificativa deve relacionar necessidade concreta, interesse público, consequência da não contratação e planejamento.",
-        "ETP": "REGRAS DE REDAÇÃO: compare alternativas reais sem inventar pesquisa de preços ou fornecedores; justifique requisitos, parcelamento, sustentabilidade, riscos, garantias e viabilidade com os dados disponíveis. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
+        "ETP": "REGRAS DE REDAÇÃO: compare alternativas reais sem inventar pesquisa de preços ou fornecedores; justifique requisitos, parcelamento, sustentabilidade, riscos, garantias e viabilidade com os dados disponíveis. Em JUSTIFICATIVA_MODALIDADE e JUSTIFICATIVA_CRITERIOS, preserve a modalidade e o critério escolhidos pelo usuário, reescreva a motivação informada e ressalte exclusivamente vantagens positivas pertinentes à opção escolhida. Não apresente desvantagens ou comparações depreciativas de alternativas e não invente fundamentos, fatos, economia, fornecedores ou resultados. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
         "TR": "REGRAS DE REDAÇÃO: mantenha caráter normativo e operacional, preserve as decisões do ETP, não invente prazos, locais, percentuais ou documentos de habilitação e não transforme justificativas em exigências. Os documentos adicionais devem conservar exatamente nomes, justificativas e ordem definidos no ETP. Na seção VISTORIA/AMOSTRA, preserve as declarações independentes de vistoria e amostra. Em OBRIGACOES_CONTRATADA, escreva um dever por parágrafo sem numeração ou marcadores, pois o modelo DOCX aplica a numeração.",
     }[documento]
 
@@ -298,6 +351,10 @@ def _prompt_expansao_documento(documento: str, campos: list[str], documento_atua
         "OBRIGACOES_CONTRATADA deve conter um dever por parágrafo, sem numeração, algarismos, letras ou marcadores no início; a numeração é aplicada automaticamente pelo modelo DOCX. "
         if "OBRIGACOES_CONTRATADA" in campos else ""
     )
+    regra_escolhas = (
+        "JUSTIFICATIVA_MODALIDADE e JUSTIFICATIVA_CRITERIOS devem preservar as opções escolhidas pelo usuário, reescrever os motivos informados e ressaltar apenas vantagens positivas pertinentes à escolha. Não compare negativamente outras opções, não recomende mudança e não invente fatos, fundamentos legais, economias, fornecedores ou resultados. "
+        if {"JUSTIFICATIVA_MODALIDADE", "JUSTIFICATIVA_CRITERIOS"} & set(campos) else ""
+    )
     return "\n\n".join([
         f"TAREFA: expansão técnica e jurídica exclusiva dos campos indicados do {documento}.",
         "DADOS DA CONTRATAÇÃO (fonte factual prioritária):\n" + _dados_json(),
@@ -307,6 +364,7 @@ def _prompt_expansao_documento(documento: str, campos: list[str], documento_atua
         + json.dumps(atuais, ensure_ascii=False, indent=2),
         "METAS E ROTEIRO OBRIGATÓRIOS:\n" + _instrucoes_densidade_documento(documento, campos),
         regra_obrigacoes,
+        regra_escolhas,
         "Produza conteúdo materialmente mais desenvolvido, com análise própria em cada parágrafo ou item. Cada parágrafo deve integrar premissa factual disponível ou conhecimento técnico geral claramente identificável, fundamento pertinente e consequência administrativa/operacional. Não repita ideias para atingir a contagem. Não copie obrigações genéricas do modelo-base. Não invente fatos, preços, fornecedores, prazos, locais, dispositivos legais, julgados ou URLs. Se houver lacuna factual, mencione-a em no máximo uma frase e prossiga com a análise possível. Preserve rigorosamente o objeto, as quantidades, as decisões e as condições do processo.",
         "Retorne exclusivamente um objeto JSON com exatamente as chaves solicitadas no esquema estrito. Cada valor deve conter o texto final integral, sem Markdown ou explicações externas.",
     ])
