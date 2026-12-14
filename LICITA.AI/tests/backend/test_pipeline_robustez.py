@@ -305,11 +305,11 @@ class TestDensidadeDaFasePreparatória(unittest.TestCase):
         self.assertEqual(abaixo["JUSTIFICATIVA"]["palavras_por_paragrafo"], [75])
 
     def test_aceita_justificativa_com_seis_paragrafos_no_piso(self):
-        bloco = {"JUSTIFICATIVA": "\\n\\n".join(self._paragrafo(90) for _ in range(6))}
+        bloco = {"JUSTIFICATIVA": "\n\n".join(self._paragrafo(90) for _ in range(6))}
         self.assertEqual(pipeline._campos_abaixo_da_meta("DFD", bloco), {})
 
     def test_detecta_obrigacoes_curta_e_aceita_itens_completos(self):
-        curtas = {"OBRIGACOES_CONTRATADA": "\\n".join(self._paragrafo(18) for _ in range(10))}
+        curtas = {"OBRIGACOES_CONTRATADA": "\n".join(self._paragrafo(18) for _ in range(10))}
         abaixo = pipeline._campos_abaixo_da_meta("TR", curtas)
         self.assertIn("OBRIGACOES_CONTRATADA", abaixo)
         completas = {"OBRIGACOES_CONTRATADA": "\\n".join(self._paragrafo(30) for _ in range(10))}
