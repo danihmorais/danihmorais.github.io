@@ -428,6 +428,24 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertEqual(modelo, "chatgpt/gpt-6-luna")
 
 
+    def test_responses_stream_sem_evento_terminal_retorna_erro_retentavel(self):
+        resposta_stream = MagicMock()
+        resposta_stream.status_code = 200
+        resposta_stream.iter_lines.return_value = [
+            'data: {"type":"response.output_text.delta","delta":"trecho parcial"}',
+            "data: [DONE]",
+        ]
+        cliente = MagicMock()
+        cliente.stream.return_value.__enter__.return_value = resposta_stream
+
+        with self.assertRaisesRegex(fila_pipeline.ErroRetentavel, "response.completed/response.incomplete"):
+            fila_pipeline._post_ia_responses_stream(
+                cliente,
+                "https://servidor.test/litellm/v1/responses",
+                headers={"Authorization": "Bearer chave-virtual"},
+                payload={"model": "chatgpt/gpt-6-luna", "input": "prompt"},
+            )
+
     def test_modelo_sem_busca_nativa_nao_chama_servico_externo(self):
         with (
             patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
