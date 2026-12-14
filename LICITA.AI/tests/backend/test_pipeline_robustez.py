@@ -312,7 +312,7 @@ class TestDensidadeDaFasePreparatória(unittest.TestCase):
         curtas = {"OBRIGACOES_CONTRATADA": "\n".join(self._paragrafo(18) for _ in range(10))}
         abaixo = pipeline._campos_abaixo_da_meta("TR", curtas)
         self.assertIn("OBRIGACOES_CONTRATADA", abaixo)
-        completas = {"OBRIGACOES_CONTRATADA": "\\n".join(self._paragrafo(30) for _ in range(10))}
+        completas = {"OBRIGACOES_CONTRATADA": "\n".join(self._paragrafo(30) for _ in range(10))}
         self.assertEqual(pipeline._campos_abaixo_da_meta("TR", completas), {})
 
     def test_schema_de_expansao_contem_apenas_os_campos_solicitados(self):
