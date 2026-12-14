@@ -519,6 +519,7 @@ class TestAnaliseDoTrPersistida(unittest.TestCase):
                 }},
             }
             with (
+                patch.dict("os.environ", {"LICITA_MODELO_GERACAO": "modelo-configurado"}),
                 patch.object(pipeline, "_job_path", side_effect=lambda i, suffix="": raiz / f"{i}{suffix}.json"),
                 patch.object(pipeline, "_artifact_path", side_effect=lambda i: raiz / f"{i}.artifact.zip"),
                 patch.object(pipeline, "_write_json"),
