@@ -67,6 +67,7 @@ def _iniciar_etapa(job: dict, etapa: str) -> None:
         historico = []
         job["stage_history"] = historico
     historico.append({"stage": etapa, "started_at": inicio, "status": "processing"})
+    job.pop("failed_stage", None)
     job["current_stage"] = etapa
     job["current_stage_started_at"] = inicio
 
