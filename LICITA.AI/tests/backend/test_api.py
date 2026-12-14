@@ -51,7 +51,7 @@ class LicitaBackendTests(unittest.TestCase):
             caracteres_dados=200,
             caracteres_documentos=300,
         )
-        self.assertEqual(estimado, len(etapas[1]["prompt"]) + 3500 + 200 + 300)
+        self.assertEqual(estimado, len(etapas[1]["prompt"]) + 12_000 + 200 + 300)
 
     def test_reserva_de_contexto_e_calculada_por_marcadores_de_cada_etapa(self):
         etapas = [
