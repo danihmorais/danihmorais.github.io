@@ -279,7 +279,7 @@ def _remover_numeracao_obrigacoes_contratada(texto: str) -> str:
     if not isinstance(texto, str):
         return texto
     linhas = texto.splitlines()
-    return "\\n".join(
+    return "\n".join(
         _NUMERACAO_OBRIGACOES_RE.sub("", linha, count=1)
         for linha in linhas
     )
