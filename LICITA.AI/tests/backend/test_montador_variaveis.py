@@ -8,7 +8,14 @@ from pathlib import Path
 TEST_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TEST_ROOT))
 
-from montador_variaveis import amostra_exigida, filtrar_chaves_docx, montar_variaveis_fixas
+from montador_variaveis import (
+    TEXTO_AMOSTRA_TR_NAO_EXIGIDA,
+    TEXTO_VISTORIA_TR_NAO_EXIGIDA,
+    amostra_exigida,
+    filtrar_chaves_docx,
+    montar_variaveis_fixas,
+)
+import config
 
 
 class MontadorVariaveisTests(unittest.TestCase):
@@ -100,6 +107,29 @@ class MontadorVariaveisTests(unittest.TestCase):
         self.assertFalse(amostra_exigida({"{{AMOST}}": "nao"}))
         self.assertFalse(amostra_exigida({}))
 
+
+    def test_vistoria_e_amostra_sao_independentes_e_sempre_preenchem_o_tr(self):
+        for amostra in ("nao", "sim"):
+            for vistoria in ("nao", "sim"):
+                with self.subTest(amostra=amostra, vistoria=vistoria):
+                    resultado = montar_variaveis_fixas({
+                        "{{AMOST}}": amostra,
+                        "{{VIST}}": vistoria,
+                    })
+                    texto_amostra = (
+                        config.TEXTOS["amostra_tr"]
+                        if amostra == "sim"
+                        else TEXTO_AMOSTRA_TR_NAO_EXIGIDA
+                    )
+                    texto_vistoria = (
+                        config.TEXTOS["vistoria_tr"]
+                        if vistoria == "sim"
+                        else TEXTO_VISTORIA_TR_NAO_EXIGIDA
+                    )
+                    self.assertEqual(resultado["{{AMOSTRA_TR}}"], texto_amostra)
+                    self.assertEqual(resultado["{{VISTORIA_TR}}"], texto_vistoria)
+                    self.assertTrue(resultado["{{AMOSTRA_TR}}"].strip())
+                    self.assertTrue(resultado["{{VISTORIA_TR}}"].strip())
 
 if __name__ == "__main__":
     unittest.main()
