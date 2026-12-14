@@ -335,7 +335,7 @@ def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
         etapas.append({
             "id": etapa_id,
             "tipo": etapa_tipo,
-            "temperature": 0.3,
+            "temperature": 1.0,
             "prompt": _prompt_documento(dados, documento, amostra, vistoria),
         })
     for documento, etapa_tipo in (
