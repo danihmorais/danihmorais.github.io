@@ -146,7 +146,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertEqual(sistema_descricao, MELHORIA_DESCRICAO_SYSTEM_PROMPT)
         self.assertEqual(temperatura_descricao, 1.0)
         self.assertIn("quantidade", MELHORIA_DESCRICAO_SYSTEM_PROMPT)
-        self.assertIn("Não invente fatos", REGRAS_GERAIS_SYSTEM_PROMPT)
+        self.assertIn("É proibido inventar fatos", REGRAS_GERAIS_SYSTEM_PROMPT)
 
     def test_ata_de_registro_de_precos_e_aplicada_a_bens_e_servicos(self):
         dados = self.dados_base()
@@ -212,7 +212,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
 
         self.assertIn("VISTORIA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
         self.assertIn("AMOSTRA_ETP: no mínimo 1", por_id["GERACAO_ETP"])
-        self.assertIn("AMOSTRA_TR: 4 a 5", por_id["GERACAO_TR"])
+        self.assertIn("AMOSTRA_TR: no mínimo 4 parágrafo(s)", por_id["GERACAO_TR"])
 
 
     def test_campos_e_instrucoes_nao_sao_concatenados_ao_prompt(self):
