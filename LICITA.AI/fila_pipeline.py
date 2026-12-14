@@ -1033,10 +1033,6 @@ def _chamar_ia(
             payload["model"] = modelo
 
         modo_pesquisa = _modo_pesquisa_web(modelo) if web_search else None
-        # O gateway MCP do LiteLLM precisa do fluxo Responses em streaming para
-        # continuar executando chamadas sequenciais (listagem -> pesquisa -> resposta).
-        # Para modelos GPT nativos, essa exigência prevalece sobre o modo de pesquisa:
-        # a Responses API também oferece a ferramenta web_search nativa.
         if mcp_knowledge_base and _modelo_responses_nativo(modelo):
             modo_pesquisa = "responses"
 
