@@ -214,7 +214,7 @@ def _opcoes_chamada_ia_etapa(
 def _chamar_ia(
     prompt: str,
     model: str,
-    temperature: float = 0.3,
+    temperature: float = 1.0,
     *,
     response_format: dict | None = None,
     reasoning_effort: str | None = None,
@@ -653,7 +653,7 @@ def _process_pipeline_impl(job: dict) -> None:
     resultados = dict(job.get("pipeline_results") or {})
     completed = {str(item).upper() for item in job.get("completed_stages", [])}
     modelo = str(job.get("resolved_model") or pipeline.get("model") or "auto")
-    temperatura = _temperatura_valida(pipeline.get("temperature"), 0.3)
+    temperatura = 1.0
     documentos_anteriores = pipeline.get("documentos_anteriores")
     if not isinstance(documentos_anteriores, list):
         documentos_anteriores = []
@@ -690,7 +690,7 @@ def _process_pipeline_impl(job: dict) -> None:
             exigir_amostra_tr=exigir_amostra_tr,
             incluir_pagamento_etapas=incluir_pagamento_etapas,
         )
-        temperatura_etapa = _temperatura_valida(etapa.get("temperature"), temperatura)
+        temperatura_etapa = 1.0
         inicio_stage = time.perf_counter()
         if etapa_tipo == "auditoria_marcas":
             resultado, modelo_resolvido = _auditar_marcas_em_lotes(
