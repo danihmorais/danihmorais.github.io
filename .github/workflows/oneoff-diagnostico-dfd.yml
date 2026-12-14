@@ -1,0 +1,34 @@
+name: Diagnostico do modelo DFD
+on:
+  push:
+    branches:
+      - fix/licita-ai-dfd-model-markers
+    paths:
+      - .github/workflows/oneoff-diagnostico-dfd.yml
+permissions:
+  contents: read
+jobs:
+  inspecionar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install python-docx
+      - name: Inspecionar estrutura textual do DFD
+        run: |
+          python - <<'PY'
+          from docx import Document
+          from pathlib import Path
+          path = Path("LICITA.AI/modelos/DFD - BASE.docx")
+          doc = Document(path)
+          print("=== PARÁGRAFOS ===")
+          for i, p in enumerate(doc.paragraphs):
+              print(f"P{i:03d} | style={p.style.name!r} | {p.text!r}")
+          print("=== TABELAS ===")
+          for ti, table in enumerate(doc.tables):
+              print(f"TABELA {ti}")
+              for ri, row in enumerate(table.rows):
+                  print(f"  L{ri:02d}: " + " || ".join(cell.text for cell in row.cells))
+          PY
