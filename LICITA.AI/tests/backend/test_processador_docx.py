@@ -16,7 +16,7 @@ from docx.shared import Inches
 TEST_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TEST_ROOT))
 
-from processador_docx import modificar_documento, replace_text_in_paragraph
+from processador_docx import REMOVER_PARAGRAFO, modificar_documento, replace_text_in_paragraph
 
 
 class ProcessadorDocxTests(unittest.TestCase):
@@ -272,6 +272,28 @@ class ProcessadorDocxTests(unittest.TestCase):
         self.assertEqual([p.text for p in doc.paragraphs], ["Primeiro.", "Segundo.", ""])
         self.assertIn("<w:numPr", doc.paragraphs[1]._p.xml)
         self.assertNotIn("<w:numPr", doc.paragraphs[2]._p.xml)
+
+    def test_placeholder_removido_apaga_o_paragrafo_sem_deixar_linha_vazia(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            origem = Path(temp_dir) / "modelo.docx"
+            destino = Path(temp_dir) / "resultado.docx"
+            doc = Document()
+            doc.add_paragraph("Texto anterior.")
+            doc.add_paragraph("{{REQUISITOS_TR}}\n")
+            doc.add_paragraph("14. ADEQUAÇÃO ORÇAMENTÁRIA")
+            doc.save(origem)
+
+            modificar_documento(
+                str(origem),
+                str(destino),
+                {"{{REQUISITOS_TR}}": REMOVER_PARAGRAFO},
+            )
+            resultado = Document(destino)
+
+        self.assertEqual(
+            [paragrafo.text for paragrafo in resultado.paragraphs],
+            ["Texto anterior.", "14. ADEQUAÇÃO ORÇAMENTÁRIA"],
+        )
 
     def test_modelo_tr_base_mantem_linha_em_branco_antes_da_adequacao_orcamentaria(self):
         from montador_variaveis import filtrar_chaves_docx, montar_variaveis_fixas

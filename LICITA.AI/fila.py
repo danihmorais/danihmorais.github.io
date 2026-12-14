@@ -22,7 +22,7 @@ from pathlib import Path
 import config
 from cancelamento_ia import cancelar_chamadas_ativas
 from montador_variaveis import amostra_exigida, calcular_valor_estimado_decimal, filtrar_chaves_docx, formatar_moeda, montar_variaveis_fixas, total_linha_item, valor_decimal, validar_consistencia_dados
-from processador_docx import extrair_placeholders_documento, modificar_documento
+from processador_docx import REMOVER_PARAGRAFO, extrair_placeholders_documento, modificar_documento
 
 logger = logging.getLogger(__name__)
 
@@ -268,10 +268,10 @@ def _extrair_nomes_documentos_adicionais(valor) -> list[str]:
     return nomes
 
 
-def _formatar_documentos_adicionais(valor) -> tuple[str, int]:
+def _formatar_documentos_adicionais(valor) -> tuple[str | None, int]:
     nomes = _extrair_nomes_documentos_adicionais(valor)
     if not nomes:
-        return "Não há documentos adicionais", DOCUMENTO_ADICIONAL_INICIAL
+        return None, DOCUMENTO_ADICIONAL_INICIAL
 
     linhas = []
     for indice, nome in enumerate(nomes):
@@ -374,13 +374,14 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 else valor
             )
 
-        requisitos_tr = modificacoes.get("{{REQUISITOS_TR}}")
-        if isinstance(requisitos_tr, (str, list)):
-            requisitos_tr_formatados, proximo_documento = _formatar_documentos_adicionais(requisitos_tr)
-            modificacoes["{{REQUISITOS_TR}}"] = requisitos_tr_formatados
-            modificacoes["{{XX}}"] = (
-                f"{MARCADOR_NEGRITO_ABRE}{proximo_documento}{MARCADOR_NEGRITO_FECHA}"
-            )
+        requisitos_tr = modificacoes.get("{{REQUISITOS_TR}}", "")
+        requisitos_tr_formatados, proximo_documento = _formatar_documentos_adicionais(requisitos_tr)
+        modificacoes["{{REQUISITOS_TR}}"] = (
+            requisitos_tr_formatados if requisitos_tr_formatados is not None else REMOVER_PARAGRAFO
+        )
+        modificacoes["{{XX}}"] = (
+            f"{MARCADOR_NEGRITO_ABRE}{proximo_documento}{MARCADOR_NEGRITO_FECHA}"
+        )
 
         for chave1, chave2 in config.ALIASES:
             val1, val2 = modificacoes.get(chave1), modificacoes.get(chave2)
