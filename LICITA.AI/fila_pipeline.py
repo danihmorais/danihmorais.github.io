@@ -1074,6 +1074,8 @@ def _chamar_ia(
             if response_format is not None:
                 payload["text"] = _converter_response_format_responses(response_format)
             endpoint = "responses"
+            if mcp_knowledge_base:
+                payload["stream"] = False
         else:
             endpoint = "chat/completions"
 
@@ -1085,13 +1087,6 @@ def _chamar_ia(
                 headers=headers,
                 payload=payload,
                 modelo=modelo,
-            )
-        elif modo_pesquisa == "responses" and mcp_knowledge_base:
-            data = _post_ia_responses_stream(
-                client,
-                f"{base_url}/{endpoint}",
-                headers=headers,
-                payload=payload,
             )
         else:
             response = _post_ia(client, f"{base_url}/{endpoint}", headers=headers, json=payload)
