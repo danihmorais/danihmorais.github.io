@@ -154,7 +154,8 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "ETAPA: TERMO DE REFERÊNCIA.",
         "O texto deve possuir caráter normativo e operacional; requisitos objetivos, proporcionais e compatíveis com o objeto. Não estabeleça exigência excessiva de qualificação técnica.",
         "REQUISITOS_TR: converta exclusivamente os documentos adicionais justificados em REQUISITOS_ETP para um array JSON. Cada elemento deve conter exatamente duas propriedades: nome (somente a denominação do documento, sem numeração ou prefixo) e justificativa (fundamentação individual já aprovada no ETP). Não inclua explicações gerais, requisitos básicos já previstos no modelo, conclusões ou frases de ausência como documentos. Se não houver documentos adicionais, retorne array vazio []. A numeração (Documento XX) será aplicada pelo backend a partir do Documento 11. Use o contexto resumido do ETP que aparece antes das regras desta etapa.",
-        "OBRIGACOES_CONTRATADA: apresente obrigações específicas, completas, operacionais e compatíveis com o objeto, sem exigir condições sem fundamento.",
+        "A seção VISTORIA/AMOSTRA do TR contém dois parágrafos independentes preenchidos pelo backend: VISTORIA_TR e AMOSTRA_TR. A vistoria e a amostra podem ser exigidas simultaneamente, somente uma delas pode ser exigida ou ambas podem ser dispensadas. Nunca presuma que a decisão sobre uma condição determine a outra.",
+        "OBRIGACOES_CONTRATADA: apresente obrigações específicas, completas, operacionais e compatíveis com o objeto, sem exigir condições sem fundamento. Redija cada dever em parágrafo próprio, sem numeração, algarismos ordinais, letras ou marcadores no início; o modelo DOCX já aplica a numeração automaticamente.",
         "GARANTIAS_TR: resuma as garantias justificadas no ETP, sem criar garantias adicionais.",
         diretriz_execucao,
         "PRAZO_EXEC: redija prazo completo, por extenso e em algarismos, somente quando houver prazo informado.",
@@ -171,8 +172,8 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
             ("OBRIGACOES_CONTRATADA", "GARANTIAS_TR", "EXECUCAO", "LOCAL") + (("AMOSTRA_TR",) if exige_amostra else ()),
         ),
         amostra_tr,
-        "OBRIGACOES_CONTRATADA: produza somente deveres específicos e fiscalizáveis deste objeto. Não repita obrigações genéricas já previstas no modelo-base, como manter habilitação durante a execução ou atender à fiscalização; cada item deve indicar a conduta concreta, o critério de verificação e, quando pertinente, a evidência de cumprimento.",
-        "Profundidade mínima do TR: OBRIGACOES_CONTRATADA devem separar deveres concretos e fiscalizáveis, adequados ao objeto; EXECUCAO deve descrever sequência operacional, ordens de fornecimento/serviço, prazos informados, recebimento, aceite e correção de falhas; AMOSTRA_TR, quando exigida, deve indicar critérios objetivos e procedimento de avaliação. Não invente quantitativos de obrigações, prazos, endereços ou condições."
+        "OBRIGACOES_CONTRATADA: produza somente deveres específicos e fiscalizáveis deste objeto. Não repita obrigações genéricas já previstas no modelo-base, como manter habilitação durante a execução ou atender à fiscalização; cada item deve indicar a conduta concreta, o critério de verificação e, quando pertinente, a evidência de cumprimento. Escreva cada dever em parágrafo próprio, sem prefixo numérico ou marcador; não use formatos como '1.', '2)', '(3)' ou 'I -', pois a numeração é aplicada automaticamente pelo modelo DOCX.",
+        "Profundidade mínima do TR: OBRIGACOES_CONTRATADA devem separar deveres concretos e fiscalizáveis em parágrafos independentes, sem numeração ou marcadores, adequados ao objeto; EXECUCAO deve descrever sequência operacional, ordens de fornecimento/serviço, prazos informados, recebimento, aceite e correção de falhas; AMOSTRA_TR, quando exigida, deve indicar critérios objetivos e procedimento de avaliação. Não invente quantitativos de obrigações, prazos, endereços ou condições."
     ])
 
     return "\n\n".join([
@@ -269,7 +270,7 @@ def _prompt_revisao_documento(
     regras_redacao = {
         "DFD": "REGRAS DE REDAÇÃO: preserve objeto, necessidade, secretaria, quantidades e resultados conforme os dados atuais; não crie estimativas nem fatos históricos. A justificativa deve relacionar necessidade concreta, interesse público, consequência da não contratação e planejamento.",
         "ETP": "REGRAS DE REDAÇÃO: compare alternativas reais sem inventar pesquisa de preços ou fornecedores; justifique requisitos, parcelamento, sustentabilidade, riscos, garantias e viabilidade com os dados disponíveis. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
-        "TR": "REGRAS DE REDAÇÃO: mantenha caráter normativo e operacional, preserve as decisões do ETP, não invente prazos, locais, percentuais ou documentos de habilitação e não transforme justificativas em exigências. Os documentos adicionais devem conservar exatamente nomes, justificativas e ordem definidos no ETP.",
+        "TR": "REGRAS DE REDAÇÃO: mantenha caráter normativo e operacional, preserve as decisões do ETP, não invente prazos, locais, percentuais ou documentos de habilitação e não transforme justificativas em exigências. Os documentos adicionais devem conservar exatamente nomes, justificativas e ordem definidos no ETP. Na seção VISTORIA/AMOSTRA, preserve as declarações independentes de vistoria e amostra. Em OBRIGACOES_CONTRATADA, escreva um dever por parágrafo sem numeração ou marcadores, pois o modelo DOCX aplica a numeração.",
     }[documento]
 
     return "\n\n".join([
@@ -293,6 +294,10 @@ def _prompt_expansao_documento(documento: str, campos: list[str], documento_atua
     if documento not in {"DFD", "ETP", "TR"} or not campos:
         raise ValueError("Documento ou campos inválidos para expansão.")
     atuais = {campo: documento_atual.get(campo) for campo in campos}
+    regra_obrigacoes = (
+        "OBRIGACOES_CONTRATADA deve conter um dever por parágrafo, sem numeração, algarismos, letras ou marcadores no início; a numeração é aplicada automaticamente pelo modelo DOCX. "
+        if "OBRIGACOES_CONTRATADA" in campos else ""
+    )
     return "\n\n".join([
         f"TAREFA: expansão técnica e jurídica exclusiva dos campos indicados do {documento}.",
         "DADOS DA CONTRATAÇÃO (fonte factual prioritária):\n" + _dados_json(),
@@ -301,6 +306,7 @@ def _prompt_expansao_documento(documento: str, campos: list[str], documento_atua
         "CAMPOS QUE DEVEM SER REESCRITOS INTEGRALMENTE:\n"
         + json.dumps(atuais, ensure_ascii=False, indent=2),
         "METAS E ROTEIRO OBRIGATÓRIOS:\n" + _instrucoes_densidade_documento(documento, campos),
+        regra_obrigacoes,
         "Produza conteúdo materialmente mais desenvolvido, com análise própria em cada parágrafo ou item. Cada parágrafo deve integrar premissa factual disponível ou conhecimento técnico geral claramente identificável, fundamento pertinente e consequência administrativa/operacional. Não repita ideias para atingir a contagem. Não copie obrigações genéricas do modelo-base. Não invente fatos, preços, fornecedores, prazos, locais, dispositivos legais, julgados ou URLs. Se houver lacuna factual, mencione-a em no máximo uma frase e prossiga com a análise possível. Preserve rigorosamente o objeto, as quantidades, as decisões e as condições do processo.",
         "Retorne exclusivamente um objeto JSON com exatamente as chaves solicitadas no esquema estrito. Cada valor deve conter o texto final integral, sem Markdown ou explicações externas.",
     ])
