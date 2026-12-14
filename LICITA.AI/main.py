@@ -947,6 +947,7 @@ async def consultar_fila(job_id: str, request: Request):
         "completed_at": job.get("completed_at"),
         "attempts": job.get("attempts", 0),
         "current_stage": job.get("current_stage"),
+        "failed_stage": job.get("failed_stage"),
         "completed_stages": job.get("completed_stages", []),
         "last_error": job.get("last_error"),
         "retry_at": job.get("retry_at"),
