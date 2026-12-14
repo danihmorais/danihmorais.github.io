@@ -232,7 +232,11 @@ def _prompt_documento(dados: dict, documento: str, exige_amostra: bool, exige_vi
     )
 
 
-def _prompt_revisao_documento(documento: str, incluir_pagamento_etapas: bool = False) -> str:
+def _prompt_revisao_documento(
+    documento: str,
+    incluir_pagamento_etapas: bool = False,
+    exige_amostra: bool = False,
+) -> str:
     marcadores = {
         "DFD": "__LICITA_PIPE_DFD__",
         "ETP": "__LICITA_PIPE_ETP__",
@@ -276,7 +280,8 @@ def _prompt_revisao_documento(documento: str, incluir_pagamento_etapas: bool = F
         "VERIFICAÇÕES OBRIGATÓRIAS: " + verificacoes,
         "CONTROLE OBRIGATÓRIO DE PROFUNDIDADE: confronte cada campo com as metas de parágrafos, palavras e roteiro abaixo. Amplie os campos abaixo do piso. Identifique parágrafos que apenas repetem a premissa, não apresentam fundamento ou não indicam consequência prática; substitua-os por análise específica. A extensão deve decorrer de conteúdo distinto e útil, não de repetição ou frases genéricas.\n" + _instrucoes_densidade_documento(
             documento,
-            ("OBRIGACOES_CONTRATADA", "GARANTIAS_TR", "EXECUCAO", "LOCAL") + (("AMOSTRA_TR",) if documento == "TR" else ())
+            ("OBRIGACOES_CONTRATADA", "GARANTIAS_TR", "EXECUCAO", "LOCAL")
+            + (("AMOSTRA_TR",) if exige_amostra else ())
             if documento == "TR" else None,
         ),
         regras_redacao,
@@ -372,6 +377,7 @@ def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
             "prompt": _prompt_revisao_documento(
                 documento,
                 incluir_pagamento_etapas=pagamento_tipo == "POR_ETAPAS",
+                exige_amostra=amostra,
             ),
         })
     return {
