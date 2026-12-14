@@ -25,6 +25,7 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 | --- | --- |
 | `LICITA_LITELLM_URL` | URL-base do gateway LiteLLM. Padrão: `https://servidor.tail7d4aa4.ts.net/litellm/v1`. |
 | `LICITA_LITELLM_KEY` | Chave virtual do LiteLLM enviada no cabeçalho `Authorization: Bearer`. Obrigatória para chamadas de IA. |
+| `LICITA_MODELO_GERACAO` | Identificador exato do modelo autorizado no LiteLLM para a fila documental. Obrigatório; não há seleção automática pelo primeiro modelo de `/models`. |
 | `LICITA_LITELLM_WEB_SEARCH_MODE` | Modo de pesquisa web nativa: `auto` (padrão), `unsloth`, `chat` ou `responses`. Não configura nem contrata um mecanismo externo. |
 | `LICITA_UNSLOTH_RAG_KB_ID` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
 | `LICITA_UNSLOTH_RAG_TOP_K` | Variável antiga mantida apenas para referência. Não é lida nem enviada ao LiteLLM; a integração RAG ainda não foi definida. |
@@ -33,7 +34,7 @@ Configure as variáveis no serviço do backend. Não grave senhas, chaves ou tok
 
 A API e a fila usam a API Chat Completions do LiteLLM para as etapas comuns. As etapas de elaboração e consulta jurídica enviam `reasoning_effort: "high"`; o parâmetro solicita raciocínio ao gateway, que o traduz conforme o provedor e o modelo. O campo `reasoning_content` é conteúdo de resposta padronizado pelo LiteLLM, não um parâmetro de entrada. Modelos personalizados devem estar identificados no gateway com `model_info.supports_reasoning: true` quando suportarem raciocínio; consulte `/model_group/info` e configure `reasoning_effort_levels` quando o deployment aceitar somente níveis específicos.
 
-O modelo `auto` consulta `/models` usando a chave virtual e seleciona o primeiro modelo autorizado. Como a geração documental exige raciocínio e a consulta de habilitação exige pesquisa web nativa, o modelo selecionado deve oferecer esses recursos. Quando os modelos disponíveis tiverem capacidades diferentes, configure um identificador explícito no pipeline ou ordene os modelos autorizados para que `auto` selecione um modelo compatível. Nenhum parâmetro `rag_scope` é enviado: as variáveis antigas de RAG do Unsloth permanecem sem efeito até que a integração com os recursos de recuperação disponíveis no LiteLLM seja definida.
+A fila documental exige `LICITA_MODELO_GERACAO` com o identificador exato do modelo disponibilizado pelo LiteLLM. O worker não seleciona mais o primeiro item de `/models`, evitando que a ordem de retorno altere silenciosamente o modelo usado. Configure um modelo que suporte `reasoning_effort: "high"`, JSON Schema estrito, chamadas MCP e pesquisa web nativa para a etapa de consulta de habilitação. O modelo efetivamente usado é registrado em `ai_stage_completed` e no job. Nenhum parâmetro `rag_scope` é enviado: as variáveis antigas de RAG do Unsloth permanecem sem efeito até que a integração com os recursos de recuperação disponíveis no LiteLLM seja definida.
 
 #### Pesquisa web nativa do provedor
 
