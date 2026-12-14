@@ -915,7 +915,7 @@ class TestPipelineUnificado(unittest.TestCase):
         chamadas_modelo = []
         job_id = "a" * 32
 
-        def chamar_ia(prompt, model, temperature=0.3, **opcoes):
+        def chamar_ia(prompt, model, temperature=1.0, **opcoes):
             chamadas_modelo.append(model)
             return {"CAMPO": f"resultado de {prompt}"}, "modelo-resolvido"
 
@@ -997,7 +997,7 @@ class TestPipelineUnificado(unittest.TestCase):
         dados_ia_gerados = {}
         job_id = "b" * 32
 
-        def chamar_ia(prompt, model, temperature=0.3, **opcoes):
+        def chamar_ia(prompt, model, temperature=1.0, **opcoes):
             opcoes_recebidas.update(opcoes)
             return resposta_ia, "modelo-resolvido"
 

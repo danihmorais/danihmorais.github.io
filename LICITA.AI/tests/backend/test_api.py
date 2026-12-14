@@ -329,6 +329,32 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertEqual(resposta.status_code, 422, resposta.text)
         self.assertIn("limite de contexto", resposta.json()["detail"])
 
+    def test_geracao_direta_ignora_temperatura_incompativel_informada(self):
+        captura = {}
+
+        async def mock_upstream(base_url, api_key, payload):
+            captura.update(payload)
+            return {
+                "choices": [{"message": {"content": "resposta de teste"}}],
+                "model": "modelo-teste",
+            }, 200
+
+        with (
+            patch.object(main, "API_LITELLM_URL", "http://litellm.test/v1"),
+            patch.object(main, "API_LITELLM_KEY", "chave-teste"),
+            patch.object(main, "_upstream_chat", side_effect=mock_upstream),
+        ):
+            resultado = asyncio.run(main._gerar_ia(
+                main.IAChatRequest(
+                    model="chatgpt/gpt-6-luna",
+                    prompt="Gere uma resposta.",
+                    temperature=0.1,
+                )
+            ))
+
+        self.assertEqual(resultado["provider"], "litellm")
+        self.assertEqual(captura["temperature"], 1.0)
+
     def test_ia_item_usa_modelo_e_schema_controlados_pelo_servidor(self):
         captura = {}
 
@@ -362,7 +388,7 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(captura["model"], "modelo-teste")
         self.assertNotIn("enable_thinking", captura)
-        self.assertEqual(captura["temperature"], 0.0)
+        self.assertEqual(captura["temperature"], 1.0)
         self.assertEqual(captura["response_format"]["type"], "json_schema")
         self.assertEqual(captura["response_format"]["json_schema"]["strict"], True)
         self.assertEqual(captura["messages"][0]["role"], "system")
@@ -580,6 +606,30 @@ class LicitaBackendTests(unittest.TestCase):
 
         self.assertEqual(bloqueado.status_code, 429)
         self.assertIn("limite de solicitações", bloqueado.json()["detail"].lower())
+
+    def test_status_da_fila_retorna_etapa_que_causou_a_falha(self):
+        from unittest.mock import patch
+
+        job_id = "e" * 32
+        job = {
+            "job_id": job_id,
+            "status_token": "token-status",
+            "status": "failed",
+            "current_stage": "REVISAO_DFD",
+            "failed_stage": "REVISAO_DFD",
+        }
+        with (
+            patch.object(main, "get_job", return_value=job),
+            patch.object(main, "_queue_position", return_value=(None, None)),
+            TestClient(app) as client,
+        ):
+            response = client.get(
+                f"/api/fila/{job_id}",
+                headers={"X-Status-Token": "token-status"},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["failed_stage"], "REVISAO_DFD")
 
     def test_endpoint_rejeita_job_id_invalido(self):
         with TestClient(app) as client:

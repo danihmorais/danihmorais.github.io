@@ -864,7 +864,7 @@ def _extrair_texto_responses(data: dict) -> str:
 def _chamar_ia(
     prompt: str,
     model: str,
-    temperature: float = 0.3,
+    temperature: float = 1.0,
     *,
     response_format: dict | None = None,
     reasoning_effort: str | None = None,
@@ -885,7 +885,7 @@ def _chamar_ia(
         )
     payload = {
         "model": modelo,
-        "temperature": float(temperature),
+        "temperature": 1.0,
         "messages": [
             {"role": "system", "content": system_prompt or PESQUISA_WEB_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
@@ -942,7 +942,7 @@ def _chamar_ia(
                 if modelo.casefold().startswith("chatgpt/"):
                     payload_mcp = {
                         "model": modelo,
-                        "temperature": float(temperature),
+                        "temperature": 1.0,
                         "messages": [
                             {"role": "system", "content": _MCP_KNOWLEDGE_BASE_SYSTEM_PROMPT},
                             {"role": "user", "content": prompt},
@@ -1075,7 +1075,7 @@ def _chamar_ia(
                 ) from erro_json
             payload_correcao = {
                 "model": modelo_resolvido,
-                "temperature": 0.0,
+                "temperature": 1.0,
                 "messages": [
                     {
                         "role": "system",

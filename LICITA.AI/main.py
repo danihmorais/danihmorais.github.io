@@ -64,7 +64,7 @@ class FasePreparatoriaRequest(BaseModel):
 class IAChatRequest(BaseModel):
     model: str = Field(default="auto", min_length=1, max_length=200)
     prompt: str = Field(min_length=1, max_length=120_000)
-    temperature: float = Field(default=0.3, ge=0, le=1.5)
+    temperature: float = Field(default=1.0, ge=0, le=1.5)
     response_format: dict | None = None
     system_prompt: str | None = None
 
@@ -356,7 +356,7 @@ async def _gerar_ia(req: IAChatRequest) -> dict:
         modelo = await _listar_modelo_disponivel()
     payload = {
         "model": modelo,
-        "temperature": float(req.temperature),
+        "temperature": 1.0,
         "messages": mensagens,
     }
     if req.response_format is not None:
@@ -463,7 +463,7 @@ def _preparar_ia_item(req: IAItemRequest) -> tuple[str, str, dict, float]:
             },
             ensure_ascii=False,
         )
-        return sistema, dados, _schema_ia_item(req.tarefa), 0.0
+        return sistema, dados, _schema_ia_item(req.tarefa), 1.0
 
     descricao = re.sub(r"\s+", " ", req.descricao).strip()
     unidade = re.sub(r"\s+", " ", req.unidade).strip()
@@ -479,7 +479,7 @@ def _preparar_ia_item(req: IAItemRequest) -> tuple[str, str, dict, float]:
         },
         ensure_ascii=False,
     )
-    return sistema, dados, _schema_ia_item(req.tarefa), 0.2
+    return sistema, dados, _schema_ia_item(req.tarefa), 1.0
 
 
 
@@ -947,6 +947,7 @@ async def consultar_fila(job_id: str, request: Request):
         "completed_at": job.get("completed_at"),
         "attempts": job.get("attempts", 0),
         "current_stage": job.get("current_stage"),
+        "failed_stage": job.get("failed_stage"),
         "completed_stages": job.get("completed_stages", []),
         "last_error": job.get("last_error"),
         "retry_at": job.get("retry_at"),

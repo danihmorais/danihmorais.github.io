@@ -49,6 +49,8 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
                 "geracao_tr", "geracao_dfd", "geracao_etp", "geracao_tr",
             ],
         )
+        self.assertTrue(all(etapa["temperature"] == 1.0 for etapa in pipeline["etapas"]))
+        self.assertEqual(pipeline["temperature"], 1.0)
         revisoes = {etapa["id"]: etapa for etapa in pipeline["etapas"] if etapa["id"].startswith("REVISAO_")}
         self.assertIn("__LICITA_PIPE_DFD__", revisoes["REVISAO_DFD"]["prompt"])
         self.assertNotIn("__LICITA_PIPE_ETP__", revisoes["REVISAO_DFD"]["prompt"])
@@ -125,7 +127,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         )
         self.assertEqual(sistema_auditoria, AUDITORIA_MARCAS_SYSTEM_PROMPT)
         self.assertEqual(_opcoes_chamada_ia_etapa("auditoria_marcas")["system_prompt"], AUDITORIA_MARCAS_SYSTEM_PROMPT)
-        self.assertEqual(temperatura_auditoria, 0.0)
+        self.assertEqual(temperatura_auditoria, 1.0)
         self.assertIn("Caderno Tilibra", dados_auditoria)
         from main import _schema_ia_item
         esquema_auditoria_item = _schema_ia_item("auditoria_marcas")["json_schema"]["schema"]
@@ -142,7 +144,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
             )
         )
         self.assertEqual(sistema_descricao, MELHORIA_DESCRICAO_SYSTEM_PROMPT)
-        self.assertGreater(temperatura_descricao, 0.0)
+        self.assertEqual(temperatura_descricao, 1.0)
         self.assertIn("quantidade", MELHORIA_DESCRICAO_SYSTEM_PROMPT)
         self.assertIn("Não invente fatos", REGRAS_GERAIS_SYSTEM_PROMPT)
 

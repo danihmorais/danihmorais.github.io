@@ -316,13 +316,13 @@ def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
         etapas.append({
             "id": "AUDITORIA_MARCAS",
             "tipo": "auditoria_marcas",
-            "temperature": 0.0,
+            "temperature": 1.0,
             "prompt": _prompt_auditoria(),
         })
     etapas.append({
         "id": "CONSULTA_HABILITACAO",
         "tipo": "consulta_habilitacao",
-        "temperature": 0.1,
+        "temperature": 1.0,
         "prompt": _prompt_consulta(),
     })
     amostra = _texto(dados, "{{AMOST}}", "nao").lower() in {"sim", "s", "x"}
@@ -346,7 +346,7 @@ def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
         etapas.append({
             "id": "REVISAO_" + documento,
             "tipo": etapa_tipo,
-            "temperature": 0.1,
+            "temperature": 1.0,
             "prompt": _prompt_revisao_documento(
                 documento,
                 incluir_pagamento_etapas=pagamento_tipo == "POR_ETAPAS",
@@ -356,7 +356,7 @@ def montar_pipeline(dados_usuario: dict, instrucoes: str = "") -> dict:
         "__LICITA_PIPELINE__": {
             "version": 10,
             "model": "auto",
-            "temperature": 0.3,
+            "temperature": 1.0,
             "etapas": etapas,
         }
     }

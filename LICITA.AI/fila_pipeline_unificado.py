@@ -46,6 +46,20 @@ class JobCancelado(Exception):
     """Cancelamento solicitado; o worker deve interromper entre etapas."""
 
 
+def _identificar_etapa_em_execucao(job: dict) -> str:
+    historico = job.get("stage_history")
+    if isinstance(historico, list):
+        for item in reversed(historico):
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("status") or "").casefold() != "processing" or item.get("ended_at"):
+                continue
+            etapa = str(item.get("stage") or "").strip().upper()
+            if etapa:
+                return etapa
+    return str(job.get("current_stage") or "PROCESSAMENTO").strip().upper() or "PROCESSAMENTO"
+
+
 def _classificar_erro_permanente(exc: Exception) -> bool:
     if isinstance(exc, ErroPermanente):
         return True
@@ -214,7 +228,7 @@ def _opcoes_chamada_ia_etapa(
 def _chamar_ia(
     prompt: str,
     model: str,
-    temperature: float = 0.3,
+    temperature: float = 1.0,
     *,
     response_format: dict | None = None,
     reasoning_effort: str | None = None,
@@ -653,7 +667,7 @@ def _process_pipeline_impl(job: dict) -> None:
     resultados = dict(job.get("pipeline_results") or {})
     completed = {str(item).upper() for item in job.get("completed_stages", [])}
     modelo = str(job.get("resolved_model") or pipeline.get("model") or "auto")
-    temperatura = _temperatura_valida(pipeline.get("temperature"), 0.3)
+    temperatura = 1.0
     documentos_anteriores = pipeline.get("documentos_anteriores")
     if not isinstance(documentos_anteriores, list):
         documentos_anteriores = []
@@ -690,7 +704,7 @@ def _process_pipeline_impl(job: dict) -> None:
             exigir_amostra_tr=exigir_amostra_tr,
             incluir_pagamento_etapas=incluir_pagamento_etapas,
         )
-        temperatura_etapa = _temperatura_valida(etapa.get("temperature"), temperatura)
+        temperatura_etapa = 1.0
         inicio_stage = time.perf_counter()
         if etapa_tipo == "auditoria_marcas":
             resultado, modelo_resolvido = _auditar_marcas_em_lotes(
@@ -875,7 +889,10 @@ def _process_one_job() -> None:
             job.get("job_id"), attempts, "permanente" if permanente else "transitória", erro_texto,
             exc_info=not permanente,
         )
-        _finalizar_etapa(job, str(job.get("current_stage") or "PROCESSAMENTO"), "failed", erro_texto)
+        etapa_falha = _identificar_etapa_em_execucao(job)
+        job["failed_stage"] = etapa_falha
+        job["current_stage"] = etapa_falha
+        _finalizar_etapa(job, etapa_falha, "failed", erro_texto)
         job["last_error"] = erro_texto
         job["last_error_at"] = _utc_now()
         job["current_stage"] = job.get("current_stage") or "PROCESSAMENTO"

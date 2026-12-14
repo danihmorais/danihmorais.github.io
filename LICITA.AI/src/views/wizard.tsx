@@ -635,7 +635,7 @@ export default function Wizard() {
               <dl className="job-details">
                 {jobAgendado.email && <div><dt>E-mail de destino</dt><dd>{jobAgendado.email}</dd></div>}
                 <div><dt>ID da solicitação</dt><dd><code>{jobAgendado.job_id}</code></dd></div>
-                <div><dt>Etapa atual</dt><dd>{rotuloEtapa(jobDetalhe?.current_stage)}</dd></div>
+                <div><dt>Etapa atual</dt><dd>{rotuloEtapa(statusFinalFalha ? jobDetalhe?.failed_stage || jobDetalhe?.current_stage : jobDetalhe?.current_stage)}</dd></div>
                 {(typeof (jobDetalhe?.fila_posicao ?? jobAgendado.fila_posicao) === "number" && pedidoAindaAtivo) && (
                   <div><dt>Posição aproximada</dt><dd>{jobDetalhe?.fila_posicao ?? jobAgendado.fila_posicao}º</dd></div>
                 )}

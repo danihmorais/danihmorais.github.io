@@ -49,18 +49,19 @@ class TestLiteLLMFila(unittest.TestCase):
             'temperature=0.0 enquanto o raciocínio estiver ativo. Somente temperature=1 '
             'é suportado, a menos que reasoning_effort seja none."}}'
         )
-        with (
-            patch.object(fila_pipeline, "API_LITELLM_URL", "https://servidor.test/litellm/v1"),
-            patch.object(fila_pipeline, "API_LITELLM_KEY", "chave-virtual"),
-            patch.object(fila_pipeline.httpx, "Client") as cliente_http,
-        ):
+        with patch.object(fila_pipeline.httpx, "Client") as cliente_http:
             cliente = cliente_http.return_value.__enter__.return_value
             cliente.post.side_effect = [erro, self._resposta()]
-            fila_pipeline._chamar_ia(
-                "prompt de teste",
-                "gpt-6-luna",
-                temperature=0.0,
-                reasoning_effort="high",
+            resposta = fila_pipeline._post_ia(
+                cliente,
+                "https://servidor.test/litellm/v1/chat/completions",
+                headers={"Authorization": "Bearer chave-virtual"},
+                json={
+                    "model": "gpt-6-luna",
+                    "temperature": 0.0,
+                    "reasoning_effort": "high",
+                    "messages": [{"role": "user", "content": "prompt de teste"}],
+                },
             )
 
         chamadas = cliente.post.call_args_list
@@ -69,6 +70,7 @@ class TestLiteLLMFila(unittest.TestCase):
         self.assertEqual(chamadas[1].kwargs["json"]["temperature"], 1.0)
         self.assertEqual(chamadas[1].kwargs["json"]["reasoning_effort"], "high")
         self.assertEqual(chamadas[1].kwargs["json"]["model"], "gpt-6-luna")
+        self.assertEqual(resposta.status_code, 200)
 
     def test_nao_repete_http_400_sem_erro_de_temperature_e_raciocinio(self):
         resposta = MagicMock()
