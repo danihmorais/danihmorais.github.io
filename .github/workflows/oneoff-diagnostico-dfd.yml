@@ -1,4 +1,4 @@
-name: Diagnostico do modelo DFD
+name: Atualizar modelo DFD
 on:
   push:
     branches:
@@ -6,9 +6,9 @@ on:
     paths:
       - .github/workflows/oneoff-diagnostico-dfd.yml
 permissions:
-  contents: read
+  contents: write
 jobs:
-  inspecionar:
+  atualizar:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,19 +16,93 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install python-docx
-      - name: Inspecionar estrutura textual do DFD
+      - name: Inserir campos pendentes no modelo DFD
         run: |
           python - <<'PY'
-          from docx import Document
+          from copy import deepcopy
           from pathlib import Path
-          path = Path("LICITA.AI/modelos/DFD - BASE.docx")
-          doc = Document(path)
-          print("=== PARÁGRAFOS ===")
-          for i, p in enumerate(doc.paragraphs):
-              print(f"P{i:03d} | style={p.style.name!r} | {p.text!r}")
-          print("=== TABELAS ===")
-          for ti, table in enumerate(doc.tables):
-              print(f"TABELA {ti}")
-              for ri, row in enumerate(table.rows):
-                  print(f"  L{ri:02d}: " + " || ".join(cell.text for cell in row.cells))
+          from docx import Document
+          from docx.text.paragraph import Paragraph
+
+          caminho = Path("LICITA.AI/modelos/DFD - BASE.docx")
+          documento = Document(caminho)
+          textos = [p.text for p in documento.paragraphs]
+          marcadores = ("{{ESTIMATIVA_QUANTIDADES}}", "{{RESULTADOS}}")
+
+          if all(any(marcador in texto for texto in textos) for marcador in marcadores):
+              print("Os dois marcadores já estão presentes; nenhuma alteração necessária.")
+          else:
+              titulo_base = next(
+                  p for p in documento.paragraphs
+                  if p.text.strip() == "JUSTIFICATIVA DA NECESSIDADE"
+              )
+              corpo_base = next(
+                  p for p in documento.paragraphs
+                  if p.text.strip() == "{{JUSTIFICATIVA}}"
+              )
+
+              def inserir_depois(anterior, modelo, texto):
+                  elemento = deepcopy(modelo._p)
+                  anterior._p.addnext(elemento)
+                  novo = Paragraph(elemento, anterior._parent)
+                  propriedades_run = (
+                      deepcopy(modelo.runs[0]._r.rPr)
+                      if modelo.runs and modelo.runs[0]._r.rPr is not None
+                      else None
+                  )
+                  novo.clear()
+                  run = novo.add_run(texto)
+                  if propriedades_run is not None:
+                      run._r.insert(0, propriedades_run)
+                  return novo
+
+              ancora = corpo_base
+              campos = (
+                  ("ESTIMATIVA DAS QUANTIDADES", "{{ESTIMATIVA_QUANTIDADES}}"),
+                  ("RESULTADOS ESPERADOS", "{{RESULTADOS}}"),
+              )
+              for titulo, marcador in campos:
+                  ancora = inserir_depois(ancora, titulo_base, titulo)
+                  ancora = inserir_depois(ancora, corpo_base, marcador)
+
+              documento.save(caminho)
+              print("Modelo DFD atualizado.")
+
+          verificado = Document(caminho)
+          textos_finais = [p.text for p in verificado.paragraphs]
+          for marcador in marcadores:
+              assert sum(marcador in texto for texto in textos_finais) == 1, (
+                  f"Marcador ausente ou duplicado: {marcador}"
+              )
+          assert textos_finais.index("ESTIMATIVA DAS QUANTIDADES") < next(
+              i for i, texto in enumerate(textos_finais)
+              if "{{ESTIMATIVA_QUANTIDADES}}" in texto
+          )
+          assert textos_finais.index("RESULTADOS ESPERADOS") < next(
+              i for i, texto in enumerate(textos_finais)
+              if "{{RESULTADOS}}" in texto
+          )
+          print("Validação concluída. Seções do DFD:")
+          for i, texto in enumerate(textos_finais):
+              if texto in {
+                  "JUSTIFICATIVA DA NECESSIDADE",
+                  "{{JUSTIFICATIVA}}",
+                  "ESTIMATIVA DAS QUANTIDADES",
+                  "{{ESTIMATIVA_QUANTIDADES}}",
+                  "RESULTADOS ESPERADOS",
+                  "{{RESULTADOS}}",
+                  "DOTAÇÃO ORÇAMENTÁRIA",
+              }:
+                  print(f"{i:03d}: {texto}")
           PY
+      - name: Registrar modelo atualizado no branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "LICITA.AI/modelos/DFD - BASE.docx"
+          if git diff --cached --quiet; then
+            echo "O modelo já estava atualizado."
+            exit 0
+          fi
+          git commit -m "LICITA.AI: inclui estimativa e resultados no modelo DFD [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
