@@ -568,8 +568,18 @@ def _expandir_documento_por_densidade(
     if not abaixo:
         return atual, modelo
 
-    tentativa = 0
-    for tentativa in (1, 2):
+    tentativas_ja_realizadas = [
+        int(match.group(1))
+        for etapa in completed
+        if (match := re.fullmatch(rf"EXPANSAO_{re.escape(documento)}_([12])", str(etapa)))
+    ]
+    tentativas_ja_registradas = [
+        int(item.get("tentativas_expansao") or 0)
+        for item in job.get("avisos_densidade_documental", [])
+        if isinstance(item, dict) and item.get("documento") == documento
+    ]
+    tentativa = max(tentativas_ja_realizadas + tentativas_ja_registradas + [0])
+    for tentativa in range(tentativa + 1, 3):
         if not abaixo:
             break
         etapa_id = f"EXPANSAO_{documento}_{tentativa}"
@@ -1015,34 +1025,28 @@ def _process_pipeline_impl(job: dict) -> None:
         _finalizar_etapa(job, etapa_id, "completed")
         _write_json(_job_path(job["job_id"], ".processing"), job)
 
-        if etapa_tipo in {"geracao_dfd", "geracao_etp", "geracao_tr"} or etapa_id in {"REVISAO_DFD", "REVISAO_ETP", "REVISAO_TR"}:
-            documento_densidade = {
-                "geracao_dfd": "DFD",
-                "geracao_etp": "ETP",
-                "geracao_tr": "TR",
-                "REVISAO_DFD": "DFD",
-                "REVISAO_ETP": "ETP",
-                "REVISAO_TR": "TR",
-            }.get(etapa_tipo if etapa_tipo.startswith("geracao_") else etapa_id)
-            if documento_densidade and isinstance(resultados.get(documento_densidade), dict):
-                bloco_expandido, modelo = _expandir_documento_por_densidade(
-                    job,
-                    documento_densidade,
-                    resultados[documento_densidade],
-                    dados_usuario,
-                    resultados,
-                    modelo,
-                    completed,
-                    exigir_amostra_tr,
-                    incluir_pagamento_etapas,
-                )
-                resultados[documento_densidade] = bloco_expandido
-                if etapa_tipo.startswith("geracao_"):
-                    resultados[etapa_id] = {documento_densidade: bloco_expandido}
-                job["resolved_model"] = modelo
-                job["pipeline_results"] = resultados
-                job["completed_stages"] = sorted(completed)
-                _write_json(_job_path(job["job_id"], ".processing"), job)
+    # A verificação de densidade ocorre depois da revisão individual dos três documentos.
+    # Assim, cada documento recebe no máximo duas expansões no total, e não duas após
+    # a geração mais outras duas após a revisão.
+    for documento_densidade in ("DFD", "ETP", "TR"):
+        if not isinstance(resultados.get(documento_densidade), dict):
+            continue
+        bloco_expandido, modelo = _expandir_documento_por_densidade(
+            job,
+            documento_densidade,
+            resultados[documento_densidade],
+            dados_usuario,
+            resultados,
+            modelo,
+            completed,
+            exigir_amostra_tr,
+            incluir_pagamento_etapas,
+        )
+        resultados[documento_densidade] = bloco_expandido
+        job["resolved_model"] = modelo
+        job["pipeline_results"] = resultados
+        job["completed_stages"] = sorted(completed)
+        _write_json(_job_path(job["job_id"], ".processing"), job)
 
     dados_ia_final = _montar_dados_ia_final(resultados)
 
