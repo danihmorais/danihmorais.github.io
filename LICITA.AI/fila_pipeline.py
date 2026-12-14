@@ -1033,17 +1033,11 @@ def _chamar_ia(
             payload["model"] = modelo
 
         modo_pesquisa = _modo_pesquisa_web(modelo) if web_search else None
-        modo_web_configurado = str(
-            os.getenv("LICITA_LITELLM_WEB_SEARCH_MODE", "auto") or "auto"
-        ).strip().casefold()
         # O gateway MCP do LiteLLM precisa do fluxo Responses em streaming para
         # continuar executando chamadas sequenciais (listagem -> pesquisa -> resposta).
-        # Modelos GPT nativos usam esse caminho mesmo nas etapas documentais sem web_search.
-        if (
-            mcp_knowledge_base
-            and _modelo_responses_nativo(modelo)
-            and (not web_search or modo_web_configurado in {"auto", "responses"})
-        ):
+        # Para modelos GPT nativos, essa exigência prevalece sobre o modo de pesquisa:
+        # a Responses API também oferece a ferramenta web_search nativa.
+        if mcp_knowledge_base and _modelo_responses_nativo(modelo):
             modo_pesquisa = "responses"
 
         if modo_pesquisa == "unsloth":
