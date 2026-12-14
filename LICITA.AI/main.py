@@ -356,7 +356,7 @@ async def _gerar_ia(req: IAChatRequest) -> dict:
         modelo = await _listar_modelo_disponivel()
     payload = {
         "model": modelo,
-        "temperature": float(req.temperature),
+        "temperature": 1.0,
         "messages": mensagens,
     }
     if req.response_format is not None:
