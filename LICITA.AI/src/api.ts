@@ -196,6 +196,7 @@ export interface AdminJob {
   completed_at?: string | null;
   last_error_at?: string | null;
   current_stage?: string | null;
+  failed_stage?: string | null;
   attempts: number;
   resolved_model?: string | null;
   completed_stages?: string[];
