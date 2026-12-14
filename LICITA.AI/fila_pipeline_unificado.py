@@ -447,7 +447,7 @@ def _validar_json_documento(
 
 
 def _contar_palavras_densidade(texto: str) -> int:
-    return len(re.findall(r"\\b[\\wÀ-ÿ]+(?:[-'][\\wÀ-ÿ]+)*\\b", str(texto or "")))
+    return len(re.findall(r"\b[\wÀ-ÿ]+(?:[-'][\wÀ-ÿ]+)*\b", str(texto or "")))
 
 
 def _campos_abaixo_da_meta(documento: str, bloco: dict) -> dict:
@@ -459,7 +459,7 @@ def _campos_abaixo_da_meta(documento: str, bloco: dict) -> dict:
         texto = bloco[campo].strip()
         if "min_itens" in especificacao:
             itens = [
-                re.sub(r"^\\s*(?:[-•*]|\\d+[.)])\\s*", "", linha).strip()
+                re.sub(r"^\s*(?:[-•*]|\d+[.)])\s*", "", linha).strip()
                 for linha in texto.splitlines()
                 if linha.strip()
             ]
@@ -490,8 +490,8 @@ def _campos_abaixo_da_meta(documento: str, bloco: dict) -> dict:
             continue
 
         paragrafos = [
-            re.sub(r"\\s+", " ", parte).strip()
-            for parte in re.split(r"\\n\\s*\\n+", texto)
+            re.sub(r"\s+", " ", parte).strip()
+            for parte in re.split(r"\n\s*\n+", texto)
             if parte.strip()
         ]
         palavras = [_contar_palavras_densidade(paragrafo) for paragrafo in paragrafos]
