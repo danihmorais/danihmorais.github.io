@@ -71,10 +71,11 @@ def _contem(texto: str, valor: str) -> bool:
 def verificar_documentos_gerados(
     caminho_zip: str | Path,
     dados_usuario: dict,
+    avisos_densidade: list | None = None,
 ) -> dict:
     """
-    Verifica a presença dos três documentos e impede a entrega sem o valor estimado no ETP.
-    Campos sujeitos a paráfrase são relatados como alertas, não como bloqueios automáticos.
+    Verifica integridade básica, marcadores pendentes e extensão total dos documentos.
+    Métricas de densidade são alertas, não bloqueios automáticos de envio.
     """
     falhas = []
     avisos = []
@@ -117,6 +118,38 @@ def verificar_documentos_gerados(
             falhas.append(f"O documento {tipo} não foi localizado no arquivo gerado.")
         else:
             verificacoes.append(f"{tipo}: documento localizado e legível.")
+
+    metas_palavras = {"DFD": 900, "ETP": 3_000, "TR": 3_000}
+    for tipo, texto in documentos.items():
+        marcadores_pendentes = sorted(set(re.findall(r"\\{\\{[^{}\\r\\n]{1,100}\\}\\}", texto)))
+        if marcadores_pendentes:
+            exemplos = ", ".join(marcadores_pendentes[:8])
+            sufixo = " ..." if len(marcadores_pendentes) > 8 else ""
+            avisos.append(f"{tipo}: há marcador(es) de modelo sem substituição: {exemplos}{sufixo}.")
+        palavras = len(re.findall(r"\\b[\\wÀ-ÿ]+(?:[-'][\\wÀ-ÿ]+)*\\b", texto))
+        minimo = metas_palavras.get(tipo)
+        if minimo is not None:
+            verificacoes.append(f"{tipo}: {palavras} palavras no documento (referência mínima: {minimo}).")
+            if palavras < minimo:
+                avisos.append(
+                    f"{tipo}: extensão total abaixo da referência ({palavras} palavras; mínimo indicativo {minimo})."
+                )
+
+    for alerta in avisos_densidade or []:
+        if not isinstance(alerta, dict):
+            continue
+        tipo = str(alerta.get("documento") or "Documento").strip().upper()
+        campos = alerta.get("campos") if isinstance(alerta.get("campos"), dict) else {}
+        detalhes = []
+        for campo, dados in campos.items():
+            motivos = dados.get("motivos", []) if isinstance(dados, dict) else []
+            detalhes.append(f"{campo}: " + "; ".join(str(motivo) for motivo in motivos))
+        if detalhes:
+            tentativas = int(alerta.get("tentativas_expansao") or 0)
+            avisos.append(
+                f"{tipo}: campos abaixo das metas de densidade após {tentativas} tentativa(s) de expansão: "
+                + " | ".join(detalhes)
+            )
 
     try:
         estimativa = calcular_valor_estimado_decimal(dados_usuario)
