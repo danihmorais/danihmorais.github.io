@@ -121,12 +121,12 @@ def verificar_documentos_gerados(
 
     metas_palavras = {"DFD": 900, "ETP": 3_000, "TR": 3_000}
     for tipo, texto in documentos.items():
-        marcadores_pendentes = sorted(set(re.findall(r"\\{\\{[^{}\\r\\n]{1,100}\\}\\}", texto)))
+        marcadores_pendentes = sorted(set(re.findall(r"\{\{[^{}\r\n]{1,100}\}\}", texto)))
         if marcadores_pendentes:
             exemplos = ", ".join(marcadores_pendentes[:8])
             sufixo = " ..." if len(marcadores_pendentes) > 8 else ""
             avisos.append(f"{tipo}: há marcador(es) de modelo sem substituição: {exemplos}{sufixo}.")
-        palavras = len(re.findall(r"\\b[\\wÀ-ÿ]+(?:[-'][\\wÀ-ÿ]+)*\\b", texto))
+        palavras = len(re.findall(r"\b[\wÀ-ÿ]+(?:[-'][\wÀ-ÿ]+)*\b", texto))
         minimo = metas_palavras.get(tipo)
         if minimo is not None:
             verificacoes.append(f"{tipo}: {palavras} palavras no documento (referência mínima: {minimo}).")
