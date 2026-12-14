@@ -192,6 +192,7 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("VISTORIA_ETP: no mínimo 1 parágrafo(s)", por_id["GERACAO_ETP"])
         self.assertIn("AMOSTRA_ETP: no mínimo 1 parágrafo(s)", por_id["GERACAO_ETP"])
         self.assertNotIn("AMOSTRA_TR: de 4 a 5", por_id["GERACAO_TR"])
+        self.assertNotIn("AMOSTRA_TR: no mínimo 4", por_id["REVISAO_TR"])
 
     def test_modalidade_dispensa_e_diretriz_de_vistoria_sem_contradicao(self):
         dados = self.dados_base()
