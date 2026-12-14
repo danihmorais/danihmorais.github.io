@@ -935,8 +935,6 @@ def _ferramenta_mcp_knowledge_base() -> dict:
     }
 
 
-_MCP_KNOWLEDGE_BASE_SYSTEM_PROMPT = """Você é um pesquisador jurídico de contratações públicas brasileiras. Nesta chamada, consulte exclusivamente a knowledge base legislativa disponibilizada pelo servidor MCP unsloth_kb. Primeiro use list_unsloth_knowledge_bases para identificar as bases e os escopos disponíveis. Depois use search_unsloth_kb para buscar os dispositivos e orientações pertinentes ao objeto. Não faça pesquisa na web nesta etapa. Resuma os resultados relevantes, identificando norma, dispositivo, vigência/escopo quando retornados e eventuais lacunas. Não invente resultados, números de artigos, trechos ou referências. Se não localizar evidência suficiente, declare isso expressamente."""
-
 
 def _extrair_texto_responses(data: dict) -> str:
     texto_direto = data.get("output_text")
