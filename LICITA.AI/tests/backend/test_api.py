@@ -840,7 +840,10 @@ class LicitaBackendTests(unittest.TestCase):
             }
             job = fila.enqueue_job(
                 email="refazer@example.com",
-                dados_usuario={"{{OBJETO}}": "Objeto para refazer"},
+                dados_usuario={
+                    "{{OBJETO}}": "Objeto para refazer",
+                    "PESQUISA_PRECOS_ORIGEM": "PNCP",
+                },
                 dados_ia=dados_ia,
                 instrucoes="Não perder esta instrução",
             )
