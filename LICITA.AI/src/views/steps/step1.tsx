@@ -30,6 +30,19 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
   const necessidade = dados.necessidade || "";
   const erroObjeto = tentouAvancar && !String(objeto).trim();
   const erroNecessidade = tentouAvancar && !String(necessidade).trim();
+  const origemPesquisaPrecos = String(dados.origemPesquisaPrecos || "").trim().toUpperCase();
+  const cotacaoFornecedores = origemPesquisaPrecos === "FORNECEDORES";
+  const converterValorMonetario = (valor: unknown) => {
+    let texto = String(valor ?? "").trim().replace(/[R$\s]/g, "");
+    if (!texto) return 0;
+    if (texto.includes(",")) texto = texto.replace(/\./g, "").replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(texto)) texto = texto.replace(/\./g, "");
+    const numero = Number(texto);
+    return Number.isFinite(numero) ? numero : 0;
+  };
+  const erroOrigemPesquisa = tentouAvancar && !["PNCP", "FORNECEDORES"].includes(origemPesquisaPrecos);
+  const erroValorEstimadoPrevio = tentouAvancar && cotacaoFornecedores && converterValorMonetario(dados.valorEstimadoPreCotacao) <= 0;
+  const erroJustificativaEstimativa = tentouAvancar && cotacaoFornecedores && !String(dados.justificativaEstimativaValor || "").trim();
 
   const formatarMoeda = (valor: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(valor);
   const parseMoeda = (texto: string) => Number(String(texto).replace(/[^\d]/g, "")) / 100;
@@ -476,6 +489,83 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
         </div>
       </div>
     </section>
+
+    <section className="step-section price-research-section" aria-labelledby="price-research-title">
+      <div className="price-research-heading">
+        <h2 id="price-research-title">Origem da pesquisa de preços <span className="step-required">*</span></h2>
+        <p>Informe como foi realizada a pesquisa que fundamenta os preços dos itens cadastrados.</p>
+      </div>
+
+      <fieldset className="price-research-options" aria-describedby={erroOrigemPesquisa ? "price-research-origin-error" : "price-research-guidance"}>
+        <legend>Qual foi a origem da cotação?</legend>
+        <label className="price-research-option">
+          <input
+            type="radio"
+            name="origem-pesquisa-precos"
+            value="PNCP"
+            checked={origemPesquisaPrecos === "PNCP"}
+            onChange={() => atualizarDados({
+              origemPesquisaPrecos: "PNCP",
+              valorEstimadoPreCotacao: "",
+              justificativaEstimativaValor: "",
+            })}
+          />
+          <span>Pesquisa realizada exclusivamente no PNCP</span>
+        </label>
+        <label className="price-research-option">
+          <input
+            type="radio"
+            name="origem-pesquisa-precos"
+            value="FORNECEDORES"
+            checked={origemPesquisaPrecos === "FORNECEDORES"}
+            onChange={() => atualizarDados({ origemPesquisaPrecos: "FORNECEDORES" })}
+          />
+          <span>Também houve cotação com fornecedores</span>
+        </label>
+        {erroOrigemPesquisa && <small id="price-research-origin-error" className="wizard-field-error" role="alert">Selecione a origem da pesquisa de preços.</small>}
+      </fieldset>
+
+      <div id="price-research-guidance" className="price-research-guidance" role="note">
+        Embora possa parecer estranho, a estimativa do valor da contratação deve ser apresentada já durante a elaboração do ETP. Quando houver cotação com fornecedores, informe o valor global que a Administração estimava gastar antes de obter essas cotações e explique a premissa utilizada. Recomenda-se juntar posteriormente ao processo algum tipo de memória de cálculo que tenha sido utilizada, se houver.
+      </div>
+
+      {cotacaoFornecedores && (
+        <div className="price-research-supplier-fields">
+          <label className="price-research-field">
+            <span>Valor global estimado antes da cotação com fornecedores <span className="step-required">*</span></span>
+            <small>Informe quanto a Administração imaginava gastar ao todo, e não a soma das propostas recebidas.</small>
+            <div className="price-research-currency">
+              <span aria-hidden="true">R$</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={dados.valorEstimadoPreCotacao || ""}
+                onChange={(e) => atualizarDados({ valorEstimadoPreCotacao: e.target.value })}
+                placeholder="Ex.: 85.000,00"
+                aria-invalid={erroValorEstimadoPrevio || undefined}
+                aria-describedby={erroValorEstimadoPrevio ? "price-estimate-error" : undefined}
+              />
+            </div>
+            {erroValorEstimadoPrevio && <small id="price-estimate-error" className="wizard-field-error" role="alert">Informe um valor global estimado maior que zero.</small>}
+          </label>
+
+          <label className="price-research-field">
+            <span>Por que a Administração estimava gastar esse valor? <span className="step-required">*</span></span>
+            <small>Descreva a referência, a experiência anterior, o consumo esperado ou outra premissa que levou a essa estimativa.</small>
+            <textarea
+              rows={3}
+              value={dados.justificativaEstimativaValor || ""}
+              onChange={(e) => atualizarDados({ justificativaEstimativaValor: e.target.value })}
+              placeholder="Explique, com os elementos disponíveis, como se chegou à estimativa global anterior às cotações."
+              aria-invalid={erroJustificativaEstimativa || undefined}
+              aria-describedby={erroJustificativaEstimativa ? "price-estimate-justification-error" : undefined}
+            />
+            {erroJustificativaEstimativa && <small id="price-estimate-justification-error" className="wizard-field-error" role="alert">Explique a premissa utilizada para estimar o valor global.</small>}
+          </label>
+        </div>
+      )}
+    </section>
+
     {loteParaExcluir && (
       <ConfirmDialog
         title={`Excluir "${loteParaExcluir.nome}"?`}
