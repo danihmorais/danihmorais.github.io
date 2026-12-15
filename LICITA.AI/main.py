@@ -879,6 +879,7 @@ async def agendar_fase_preparatoria(request: Request):
     if not _email_permitido(email):
         raise HTTPException(status_code=403, detail="O domínio deste e-mail não está autorizado a receber documentos. Utilize um endereço institucional autorizado.")
 
+    _validar_pesquisa_precos(req.dados_usuario)
     _validar_dados_execucao(req.dados_usuario)
     _check_queue_email_rate_limit(email)
     job_id = uuid.uuid4().hex
