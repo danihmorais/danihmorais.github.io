@@ -531,12 +531,13 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
 
       {cotacaoFornecedores && (
         <div className="price-research-supplier-fields">
-          <label className="price-research-field">
-            <span>Valor global estimado antes da cotação com fornecedores <span className="step-required">*</span></span>
+          <div className="price-research-field">
+            <label htmlFor="price-estimate-value">Valor global estimado antes da cotação com fornecedores <span className="step-required">*</span></label>
             <small>Informe quanto a Administração imaginava gastar ao todo, e não a soma das propostas recebidas.</small>
             <div className="price-research-currency">
               <span aria-hidden="true">R$</span>
               <input
+                id="price-estimate-value"
                 type="text"
                 inputMode="decimal"
                 value={dados.valorEstimadoPreCotacao || ""}
@@ -547,12 +548,13 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
               />
             </div>
             {erroValorEstimadoPrevio && <small id="price-estimate-error" className="wizard-field-error" role="alert">Informe um valor global estimado maior que zero.</small>}
-          </label>
+          </div>
 
-          <label className="price-research-field">
-            <span>Por que a Administração estimava gastar esse valor? <span className="step-required">*</span></span>
+          <div className="price-research-field">
+            <label htmlFor="price-estimate-justification">Por que a Administração estimava gastar esse valor? <span className="step-required">*</span></label>
             <small>Descreva a referência, a experiência anterior, o consumo esperado ou outra premissa que levou a essa estimativa.</small>
             <textarea
+              id="price-estimate-justification"
               rows={3}
               value={dados.justificativaEstimativaValor || ""}
               onChange={(e) => atualizarDados({ justificativaEstimativaValor: e.target.value })}
@@ -561,7 +563,7 @@ export default function Step1({ dados = { itens: [], objeto: "", necessidade: ""
               aria-describedby={erroJustificativaEstimativa ? "price-estimate-justification-error" : undefined}
             />
             {erroJustificativaEstimativa && <small id="price-estimate-justification-error" className="wizard-field-error" role="alert">Explique a premissa utilizada para estimar o valor global.</small>}
-          </label>
+          </div>
         </div>
       )}
     </section>
