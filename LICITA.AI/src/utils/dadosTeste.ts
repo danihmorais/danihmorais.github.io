@@ -25,6 +25,9 @@ export const criarDadosTeste = (tipo: TipoTesteContratacao) => {
     vistoria: false,
     execucao: dispensa ? "Entrega integral no prazo máximo de 10 dias corridos após o recebimento da autorização de fornecimento, no almoxarifado municipal, em horário comercial. Os materiais deverão ser entregues novos, sem avarias e em conformidade com as especificações do objeto, ficando sujeitos à conferência e aceitação da Administração."
       : "As entregas serão realizadas de forma parcelada, conforme solicitações da Administração, no prazo máximo de 10 dias corridos após cada autorização de fornecimento, no almoxarifado municipal, em horário comercial. Os materiais deverão ser entregues novos, sem avarias e em conformidade com as especificações do objeto, ficando sujeitos à conferência e aceitação da Administração.",
+    localEntregaExecucao: "Almoxarifado municipal, em horário de expediente.",
+    prazoEntregaExecucao: "Em até 10 dias corridos após o recebimento da autorização de fornecimento.",
+    duracaoServico: "",
     secretarias: [secretaria],
     contatosSecretarias: {
       [secretaria]: [
