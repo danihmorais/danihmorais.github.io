@@ -9,6 +9,9 @@ export function criarDadosIniciais(): Record<string, any> {
     amostra: false,
     vistoria: false,
     execucao: "",
+    localEntregaExecucao: "",
+    prazoEntregaExecucao: "",
+    duracaoServico: "",
     secretarias: [],
     contatosSecretarias: {},
     gestores: [],
@@ -86,7 +89,16 @@ export function pendenciasEtapa(indice: number, dados: any): string[] {
       }
       return faltas;
     }
-    case 1: return String(dados.execucao || "").trim() ? [] : ["condições de execução"];
+    case 1: {
+      const faltas: string[] = [];
+      if (!String(dados.localEntregaExecucao || "").trim()) faltas.push("local(is) de entrega e/ou prestação dos serviços");
+      if (!String(dados.prazoEntregaExecucao || "").trim()) faltas.push("prazo de entrega ou início da prestação dos serviços");
+      if (String(dados.pagamentoTipo || "").trim().toUpperCase() === "MENSALMENTE" && !String(dados.duracaoServico || "").trim()) {
+        faltas.push("duração total dos serviços com prestação mensal");
+      }
+      if (!String(dados.execucao || "").trim()) faltas.push("condições gerais de execução");
+      return faltas;
+    }
     case 2:
       return (Array.isArray(dados.secretarias) && dados.secretarias.length && dados.secretarias.every((secretaria: string) => Array.isArray(dados.contatosSecretarias?.[secretaria]) && dados.contatosSecretarias[secretaria].length))
         ? [] : ["ao menos uma unidade e seus contatos"];
@@ -111,8 +123,15 @@ export function etapaValida(indice: number, dados: any): boolean {
         Array.isArray(dados.itens) && dados.itens.length > 0 &&
         dados.itens.every((item: any) => String(item?.descricao || "").trim() && Number(item.qtd) > 0 && Number(item.valor) > 0 && String(item.un || "").trim()) &&
         (obterLotes(dados).length === 0 || distribuicaoLotesValida(dados)));
-    case 1:
-      return Boolean(String(dados.execucao || "").trim());
+    case 1: {
+      const mensal = String(dados.pagamentoTipo || "").trim().toUpperCase() === "MENSALMENTE";
+      return Boolean(
+        String(dados.localEntregaExecucao || "").trim() &&
+        String(dados.prazoEntregaExecucao || "").trim() &&
+        (!mensal || String(dados.duracaoServico || "").trim()) &&
+        String(dados.execucao || "").trim()
+      );
+    }
     case 2:
       return Array.isArray(dados.secretarias) && dados.secretarias.length > 0 &&
         dados.secretarias.every((secretaria: string) => Array.isArray(dados.contatosSecretarias?.[secretaria]) && dados.contatosSecretarias[secretaria].length > 0);
