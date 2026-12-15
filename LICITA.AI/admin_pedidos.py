@@ -95,7 +95,7 @@ def _chave_interna_edicao_admin(chave: str) -> bool:
         "PAGAMENTO_ETAPAS_RAW",
         "CAMINHO_IMAGEM_DOTACAO",
         "CONTATOS_SECRETARIAS",
-    } or limpa.startswith("RAW_") or limpa.startswith("__")
+    } or (limpa.startswith("RAW_") and limpa != "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR") or limpa.startswith("__")
 
 
 def _dados_usuario_edicao_admin(dados: dict) -> dict:

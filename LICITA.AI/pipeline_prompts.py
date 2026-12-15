@@ -68,6 +68,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
     criterio = _texto(dados, "{{CRITERIOS}}", "ITEM").upper()
     modalidade = _texto(dados, "{{MODALIDADE}}", "PREGAO_ELETRONICO").upper()
     pagamento_tipo = _texto(dados, "PAGAMENTO_TIPO", "CONFORME_ENTREGAS").upper()
+    origem_pesquisa_precos = _texto(dados, "PESQUISA_PRECOS_ORIGEM").upper()
     objeto = _texto(dados, "{{OBJETO}}").casefold()
     objeto_de_servico = bool(re.search(r"\b(?:servi[cç]os?|presta[cç][aã]o)\b", objeto))
     if instrumento_ata and objeto_de_servico:
@@ -189,7 +190,11 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
     regras_etp = "\n".join([
         "ETAPA: ESTUDO TÉCNICO PRELIMINAR.",
         diretriz_modalidade,
-        "Faça análise técnica aprofundada, com fundamento legal, técnico e administrativo. A tabela de itens contém somente item, descrição, unidade e quantidade, sem preços unitários, subtotais ou totais. Não reproduza valores específicos nos textos narrativos; o valor global exato dos itens será inserido pelo sistema.",
+        (
+            "Faça análise técnica aprofundada, com fundamento legal, técnico e administrativo. A pesquisa de preços foi realizada exclusivamente no PNCP: a tabela de itens que o sistema inserirá no ETP será idêntica à do TR, inclusive valores unitários e totais por item. Não altere, recalcule ou invente valores. O valor aproximado global será preenchido pelo sistema com a soma exata dessa tabela."
+            if origem_pesquisa_precos == "PNCP"
+            else "Faça análise técnica aprofundada, com fundamento legal, técnico e administrativo. Houve cotação com fornecedores: a tabela de itens do ETP conterá item, descrição, unidade e quantidade, sem preços unitários ou subtotais. A estimativa global anterior às cotações está no campo VALOR_ESTIMATIVO_PREVIO e a premissa informada pelo usuário está em RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR. Preserve o valor global informado, sem substituí-lo pela soma das propostas e sem inventar preços ou fontes."
+        ),
         "REQUISITOS_ETP: defina requisitos objetivos, necessários e proporcionais. Considere habilitação jurídica, técnica, fiscal, social, trabalhista e econômico-financeira e as declarações legais. Sugira documentos adicionais apenas quando pertinentes, necessários e proporcionais, justificando cada um com fundamento técnico e legal. Para atestados de capacidade técnica, avalie a utilidade real no objeto concreto: em fornecimento simples de bens comuns, sem serviços especializados ou complexidade relevante, não exija atestado como regra; se houver circunstância que justifique a exigência, identifique a atividade ou parcela relevante e demonstre o nexo, a necessidade e a proporcionalidade. Apresente cada documento adicional em linha própria no formato NOME DO DOCUMENTO — Justificativa: fundamentação individual. Não inclua número ou prefixo “Documento”; caso contrário, explique a suficiência dos requisitos gerais.",
         "SUBCONTRATACAO_ETP: justifique a decisão; se vedada, declare expressamente e demonstre necessidade e proporcionalidade.",
         "ME_EPP_ETP: trate da LC 123/2006 e da incidência do tratamento favorecido à luz dos dados.",
@@ -198,7 +203,11 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
         "SOLUCAO: concentre-se na contratação como um todo, necessidade, execução, assistência e garantias; mencione a modalidade e o julgamento de forma coerente, sem substituir nem repetir as justificativas específicas dos campos JUSTIFICATIVA_MODALIDADE e JUSTIFICATIVA_CRITERIOS.",
         "PROVIDENCIAS_CONT: aborde instrução de fiscais, planejamento de fiscalização, controle da execução, mitigação de riscos e providências administrativas proporcionais.",
         "CORRELATAS_INTER: identifique contratações correlatas/interdependentes a partir dos dados; não presuma inexistência sem fundamento.",
-        "JUSTIFICATIVA_ESTIMATIVA: explique metodologia sem reproduzir preços unitários, subtotais ou total numérico; o valor global será inserido pelo sistema.",
+        (
+            "JUSTIFICATIVA_ESTIMATIVA: a pesquisa foi feita exclusivamente no PNCP. Não invente outra metodologia nem valores; a justificativa específica de estimativa ficará em branco no documento e o sistema preencherá VALOR_ESTIMADO_APROXIMADO exatamente com a soma dos valores da tabela de itens."
+            if origem_pesquisa_precos == "PNCP"
+            else "JUSTIFICATIVA_ESTIMATIVA: melhore e desenvolva a justificativa apresentada pelo usuário em RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR, explicando de forma técnica e coerente por que a Administração estimava gastar o montante total registrado em VALOR_ESTIMATIVO_PREVIO antes de obter as cotações dos fornecedores. Preserve esse valor global sem alterá-lo. Desenvolva as premissas, referências disponíveis e limitações efetivamente informadas. Não invente memória de cálculo, histórico de consumo, pesquisa, fornecedor, preço ou quantidade e não use os valores das propostas posteriores como se fossem a estimativa inicial. Não reproduza preços unitários ou subtotais."
+        ),
         "GARANTIAS_ETP: avalie garantias contratual, de proposta e assistência técnica com proporcionalidade, economicidade e segurança jurídica; não as exija por padrão sem motivação.",
         vistoria_etp,
         amostra_etp,
@@ -320,7 +329,7 @@ def _prompt_revisao_documento(
 
     verificacoes = {
         "DFD": "Confira necessidade administrativa, objeto, secretaria/setor, justificativa, estimativa metodológica das quantidades e resultados esperados.",
-        "ETP": "Confira alternativas, solução, requisitos, mercado, parcelamento, sustentabilidade, riscos, estimativas, viabilidade e fundamentação. Confira também se JUSTIFICATIVA_MODALIDADE e JUSTIFICATIVA_CRITERIOS preservam exatamente as escolhas do usuário, reformulam os motivos informados e ressaltam apenas vantagens pertinentes da opção escolhida, sem comparação depreciativa ou fatos inventados. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
+        "ETP": "Confira alternativas, solução, requisitos, mercado, parcelamento, sustentabilidade, riscos, estimativas, viabilidade e fundamentação. Confira também se JUSTIFICATIVA_MODALIDADE e JUSTIFICATIVA_CRITERIOS preservam exatamente as escolhas do usuário, reformulam os motivos informados e ressaltam apenas vantagens pertinentes da opção escolhida, sem comparação depreciativa ou fatos inventados. Preserve a regra da origem da pesquisa de preços: PNCP exclusivo exige tabela do ETP com os mesmos valores do TR e justificativa específica de estimativa em branco; cotação com fornecedores exige tabela do ETP sem preços e justificativa aprimorada da estimativa global anterior às cotações, sem alterar VALOR_ESTIMATIVO_PREVIO. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
         "TR": "Confira se as condições são objetivas e executáveis, se obrigações, execução, prazos, local, garantias, amostra e qualificação são proporcionais e se os documentos adicionais coincidem exatamente com os nomes e a ordem definidos no ETP.",
     }[documento]
     if documento == "TR" and incluir_pagamento_etapas:
@@ -328,7 +337,7 @@ def _prompt_revisao_documento(
 
     regras_redacao = {
         "DFD": "REGRAS DE REDAÇÃO: preserve objeto, necessidade, secretaria, quantidades e resultados conforme os dados atuais; não crie estimativas nem fatos históricos. A justificativa deve relacionar necessidade concreta, interesse público, consequência da não contratação e planejamento.",
-        "ETP": "REGRAS DE REDAÇÃO: compare alternativas reais sem inventar pesquisa de preços ou fornecedores; justifique requisitos, parcelamento, sustentabilidade, riscos, garantias e viabilidade com os dados disponíveis. Em JUSTIFICATIVA_MODALIDADE e JUSTIFICATIVA_CRITERIOS, preserve a modalidade e o critério escolhidos pelo usuário, reescreva a motivação informada e ressalte exclusivamente vantagens positivas pertinentes à opção escolhida. Não apresente desvantagens ou comparações depreciativas de alternativas e não invente fundamentos, fatos, economia, fornecedores ou resultados. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
+        "ETP": "REGRAS DE REDAÇÃO: compare alternativas reais sem inventar pesquisa de preços ou fornecedores; justifique requisitos, parcelamento, sustentabilidade, riscos, garantias e viabilidade com os dados disponíveis. Em JUSTIFICATIVA_MODALIDADE e JUSTIFICATIVA_CRITERIOS, preserve a modalidade e o critério escolhidos pelo usuário, reescreva a motivação informada e ressalte exclusivamente vantagens positivas pertinentes à opção escolhida. Não apresente desvantagens ou comparações depreciativas de alternativas e não invente fundamentos, fatos, economia, fornecedores ou resultados. Respeite integralmente PESQUISA_PRECOS_ORIGEM: se PNCP, a justificativa específica ficará em branco no DOCX e o valor aproximado será exatamente a soma dos itens; se FORNECEDORES, aperfeiçoe a premissa informada sem alterar VALOR_ESTIMATIVO_PREVIO. Não inclua preços unitários, subtotais ou totais nos textos narrativos.",
         "TR": "REGRAS DE REDAÇÃO: mantenha caráter normativo e operacional, preserve as decisões do ETP, não invente prazos, locais, percentuais ou documentos de habilitação e não transforme justificativas em exigências. Os documentos adicionais devem conservar exatamente nomes, justificativas e ordem definidos no ETP. Na seção VISTORIA/AMOSTRA, preserve as declarações independentes de vistoria e amostra. Em OBRIGACOES_CONTRATADA, escreva um dever por parágrafo sem numeração ou marcadores, pois o modelo DOCX aplica a numeração.",
     }[documento]
 

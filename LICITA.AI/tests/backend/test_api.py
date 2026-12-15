@@ -1152,5 +1152,58 @@ class TestEntregaZipAutenticada(unittest.TestCase):
         self.assertIn("Marcadores de tabela", resposta.json()["detail"])
 
 
+
+    def test_endpoint_exige_origem_e_dados_da_estimativa_previa(self):
+        casos_invalidos = [
+            ({}, "origem da pesquisa de preços"),
+            (
+                {"PESQUISA_PRECOS_ORIGEM": "FORNECEDORES"},
+                "valor global estimado",
+            ),
+            (
+                {
+                    "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+                    "VALOR_ESTIMATIVO_PREVIO": "85000.00",
+                },
+                "explique a premissa",
+            ),
+            (
+                {
+                    "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+                    "VALOR_ESTIMATIVO_PREVIO": "0",
+                    "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "Estimativa baseada no consumo histórico.",
+                },
+                "valor global estimado",
+            ),
+        ]
+        with TestClient(app) as client:
+            for campos, mensagem in casos_invalidos:
+                resposta = client.post(
+                    "/api/gerar-fase-preparatoria",
+                    json={
+                        "email": "teste@example.com",
+                        "dados_usuario": {"{{OBJETO}}": "Objeto de teste", **campos},
+                    },
+                )
+                self.assertEqual(resposta.status_code, 422, resposta.text)
+                self.assertIn(mensagem, resposta.json()["detail"].lower())
+
+            valido = client.post(
+                "/api/gerar-fase-preparatoria",
+                json={
+                    "email": "teste@example.com",
+                    "dados_usuario": {
+                        "{{OBJETO}}": "Objeto de teste",
+                        "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+                        "VALOR_ESTIMATIVO_PREVIO": "85000.00",
+                        "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "Estimativa baseada no consumo e nos preços historicamente praticados.",
+                    },
+                },
+            )
+        self.assertEqual(valido.status_code, 200, valido.text)
+        job = fila.get_job(valido.json()["job_id"])
+        self.assertEqual(job["dados_usuario"]["VALOR_ESTIMATIVO_PREVIO"], "85000.00")
+        self.assertEqual(job["dados_usuario"]["RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR"], "Estimativa baseada no consumo e nos preços historicamente praticados.")
+
 if __name__ == "__main__":
     unittest.main()

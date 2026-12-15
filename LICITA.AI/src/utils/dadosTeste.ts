@@ -21,6 +21,9 @@ export const criarDadosTeste = (tipo: TipoTesteContratacao) => {
       criarItem(1, "Papel sulfite A4, 75 g/m², branco, resma com 500 folhas", "RESMA", dispensa ? 10 : 30, 32.5),
       criarItem(2, "Caneta esferográfica azul, corpo transparente, ponta média", "CX", dispensa ? 5 : 15, 28.9),
     ],
+    origemPesquisaPrecos: "PNCP",
+    valorEstimadoPreCotacao: "",
+    justificativaEstimativaValor: "",
     amostra: false,
     vistoria: false,
     execucao: dispensa ? "Entrega integral no prazo máximo de 10 dias corridos após o recebimento da autorização de fornecimento, no almoxarifado municipal, em horário comercial. Os materiais deverão ser entregues novos, sem avarias e em conformidade com as especificações do objeto, ficando sujeitos à conferência e aceitação da Administração."

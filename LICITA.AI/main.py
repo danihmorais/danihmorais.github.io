@@ -737,6 +737,43 @@ def _validar_dados_execucao(dados_usuario: dict) -> None:
         )
 
 
+
+def _validar_pesquisa_precos(dados_usuario: dict) -> None:
+    origem = str(dados_usuario.get("PESQUISA_PRECOS_ORIGEM") or "").strip().upper()
+    if origem not in {"PNCP", "FORNECEDORES"}:
+        raise HTTPException(
+            status_code=422,
+            detail="A origem da pesquisa de preços é obrigatória. Informe se a pesquisa foi realizada exclusivamente no PNCP ou se também houve cotação com fornecedores.",
+        )
+    if origem != "FORNECEDORES":
+        return
+
+    bruto = str(dados_usuario.get("VALOR_ESTIMATIVO_PREVIO") or "").strip()
+    normalizado = bruto.replace("R$", "").replace(" ", "")
+    if "," in normalizado:
+        normalizado = normalizado.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", normalizado):
+        normalizado = normalizado.replace(".", "")
+    try:
+        valor = Decimal(normalizado)
+    except (InvalidOperation, ValueError):
+        valor = Decimal("0")
+    if not valor.is_finite() or valor <= 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe o valor global estimado pela Administração antes de obter as cotações dos fornecedores.",
+        )
+
+    justificativa = str(dados_usuario.get("RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR") or "").strip()
+    if not justificativa:
+        raise HTTPException(
+            status_code=422,
+            detail="Explique a premissa utilizada pela Administração para chegar à estimativa global anterior às cotações.",
+        )
+    if len(justificativa) > 8000:
+        raise HTTPException(status_code=422, detail="A justificativa da estimativa global ultrapassa o limite de 8.000 caracteres.")
+
+
 def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[dict] | None = None) -> tuple[dict, dict]:
     dados_usuario = dict(req.dados_usuario)
     dados_usuario["INSTRUCOES_USUARIO"] = req.instrucoes.strip()
