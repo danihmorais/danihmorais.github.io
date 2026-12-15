@@ -185,12 +185,10 @@ class SogoSession:
             raise SogoSessionExpired("A sessão do webmail expirou. Conecte-se novamente.")
 
     def safe_json(self, response, operation: str):
-        if "json" not in response.headers.get("Content-Type", "").lower():
-            raise SogoError(f"O webmail retornou uma resposta inesperada ao {operation}.")
         try:
             data = response.json()
         except ValueError as exc:
-            raise SogoError(f"O webmail retornou JSON inválido ao {operation}.") from exc
+            raise SogoError(f"O webmail retornou uma resposta não JSON ao {operation}.") from exc
         if not isinstance(data, dict):
             raise SogoError(f"O webmail retornou dados inválidos ao {operation}.")
         return data
