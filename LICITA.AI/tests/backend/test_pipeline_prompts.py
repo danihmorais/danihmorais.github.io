@@ -163,8 +163,6 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("Justifique o Pregão Eletrônico", por_id["GERACAO_ETP"])
         self.assertIn("JUSTIFICATIVA_MODALIDADE", por_id["GERACAO_ETP"])
         self.assertIn("exclusivamente no PNCP", por_id["GERACAO_ETP"])
-        self.assertIn("VALOR_ESTIMATIVO_PREVIO", por_id["GERACAO_ETP"])
-        self.assertIn("RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR", por_id["GERACAO_ETP"])
         self.assertIn("JUSTIFICATIVA_CRITERIOS", por_id["GERACAO_ETP"])
         self.assertIn("vantagens positivas", por_id["GERACAO_ETP"])
         self.assertIn("alternativas e soluções viáveis", por_id["GERACAO_ETP"])
@@ -294,6 +292,8 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         prompt_fornecedores = next(etapa["prompt"] for etapa in etapas_fornecedores if etapa["id"] == "GERACAO_ETP")
         self.assertIn("tabela de itens do ETP conterá item, descrição, unidade e quantidade", prompt_fornecedores)
         self.assertIn("melhore e desenvolva a justificativa apresentada pelo usuário", prompt_fornecedores)
+        self.assertIn("VALOR_ESTIMATIVO_PREVIO", prompt_fornecedores)
+        self.assertIn("RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR", prompt_fornecedores)
         self.assertIn("preserve esse valor global sem alterá-lo", prompt_fornecedores.lower())
 
     def test_etp_e_tr_recebem_documentos_anteriores_da_mesma_solicitacao(self):
