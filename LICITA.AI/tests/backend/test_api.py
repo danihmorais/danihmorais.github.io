@@ -155,12 +155,65 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("e-mail válido", response.json()["detail"])
 
+    def test_endpoint_exige_origem_e_dados_da_estimativa_previa(self):
+        casos_invalidos = [
+            ({}, "origem da pesquisa de preços"),
+            (
+                {"PESQUISA_PRECOS_ORIGEM": "FORNECEDORES"},
+                "valor global estimado",
+            ),
+            (
+                {
+                    "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+                    "VALOR_ESTIMATIVO_PREVIO": "85000.00",
+                },
+                "explique a premissa",
+            ),
+            (
+                {
+                    "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+                    "VALOR_ESTIMATIVO_PREVIO": "0",
+                    "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "Estimativa baseada no consumo histórico.",
+                },
+                "valor global estimado",
+            ),
+        ]
+        with TestClient(app) as client:
+            for campos, mensagem in casos_invalidos:
+                resposta = client.post(
+                    "/api/gerar-fase-preparatoria",
+                    json={
+                        "email": "teste@example.com",
+                        "dados_usuario": {"{{OBJETO}}": "Objeto de teste", **campos},
+                    },
+                )
+                self.assertEqual(resposta.status_code, 422, resposta.text)
+                self.assertIn(mensagem, resposta.json()["detail"].lower())
+
+            valido = client.post(
+                "/api/gerar-fase-preparatoria",
+                json={
+                    "email": "teste@example.com",
+                    "dados_usuario": {
+                        "{{OBJETO}}": "Objeto de teste",
+                        "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+                        "VALOR_ESTIMATIVO_PREVIO": "85000.00",
+                        "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "Estimativa baseada no consumo e nos preços historicamente praticados.",
+                    },
+                },
+            )
+        self.assertEqual(valido.status_code, 200, valido.text)
+        job = fila.get_job(valido.json()["job_id"])
+        self.assertEqual(job["dados_usuario"]["VALOR_ESTIMATIVO_PREVIO"], "85000.00")
+        self.assertEqual(job["dados_usuario"]["RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR"], "Estimativa baseada no consumo e nos preços historicamente praticados.")
+
     def test_endpoint_rejeita_exclusividade_meepp_acima_do_limite(self):
         payload = {
             "email": "teste@example.com",
             "dados_usuario": {
                 "{{ME_EPP}}": "SIM",
                 "{{ITENS}}": json.dumps([{"numero": 1, "qtd": 1, "valor": 80000.01}]),
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
             },
         }
 
@@ -181,7 +234,10 @@ class LicitaBackendTests(unittest.TestCase):
         payload = {
             "email": "teste-documento@example.com",
             "instrucoes": "Considerar o documento anterior como referência principal.",
-            "dados_usuario": {"{{OBJETO}}": "Objeto atual"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto atual",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
+            },
         }
 
         with TestClient(app) as client:
@@ -234,7 +290,10 @@ class LicitaBackendTests(unittest.TestCase):
         documento.save(buffer)
         payload = {
             "email": "teste-contexto@example.com",
-            "dados_usuario": {"{{OBJETO}}": "x" * 105_000},
+            "dados_usuario": {
+                "{{OBJETO}}": "x" * 105_000,
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
+            },
         }
         with TestClient(app) as client:
             response = client.post(
@@ -457,7 +516,10 @@ class LicitaBackendTests(unittest.TestCase):
         payload = {
             "email": "teste@example.com",
             "instrucoes": "Teste automatizado",
-            "dados_usuario": {"{{OBJETO}}": "Objeto de teste"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto de teste",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
+            },
         }
 
         with TestClient(app) as client:
@@ -491,7 +553,10 @@ class LicitaBackendTests(unittest.TestCase):
         payload = {
             "email": "cancelar@example.com",
             "instrucoes": "pedido para cancelar",
-            "dados_usuario": {"{{OBJETO}}": "Objeto de teste de cancelamento"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto de teste de cancelamento",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
+            },
         }
         with TestClient(app) as client:
             criado = client.post("/api/gerar-fase-preparatoria", json=payload)
@@ -541,7 +606,10 @@ class LicitaBackendTests(unittest.TestCase):
 
     def test_endpoint_aplica_rate_limit_por_ip(self):
         payload_base = {
-            "dados_usuario": {"{{OBJETO}}": "Objeto de teste"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto de teste",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
+            },
         }
 
         with TestClient(app) as client:
@@ -560,7 +628,10 @@ class LicitaBackendTests(unittest.TestCase):
 
     def test_endpoint_aplica_rate_limit_por_email(self):
         payload_base = {
-            "dados_usuario": {"{{OBJETO}}": "Objeto de teste"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto de teste",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
+            },
         }
 
         with TestClient(app) as client:
@@ -805,6 +876,7 @@ class LicitaBackendTests(unittest.TestCase):
             segredo = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo="
             dados_usuario = {
                 "{{OBJETO}}": "Objeto original",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "{{MODALIDADE}}": "PREGAO_ELETRONICO",
                 "{{CRITERIOS}}": "ITEM",
                 "{{DOTACAO}}": "__IMG__data:image/png;base64," + segredo + "\nFonte original",
