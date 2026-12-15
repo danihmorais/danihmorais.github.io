@@ -6,6 +6,9 @@ export function criarDadosIniciais(): Record<string, any> {
     necessidade: "",
     itens: [],
     lotes: [],
+    origemPesquisaPrecos: "",
+    valorEstimadoPreCotacao: "",
+    justificativaEstimativaValor: "",
     amostra: false,
     vistoria: false,
     execucao: "",
@@ -76,6 +79,15 @@ export function rotuloStatusPedido(status?: string, cancelRequested = false): st
   return nomes[String(status || "").toLowerCase()] || "Status desconhecido";
 }
 
+function valorMonetario(valor: unknown): number {
+  let texto = String(valor ?? "").trim().replace(/[R$\s]/g, "");
+  if (!texto) return 0;
+  if (texto.includes(",")) texto = texto.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(texto)) texto = texto.replace(/\./g, "");
+  const numero = Number(texto);
+  return Number.isFinite(numero) ? numero : 0;
+}
+
 export function pendenciasEtapa(indice: number, dados: any): string[] {
   switch (indice) {
     case 0: {
@@ -86,6 +98,12 @@ export function pendenciasEtapa(indice: number, dados: any): string[] {
       else if (dados.itens.some((item: any) => !String(item?.descricao || "").trim() || !String(item?.un || "").trim() || !(Number(item.qtd) > 0) || !(Number(item.valor) > 0))) faltas.push("descrição, unidade, quantidade e valor positivo de todos os itens");
       if (obterLotes(dados).length > 0 && !distribuicaoLotesValida(dados)) {
         faltas.push("atribua todos os itens aos lotes e mantenha pelo menos um item em cada lote");
+      }
+      const origem = String(dados.origemPesquisaPrecos || "").trim().toUpperCase();
+      if (!["PNCP", "FORNECEDORES"].includes(origem)) faltas.push("origem da pesquisa de preços");
+      if (origem === "FORNECEDORES") {
+        if (valorMonetario(dados.valorEstimadoPreCotacao) <= 0) faltas.push("valor global estimado antes da cotação com fornecedores");
+        if (!String(dados.justificativaEstimativaValor || "").trim()) faltas.push("justificativa da estimativa global anterior às cotações");
       }
       return faltas;
     }
@@ -118,11 +136,19 @@ export const etapas = [
 
 export function etapaValida(indice: number, dados: any): boolean {
   switch (indice) {
-    case 0:
+    case 0: {
+      const origem = String(dados.origemPesquisaPrecos || "").trim().toUpperCase();
+      const origemValida = ["PNCP", "FORNECEDORES"].includes(origem);
+      const estimativaValida = origem !== "FORNECEDORES" || (
+        valorMonetario(dados.valorEstimadoPreCotacao) > 0 &&
+        String(dados.justificativaEstimativaValor || "").trim()
+      );
       return Boolean(String(dados.objeto || "").trim() && String(dados.necessidade || "").trim() &&
         Array.isArray(dados.itens) && dados.itens.length > 0 &&
         dados.itens.every((item: any) => String(item?.descricao || "").trim() && Number(item.qtd) > 0 && Number(item.valor) > 0 && String(item.un || "").trim()) &&
-        (obterLotes(dados).length === 0 || distribuicaoLotesValida(dados)));
+        (obterLotes(dados).length === 0 || distribuicaoLotesValida(dados)) &&
+        origemValida && estimativaValida);
+    }
     case 1: {
       const mensal = String(dados.pagamentoTipo || "").trim().toUpperCase() === "MENSALMENTE";
       return Boolean(

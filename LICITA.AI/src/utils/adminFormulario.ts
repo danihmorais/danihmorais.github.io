@@ -13,6 +13,17 @@ function texto(valor: unknown): string {
   return valor === null || valor === undefined ? "" : String(valor);
 }
 
+function formatarEstimativaFormulario(valor: unknown): string {
+  const bruto = texto(valor).trim().replace(/[R$\s]/g, "");
+  const normalizado = bruto.includes(",")
+    ? bruto.replace(/\./g, "").replace(",", ".")
+    : bruto;
+  const numero = Number(normalizado);
+  return Number.isFinite(numero) && numero > 0
+    ? new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(numero)
+    : texto(valor);
+}
+
 function lerArrayJson(valor: unknown): any[] {
   if (Array.isArray(valor)) return valor;
   try {
@@ -286,6 +297,9 @@ export function mapearFormularioAdmin(dadosUsuario: Record<string, unknown> = {}
     necessidade: texto(dadosUsuario["{{NECESSIDADE}}"]),
     itens,
     lotes,
+    origemPesquisaPrecos: texto(dadosUsuario.PESQUISA_PRECOS_ORIGEM),
+    valorEstimadoPreCotacao: formatarEstimativaFormulario(dadosUsuario.VALOR_ESTIMATIVO_PREVIO),
+    justificativaEstimativaValor: texto(dadosUsuario.RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR || dadosUsuario["{{JUSTIFICATIVA_ESTIMATIVA_VALOR}}"]),
     amostra: valorSim(dadosUsuario["{{AMOST}}"]),
     vistoria: valorSim(dadosUsuario["{{VIST}}"]),
     execucao: texto(dadosUsuario.RAW_EXECUCAO || dadosUsuario["{{EXECUCAO}}"]),

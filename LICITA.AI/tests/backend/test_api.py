@@ -40,6 +40,12 @@ import main
 from main import app
 
 
+def _reset_rate_limit_state():
+    fila.consumir_limite_taxa_sqlite("test-setup", 1, 600)
+    with sqlite3.connect(QUEUE_DIR / "queue.sqlite3") as conexao:
+        conexao.execute("DELETE FROM rate_limit_buckets")
+
+
 class LicitaBackendTests(unittest.TestCase):
     def test_metrics_prometheus_exige_token_e_inclui_metricas_ia(self):
         with patch.dict(os.environ, {"LICITA_METRICS_TOKEN": ""}):
@@ -116,7 +122,7 @@ class LicitaBackendTests(unittest.TestCase):
         main._queue_ip_rate_buckets.clear()
         main._queue_email_rate_buckets.clear()
         main._admin_login_rate_buckets.clear()
-
+        _reset_rate_limit_state()
 
     def test_limite_persistente_sqlite_separa_identidades_e_sobrevive_ao_cache(self):
         from fastapi import HTTPException
@@ -188,6 +194,7 @@ class LicitaBackendTests(unittest.TestCase):
                     json={
                         "email": "teste@example.com",
                         "dados_usuario": {
+                            "PESQUISA_PRECOS_ORIGEM": "PNCP",
                             "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                             "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização",
                             **campos,
@@ -201,6 +208,7 @@ class LicitaBackendTests(unittest.TestCase):
         payload = {
             "email": "teste@example.com",
             "dados_usuario": {
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "{{ME_EPP}}": "SIM",
                 "{{ITENS}}": json.dumps([{"numero": 1, "qtd": 1, "valor": 80000.01}]),
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
@@ -227,6 +235,7 @@ class LicitaBackendTests(unittest.TestCase):
             "instrucoes": "Considerar o documento anterior como referência principal.",
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto atual",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -284,6 +293,7 @@ class LicitaBackendTests(unittest.TestCase):
             "email": "teste-contexto@example.com",
             "dados_usuario": {
                 "{{OBJETO}}": "x" * 105_000,
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -511,6 +521,7 @@ class LicitaBackendTests(unittest.TestCase):
             "instrucoes": "Teste automatizado",
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto de teste",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -552,6 +563,7 @@ class LicitaBackendTests(unittest.TestCase):
             "instrucoes": "pedido para cancelar",
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto de teste de cancelamento",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -606,6 +618,7 @@ class LicitaBackendTests(unittest.TestCase):
         payload_base = {
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto de teste",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -629,6 +642,7 @@ class LicitaBackendTests(unittest.TestCase):
         payload_base = {
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto de teste",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -1016,6 +1030,9 @@ class LicitaBackendTests(unittest.TestCase):
 
 
 class TestEntregaZipAutenticada(unittest.TestCase):
+    def setUp(self):
+        _reset_rate_limit_state()
+
     def test_download_zip_exige_token_e_entrega_arquivo(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -1151,6 +1168,61 @@ class TestEntregaZipAutenticada(unittest.TestCase):
         self.assertEqual(resposta.status_code, 422)
         self.assertIn("Marcadores de tabela", resposta.json()["detail"])
 
+
+
+    def test_endpoint_exige_origem_e_dados_da_estimativa_previa(self):
+        casos_invalidos = [
+            ({}, "origem da pesquisa de preços"),
+            (
+                {"PESQUISA_PRECOS_ORIGEM": "FORNECEDORES"},
+                "valor global estimado",
+            ),
+            (
+                {
+                    "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+                    "VALOR_ESTIMATIVO_PREVIO": "85000.00",
+                },
+                "explique a premissa",
+            ),
+            (
+                {
+                    "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+                    "VALOR_ESTIMATIVO_PREVIO": "0",
+                    "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "Estimativa baseada no consumo histórico.",
+                },
+                "valor global estimado",
+            ),
+        ]
+        with TestClient(app) as client:
+            for campos, mensagem in casos_invalidos:
+                resposta = client.post(
+                    "/api/gerar-fase-preparatoria",
+                    json={
+                        "email": "teste@example.com",
+                        "dados_usuario": {"{{OBJETO}}": "Objeto de teste", **campos},
+                    },
+                )
+                self.assertEqual(resposta.status_code, 422, resposta.text)
+                self.assertIn(mensagem, resposta.json()["detail"].lower())
+
+            valido = client.post(
+                "/api/gerar-fase-preparatoria",
+                json={
+                    "email": "teste@example.com",
+                    "dados_usuario": {
+                        "{{OBJETO}}": "Objeto de teste",
+                        "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+                        "VALOR_ESTIMATIVO_PREVIO": "85000.00",
+                        "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "Estimativa baseada no consumo e nos preços historicamente praticados.",
+                        "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                        "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
+                    },
+                },
+            )
+        self.assertEqual(valido.status_code, 200, valido.text)
+        job = fila.get_job(valido.json()["job_id"])
+        self.assertEqual(job["dados_usuario"]["VALOR_ESTIMATIVO_PREVIO"], "85000.00")
+        self.assertEqual(job["dados_usuario"]["RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR"], "Estimativa baseada no consumo e nos preços historicamente praticados.")
 
 if __name__ == "__main__":
     unittest.main()

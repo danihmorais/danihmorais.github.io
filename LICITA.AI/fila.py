@@ -377,7 +377,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
         pagamento_tipo = str(dados_usuario.get("PAGAMENTO_TIPO", "")).strip().upper()
         for chave, valor in dados_ia.items():
             chave_docx = chave if chave.startswith("{{") and chave.endswith("}}") else f"{{{{{chave}}}}}"
-            if chave_docx in {"{{PRAZO REFAZIMENTO}}", "{{VALOR_ESTIMADO_APROXIMADO}}"}:
+            if chave_docx in {"{{PRAZO REFAZIMENTO}}", "{{VALOR_ESTIMADO_APROXIMADO}}", "{{VALOR_ESTIMATIVO_APROXIMADO}}"}:
                 continue
             if chave_docx == "{{PAGAMENTO}}" and pagamento_tipo != "POR_ETAPAS":
                 continue
@@ -443,6 +443,18 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 if not str(itens_json).startswith("__TABLE__"):
                     modificacoes["{{ITENS}}"] = f"__TABLE__{str(itens_json)}"
 
+        origem_pesquisa_precos = str(dados_usuario.get("PESQUISA_PRECOS_ORIGEM") or "PNCP").strip().upper()
+        if origem_pesquisa_precos not in {"PNCP", "FORNECEDORES"}:
+            raise ValueError("A origem da pesquisa de preços deve ser PNCP ou FORNECEDORES.")
+        total_itens_precos = calcular_valor_estimado_decimal(dados_usuario)
+        valor_estimado_previo = (
+            valor_decimal(dados_usuario.get("VALOR_ESTIMATIVO_PREVIO"))
+            if origem_pesquisa_precos == "FORNECEDORES"
+            else total_itens_precos
+        )
+        if origem_pesquisa_precos == "FORNECEDORES" and valor_estimado_previo <= 0:
+            raise ValueError("A cotação com fornecedores exige valor global estimado prévio maior que zero.")
+
         arquivos_base = list(config.BASE_FILES)
         arquivos_gerados = []
         for arq in arquivos_base:
@@ -473,12 +485,25 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
                 if not _valor_vazio(valor_estimado_global):
                     modificacoes_documento["{{VALOR_ESTIMADO}}"] = valor_estimado_global
                     modificacoes_documento["{{VALOR_ESTIMADO_APROXIMADO}}"] = valor_estimado_global
+                    modificacoes_documento["{{VALOR_ESTIMATIVO_APROXIMADO}}"] = valor_estimado_global
 
                 if eh_etp:
-                    # O ETP sempre recebe a tabela sem preços, mesmo que o modelo use {{ITENS}}.
-                    tabela_sem_valor = modificacoes_documento.get("{{ITENS_SEMVALOR}}")
-                    if not _valor_vazio(tabela_sem_valor):
-                        modificacoes_documento["{{ITENS}}"] = tabela_sem_valor
+                    valor_aproximado_etp = formatar_moeda(valor_estimado_previo)
+                    modificacoes_documento["{{VALOR_ESTIMADO}}"] = valor_aproximado_etp
+                    modificacoes_documento["{{VALOR_ESTIMADO_APROXIMADO}}"] = valor_aproximado_etp
+                    modificacoes_documento["{{VALOR_ESTIMATIVO_APROXIMADO}}"] = valor_aproximado_etp
+
+                    if origem_pesquisa_precos == "PNCP":
+                        modificacoes_documento["{{JUSTIFICATIVA_ESTIMATIVA}}"] = ""
+                        modificacoes_documento["{{JUSTIFICATIVA_ESTIMATIVA_VALOR}}"] = ""
+                    else:
+                        justificativa_ia = modificacoes_documento.get("{{JUSTIFICATIVA_ESTIMATIVA}}")
+                        modificacoes_documento["{{JUSTIFICATIVA_ESTIMATIVA_VALOR}}"] = (
+                            justificativa_ia if isinstance(justificativa_ia, str) else ""
+                        )
+                        tabela_sem_valor = modificacoes_documento.get("{{ITENS_SEMVALOR}}")
+                        if not _valor_vazio(tabela_sem_valor):
+                            modificacoes_documento["{{ITENS}}"] = tabela_sem_valor
 
                 if eh_dfd or eh_etp:
                     # Centraliza a tabela e justifica o conteúdo de todas as células.

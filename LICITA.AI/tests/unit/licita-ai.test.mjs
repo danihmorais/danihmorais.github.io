@@ -67,10 +67,16 @@ test("mapearDadosWizard calcula o valor estimado e preserva defaults", () => {
     ],
     secretarias: ["Secretaria de Administração"],
     contatosSecretarias: { "Secretaria de Administração": [{ email: "compras@example.com", tel: "1736931101" }] },
+    origemPesquisaPrecos: "FORNECEDORES",
+    valorEstimadoPreCotacao: "85.000,00",
+    justificativaEstimativaValor: "Estimativa baseada no consumo histórico e na previsão de reposição.",
   });
 
   assert.equal(dados["{{OBJETO}}"], "Aquisição de materiais");
   assert.equal(dados["{{VALOR_ESTIMADO}}"].replace("\u00a0", " "), "R$ 75,00");
+  assert.equal(dados.PESQUISA_PRECOS_ORIGEM, "FORNECEDORES");
+  assert.equal(dados.VALOR_ESTIMATIVO_PREVIO, "85000.00");
+  assert.equal(dados.RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR, "Estimativa baseada no consumo histórico e na previsão de reposição.");
   assert.equal(dados["{{PAC}}"], "Não previsto: sem justificativa");
   assert.equal(dados["{{INSTRUMENTO}}"], "CONTRATO");
   assert.equal(dados["{{CRITERIOS}}"], "ITEM");
@@ -78,6 +84,18 @@ test("mapearDadosWizard calcula o valor estimado e preserva defaults", () => {
   assert.equal(dados["{{PAGAMENTO}}"], "Pagamento até o 10º dia útil após a entrega, emissão da Nota Fiscal e aceite pelo setor Contábil.");
   assert.equal(dados["{{PRAZO REFAZIMENTO}}"], "5 dias úteis");
   assert.equal(dados["PAGAMENTO_TIPO"], "CONFORME_ENTREGAS");
+});
+
+test("mapearDadosWizard não envia estimativa prévia quando a pesquisa foi exclusiva no PNCP", () => {
+  const { mapearDadosWizard } = loadTsModule("src/utils/mapearDados.ts");
+  const dados = mapearDadosWizard({
+    origemPesquisaPrecos: "PNCP",
+    valorEstimadoPreCotacao: "85.000,00",
+    justificativaEstimativaValor: "Não deve ser utilizada.",
+  });
+  assert.equal(dados.PESQUISA_PRECOS_ORIGEM, "PNCP");
+  assert.equal(dados.VALOR_ESTIMATIVO_PREVIO, "");
+  assert.equal(dados.RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR, "");
 });
 
 test("mapearDadosWizard força critério por lote e envia a composição dos grupos", () => {
@@ -101,6 +119,26 @@ test("mapearDadosWizard força critério por lote e envia a composição dos gru
       { numero: 2, descricao: "Caneta azul" },
     ],
   }]);
+});
+
+test("validação da tela 1 exige origem e estimativa global justificada quando há fornecedores", () => {
+  const { etapaValida, pendenciasEtapa } = loadTsModule("src/views/wizardHelpers.ts");
+  const base = {
+    objeto: "Aquisição de materiais",
+    necessidade: "Reposição",
+    itens: [{ numero: 1, descricao: "Papel A4", un: "RESMA", qtd: 10, valor: 20 }],
+    lotes: [],
+  };
+  assert.equal(etapaValida(0, base), false);
+  assert.ok(pendenciasEtapa(0, base).some(item => item.includes("origem da pesquisa")));
+  assert.equal(etapaValida(0, { ...base, origemPesquisaPrecos: "PNCP" }), true);
+  assert.equal(etapaValida(0, { ...base, origemPesquisaPrecos: "FORNECEDORES" }), false);
+  assert.equal(etapaValida(0, {
+    ...base,
+    origemPesquisaPrecos: "FORNECEDORES",
+    valorEstimadoPreCotacao: "85.000,00",
+    justificativaEstimativaValor: "Estimativa baseada no consumo histórico.",
+  }), true);
 });
 
 test("helpers de lotes validam atribuição integral e compatibilidade com dados legados", () => {

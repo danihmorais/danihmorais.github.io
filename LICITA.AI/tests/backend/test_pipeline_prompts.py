@@ -377,5 +377,24 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("sem numeração", expansao)
         self.assertIn("numeração é aplicada automaticamente", expansao)
 
+
+    def test_prompt_etp_separa_pesquisa_exclusiva_no_pncp_de_cotacao_com_fornecedores(self):
+        dados = self.dados_base()
+        etapas_pncp = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
+        prompt_pncp = next(etapa["prompt"] for etapa in etapas_pncp if etapa["id"] == "GERACAO_ETP")
+        self.assertIn("tabela de itens que o sistema inserirá no ETP será idêntica à do TR", prompt_pncp)
+        self.assertIn("justificativa específica de estimativa ficará em branco", prompt_pncp)
+
+        dados["PESQUISA_PRECOS_ORIGEM"] = "FORNECEDORES"
+        dados["VALOR_ESTIMATIVO_PREVIO"] = "85000.00"
+        dados["RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR"] = "Estimativa baseada no consumo dos exercícios anteriores."
+        etapas_fornecedores = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
+        prompt_fornecedores = next(etapa["prompt"] for etapa in etapas_fornecedores if etapa["id"] == "GERACAO_ETP")
+        self.assertIn("tabela de itens do ETP conterá item, descrição, unidade e quantidade", prompt_fornecedores)
+        self.assertIn("melhore e desenvolva a justificativa apresentada pelo usuário", prompt_fornecedores)
+        self.assertIn("VALOR_ESTIMATIVO_PREVIO", prompt_fornecedores)
+        self.assertIn("RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR", prompt_fornecedores)
+        self.assertIn("preserve esse valor global sem alterá-lo", prompt_fornecedores.lower())
+
 if __name__ == "__main__":
     unittest.main()

@@ -263,8 +263,14 @@ class FilaTests(unittest.TestCase):
                 "qtd": 10,
                 "valor": 123.45,
             }], ensure_ascii=False),
+            "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+            "VALOR_ESTIMATIVO_PREVIO": "1200.00",
+            "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "Estimativa a partir do consumo dos últimos exercícios.",
         }
-        dados_ia = {"VALOR_ESTIMADO_APROXIMADO": "R$ 1.300,00"}
+        dados_ia = {
+            "VALOR_ESTIMADO_APROXIMADO": "R$ 1.300,00",
+            "JUSTIFICATIVA_ESTIMATIVA": "A estimativa global inicial foi fundamentada no consumo histórico e na previsão de atendimento da demanda.",
+        }
         nomes_modelos = ["DFD - BASE.docx", "ETP - BASE.docx", "TR - BASE.docx"]
         modificacoes_por_documento = {}
 
@@ -298,14 +304,74 @@ class FilaTests(unittest.TestCase):
                     dados_etp = json.loads(etp["{{ITENS}}"][len(marcador):])
                     self.assertEqual(list(dados_etp[0]), ["Item", "Descrição", "UN", "Qtd"])
                     self.assertEqual(dfd["{{VALOR_ESTIMADO}}"], "R$ 1.234,50")
-                    self.assertEqual(etp["{{VALOR_ESTIMADO}}"], "R$ 1.234,50")
+                    self.assertEqual(etp["{{VALOR_ESTIMADO}}"], "R$ 1.200,00")
                     self.assertEqual(tr["{{VALOR_ESTIMADO}}"], "R$ 1.234,50")
-                    self.assertEqual(etp["{{VALOR_ESTIMADO_APROXIMADO}}"], "R$ 1.234,50")
+                    self.assertEqual(etp["{{VALOR_ESTIMADO_APROXIMADO}}"], "R$ 1.200,00")
+                    self.assertEqual(etp["{{VALOR_ESTIMATIVO_APROXIMADO}}"], "R$ 1.200,00")
+                    self.assertEqual(
+                        etp["{{JUSTIFICATIVA_ESTIMATIVA_VALOR}}"],
+                        "A estimativa global inicial foi fundamentada no consumo histórico e na previsão de atendimento da demanda.",
+                    )
 
                     self.assertTrue(tr["{{ITENS}}"].startswith("__TABLE__"))
                     dados_tr = json.loads(tr["{{ITENS}}"].replace("__TABLE__", "", 1))
                     self.assertIn("Vlr Unit.", dados_tr[0])
                     self.assertIn("Total", dados_tr[0])
+                finally:
+                    shutil.rmtree(caminho_zip.parent, ignore_errors=True)
+
+    def test_gerar_zip_pesquisa_exclusiva_pncp_usa_tabela_com_precos_e_justificativa_em_branco(self):
+        import json
+        import shutil
+        import tempfile
+        from unittest.mock import patch
+
+        dados_usuario = {
+            "{{ITENS}}": json.dumps([{
+                "numero": 1,
+                "descricao": "Papel A4",
+                "un": "RESMA",
+                "qtd": 10,
+                "valor": 123.45,
+            }], ensure_ascii=False),
+            "PESQUISA_PRECOS_ORIGEM": "PNCP",
+        }
+        dados_ia = {
+            "JUSTIFICATIVA_ESTIMATIVA": "Texto de justificativa que não deve aparecer no ETP.",
+        }
+        nomes_modelos = ["DFD - BASE.docx", "ETP - BASE.docx", "TR - BASE.docx"]
+        modificacoes_por_documento = {}
+
+        with tempfile.TemporaryDirectory() as diretorio_modelos:
+            for nome in nomes_modelos:
+                (Path(diretorio_modelos) / nome).write_bytes(b"modelo de teste")
+
+            def modificar_falso(_origem, destino, modificacoes):
+                nome = Path(destino).name.removeprefix("Pronto_")
+                modificacoes_por_documento[nome] = dict(modificacoes)
+                Path(destino).write_bytes(b"documento de teste")
+
+            with (
+                patch.object(fila.config, "PASTA_MODELOS", diretorio_modelos),
+                patch.object(fila.config, "BASE_FILES", nomes_modelos),
+                patch.object(fila, "modificar_documento", side_effect=modificar_falso),
+            ):
+                caminho_zip, _ = fila.gerar_zip(dados_usuario, dados_ia, "teste456")
+                try:
+                    etp = modificacoes_por_documento["ETP - BASE.docx"]
+                    tr = modificacoes_por_documento["TR - BASE.docx"]
+                    marcador = "__TABLE_CENTER_JUSTIFY__"
+                    self.assertTrue(etp["{{ITENS}}"].startswith(marcador))
+                    self.assertTrue(tr["{{ITENS}}"].startswith("__TABLE__"))
+                    itens_etp = json.loads(etp["{{ITENS}}"][len(marcador):])
+                    itens_tr = json.loads(tr["{{ITENS}}"].replace("__TABLE__", "", 1))
+                    self.assertEqual(itens_etp, itens_tr)
+                    self.assertEqual(itens_etp[0]["Vlr Unit."], "R$ 123,45")
+                    self.assertEqual(itens_etp[0]["Total"], "R$ 1.234,50")
+                    self.assertEqual(etp["{{VALOR_ESTIMADO_APROXIMADO}}"], "R$ 1.234,50")
+                    self.assertEqual(etp["{{VALOR_ESTIMATIVO_APROXIMADO}}"], "R$ 1.234,50")
+                    self.assertEqual(etp["{{JUSTIFICATIVA_ESTIMATIVA_VALOR}}"], "")
+                    self.assertEqual(etp["{{JUSTIFICATIVA_ESTIMATIVA}}"], "")
                 finally:
                     shutil.rmtree(caminho_zip.parent, ignore_errors=True)
 
