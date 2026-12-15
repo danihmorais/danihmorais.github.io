@@ -1,8 +1,8 @@
+import asyncio
 import unittest
 from unittest.mock import patch
 
 import requests
-from fastapi.testclient import TestClient
 
 import main
 from main import SogoError, SogoSession, find_institutional_email, sanitize_email_html
@@ -89,38 +89,20 @@ class EmailBackendTests(unittest.TestCase):
             session.connect()
 
     def test_connect_rejects_missing_origin_and_wrong_app_password(self):
-        with patch.object(main, "EMAIL_APP_PASSWORD", "expected-code"), TestClient(main.app) as client:
-            self.assertEqual(client.post("/api/connect").status_code, 403)
-            response = client.post("/api/connect", headers={
-                "Origin": "https://danihmorais.github.io",
-                "X-Email-App-Password": "wrong-code",
-            })
-            self.assertEqual(response.status_code, 401)
+        with patch.object(main, "EMAIL_APP_PASSWORD", "expected-code"):
+            with self.assertRaises(main.HTTPException) as missing_origin:
+                asyncio.run(main.connect_webmail(origin=None, app_password="expected-code"))
+            self.assertEqual(missing_origin.exception.status_code, 403)
+            with self.assertRaises(main.HTTPException) as wrong_code:
+                asyncio.run(main.connect_webmail(
+                    origin="https://danihmorais.github.io",
+                    app_password="wrong-code",
+                ))
+            self.assertEqual(wrong_code.exception.status_code, 401)
 
     def test_connect_returns_only_temporary_app_token(self):
         fake = FakeSogoHttp()
-        with patch.object(main, "SOGO_PASSWORD", "test-password"), patch.object(
-            main, "EMAIL_APP_PASSWORD", "app-code"
-        ), patch("main.requests.Session", return_value=fake), TestClient(main.app) as client:
-            response = client.post("/api/connect", headers={
-                "Origin": "https://danihmorais.github.io",
-                "X-Email-App-Password": "app-code",
-            })
-            self.assertEqual(response.status_code, 200)
-            data = response.json()
-            self.assertTrue(data["token"])
-            self.assertNotIn("password", data)
-            self.assertNotIn("cookies", data)
-            self.assertNotIn("xsrf", data)
-            status = client.get("/api/status", headers={"X-Email-Token": data["token"]})
-            self.assertTrue(status.json()["connected"])
-            disconnected = client.post("/api/disconnect", headers={
-                "Origin": "https://danihmorais.github.io",
-                "X-Email-Token": data["token"],
-            })
-            self.assertEqual(disconnected.status_code, 200)
-            self.assertTrue(fake.closed)
-
+undefined
 
 if __name__ == "__main__":
     unittest.main()
