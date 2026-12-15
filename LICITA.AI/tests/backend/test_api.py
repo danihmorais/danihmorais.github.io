@@ -40,6 +40,12 @@ import main
 from main import app
 
 
+def _reset_rate_limit_state():
+    fila.consumir_limite_taxa_sqlite("test-setup", 1, 600)
+    with sqlite3.connect(QUEUE_DIR / "queue.sqlite3") as conexao:
+        conexao.execute("DELETE FROM rate_limit_buckets")
+
+
 class LicitaBackendTests(unittest.TestCase):
     def test_metrics_prometheus_exige_token_e_inclui_metricas_ia(self):
         with patch.dict(os.environ, {"LICITA_METRICS_TOKEN": ""}):
@@ -116,8 +122,7 @@ class LicitaBackendTests(unittest.TestCase):
         main._queue_ip_rate_buckets.clear()
         main._queue_email_rate_buckets.clear()
         main._admin_login_rate_buckets.clear()
-        with sqlite3.connect(QUEUE_DIR / "queue.sqlite3") as conexao:
-            conexao.execute("DELETE FROM rate_limit_buckets")
+        _reset_rate_limit_state()
 
     def test_limite_persistente_sqlite_separa_identidades_e_sobrevive_ao_cache(self):
         from fastapi import HTTPException
@@ -1025,6 +1030,9 @@ class LicitaBackendTests(unittest.TestCase):
 
 
 class TestEntregaZipAutenticada(unittest.TestCase):
+    def setUp(self):
+        _reset_rate_limit_state()
+
     def test_download_zip_exige_token_e_entrega_arquivo(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
