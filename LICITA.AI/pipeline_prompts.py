@@ -68,7 +68,7 @@ def _prompt_unificado(dados: dict, exige_amostra: bool, exige_vistoria: bool) ->
     criterio = _texto(dados, "{{CRITERIOS}}", "ITEM").upper()
     modalidade = _texto(dados, "{{MODALIDADE}}", "PREGAO_ELETRONICO").upper()
     pagamento_tipo = _texto(dados, "PAGAMENTO_TIPO", "CONFORME_ENTREGAS").upper()
-    origem_pesquisa_precos = _texto(dados, "PESQUISA_PRECOS_ORIGEM").upper()
+    origem_pesquisa_precos = _texto(dados, "PESQUISA_PRECOS_ORIGEM", "PNCP").upper()
     objeto = _texto(dados, "{{OBJETO}}").casefold()
     objeto_de_servico = bool(re.search(r"\b(?:servi[cç]os?|presta[cç][aã]o)\b", objeto))
     if instrumento_ata and objeto_de_servico:
