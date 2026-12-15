@@ -720,6 +720,23 @@ def _validar_marcadores_entrada(req: FasePreparatoriaRequest) -> None:
 
 
 
+def _validar_dados_execucao(dados_usuario: dict) -> None:
+    obrigatorios = {
+        "LOCAL_ENTREGA_INFORMADO": "Informe ao menos um local de entrega e/ou de prestação dos serviços no passo 2.",
+        "PRAZO_ENTREGA_INFORMADO": "Informe o prazo de entrega ou de início da prestação dos serviços no passo 2.",
+    }
+    for campo, mensagem in obrigatorios.items():
+        if not str(dados_usuario.get(campo) or "").strip():
+            raise HTTPException(status_code=422, detail=mensagem)
+
+    pagamento_tipo = str(dados_usuario.get("PAGAMENTO_TIPO") or "CONFORME_ENTREGAS").strip().upper()
+    if pagamento_tipo == "MENSALMENTE" and not str(dados_usuario.get("DURACAO_SERVICO_INFORMADA") or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Informe a duração total dos serviços quando a forma de pagamento for mensal.",
+        )
+
+
 def _montar_pipeline_requisicao(req: FasePreparatoriaRequest, documentos: list[dict] | None = None) -> tuple[dict, dict]:
     dados_usuario = dict(req.dados_usuario)
     dados_usuario["INSTRUCOES_USUARIO"] = req.instrucoes.strip()
@@ -825,6 +842,7 @@ async def agendar_fase_preparatoria(request: Request):
     if not _email_permitido(email):
         raise HTTPException(status_code=403, detail="O domínio deste e-mail não está autorizado a receber documentos. Utilize um endereço institucional autorizado.")
 
+    _validar_dados_execucao(req.dados_usuario)
     _check_queue_email_rate_limit(email)
     job_id = uuid.uuid4().hex
 
@@ -1194,6 +1212,7 @@ async def refazer_pedido_admin(
             dados_usuario=dados_editados,
         )
         _validar_marcadores_entrada(formulario)
+        _validar_dados_execucao(formulario.dados_usuario)
         pipeline_original = dados_ia.get("__LICITA_PIPELINE__")
         documentos_anteriores = (
             pipeline_original.get("documentos_anteriores")
