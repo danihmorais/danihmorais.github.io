@@ -203,6 +203,8 @@ class LicitaBackendTests(unittest.TestCase):
             "dados_usuario": {
                 "{{ME_EPP}}": "SIM",
                 "{{ITENS}}": json.dumps([{"numero": 1, "qtd": 1, "valor": 80000.01}]),
+                "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
         }
 
