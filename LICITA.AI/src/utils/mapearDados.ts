@@ -70,7 +70,6 @@ export const mapearDadosWizard = (dados: any) => {
     "PESQUISA_PRECOS_ORIGEM": origemPesquisaPrecos,
     "VALOR_ESTIMATIVO_PREVIO": valorEstimativoPrevio,
     "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": origemPesquisaPrecos === "FORNECEDORES" ? String(dados.justificativaEstimativaValor || "") : "",
-    "{{JUSTIFICATIVA_ESTIMATIVA_VALOR}}": origemPesquisaPrecos === "FORNECEDORES" ? String(dados.justificativaEstimativaValor || "") : "",
     "{{VALOR_ESTIMADO}}": valorEstimadoFormatado,
     "{{EXECUCAO}}": dados.execucao || "",
     "{{PAC}}": dados.pac === "SIM" ? "Previsto no PAC" : `Não previsto: ${dados.motivoPac || 'sem justificativa'}`,
