@@ -1,18 +1,17 @@
 import React from "react";
 
-function CampoObrigatorio({ id, label, value, onChange, placeholder, multiline = false, error, required = true }: any) {
-  const Campo = multiline ? "textarea" : "input";
+function CampoObrigatorio({ id, label, value, onChange, placeholder, error }: any) {
   return (
     <div className="step2-field-group">
       <label htmlFor={id} className="step2-field-label">
-        {label} {required && <span className="step-required">*</span>}
+        {label} <span className="step-required">*</span>
       </label>
-      <Campo
+      <textarea
         id={id}
-        type={multiline ? undefined : "text"}
-        required={required}
+        required
+        rows={2}
         value={value || ""}
-        onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(e.target.value)}
+        onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         className="step2-structured-field"
         aria-invalid={error || undefined}
@@ -48,7 +47,6 @@ export default function Step2({ dados, atualizarDados, tentouAvancar = false }: 
           value={dados.localEntregaExecucao}
           onChange={(valor: string) => atualizarDados({ localEntregaExecucao: valor })}
           placeholder="Informe todos os locais. Ex.: Almoxarifado municipal; unidades escolares; endereços específicos..."
-          multiline
           error={localInvalido}
         />
 
