@@ -155,6 +155,42 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("e-mail válido", response.json()["detail"])
 
+    def test_endpoint_exige_local_prazo_e_duracao_quando_mensal(self):
+        casos = [
+            (
+                {"PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização"},
+                "local de entrega",
+            ),
+            (
+                {"LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal"},
+                "prazo de entrega",
+            ),
+            (
+                {
+                    "LOCAL_ENTREGA_INFORMADO": "Unidade administrativa",
+                    "PRAZO_ENTREGA_INFORMADO": "Início em até 5 dias após a ordem de serviço",
+                    "PAGAMENTO_TIPO": "MENSALMENTE",
+                },
+                "duração total dos serviços",
+            ),
+        ]
+
+        with TestClient(app) as client:
+            for campos, mensagem in casos:
+                resposta = client.post(
+                    "/api/gerar-fase-preparatoria",
+                    json={
+                        "email": "teste@example.com",
+                        "dados_usuario": {
+                            "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                            "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização",
+                            **campos,
+                        },
+                    },
+                )
+                self.assertEqual(resposta.status_code, 422, resposta.text)
+                self.assertIn(mensagem, resposta.json()["detail"].lower())
+
     def test_endpoint_rejeita_exclusividade_meepp_acima_do_limite(self):
         payload = {
             "email": "teste@example.com",
@@ -181,7 +217,11 @@ class LicitaBackendTests(unittest.TestCase):
         payload = {
             "email": "teste-documento@example.com",
             "instrucoes": "Considerar o documento anterior como referência principal.",
-            "dados_usuario": {"{{OBJETO}}": "Objeto atual"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto atual",
+                "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
+            },
         }
 
         with TestClient(app) as client:
@@ -234,7 +274,11 @@ class LicitaBackendTests(unittest.TestCase):
         documento.save(buffer)
         payload = {
             "email": "teste-contexto@example.com",
-            "dados_usuario": {"{{OBJETO}}": "x" * 105_000},
+            "dados_usuario": {
+                "{{OBJETO}}": "x" * 105_000,
+                "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
+            },
         }
         with TestClient(app) as client:
             response = client.post(
@@ -457,7 +501,11 @@ class LicitaBackendTests(unittest.TestCase):
         payload = {
             "email": "teste@example.com",
             "instrucoes": "Teste automatizado",
-            "dados_usuario": {"{{OBJETO}}": "Objeto de teste"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto de teste",
+                "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
+            },
         }
 
         with TestClient(app) as client:
@@ -491,7 +539,11 @@ class LicitaBackendTests(unittest.TestCase):
         payload = {
             "email": "cancelar@example.com",
             "instrucoes": "pedido para cancelar",
-            "dados_usuario": {"{{OBJETO}}": "Objeto de teste de cancelamento"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto de teste de cancelamento",
+                "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
+            },
         }
         with TestClient(app) as client:
             criado = client.post("/api/gerar-fase-preparatoria", json=payload)
@@ -541,7 +593,11 @@ class LicitaBackendTests(unittest.TestCase):
 
     def test_endpoint_aplica_rate_limit_por_ip(self):
         payload_base = {
-            "dados_usuario": {"{{OBJETO}}": "Objeto de teste"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto de teste",
+                "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
+            },
         }
 
         with TestClient(app) as client:
@@ -560,7 +616,11 @@ class LicitaBackendTests(unittest.TestCase):
 
     def test_endpoint_aplica_rate_limit_por_email(self):
         payload_base = {
-            "dados_usuario": {"{{OBJETO}}": "Objeto de teste"},
+            "dados_usuario": {
+                "{{OBJETO}}": "Objeto de teste",
+                "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
+            },
         }
 
         with TestClient(app) as client:
@@ -805,6 +865,9 @@ class LicitaBackendTests(unittest.TestCase):
             segredo = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo="
             dados_usuario = {
                 "{{OBJETO}}": "Objeto original",
+                "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
+                "DURACAO_SERVICO_INFORMADA": "",
                 "{{MODALIDADE}}": "PREGAO_ELETRONICO",
                 "{{CRITERIOS}}": "ITEM",
                 "{{DOTACAO}}": "__IMG__data:image/png;base64," + segredo + "\nFonte original",
@@ -865,6 +928,8 @@ class LicitaBackendTests(unittest.TestCase):
             self.assertEqual(original["dados_usuario"]["{{OBJETO}}"], "Objeto original")
             refeito = fila.get_job(novo["job_id"])
             self.assertEqual(refeito["dados_usuario"]["{{OBJETO}}"], "Objeto corrigido pelo administrador")
+            self.assertEqual(refeito["dados_usuario"]["LOCAL_ENTREGA_INFORMADO"], "Almoxarifado municipal")
+            self.assertEqual(refeito["dados_usuario"]["PRAZO_ENTREGA_INFORMADO"], "Até 10 dias após a autorização de fornecimento")
             self.assertEqual(refeito["instrucoes"], "Instrução revisada")
             self.assertIn(segredo, refeito["dados_usuario"]["{{DOTACAO}}"])
             self.assertIn("Fonte revisada", refeito["dados_usuario"]["{{DOTACAO}}"])
