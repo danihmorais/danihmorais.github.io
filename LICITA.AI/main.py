@@ -1212,7 +1212,6 @@ async def refazer_pedido_admin(
             dados_usuario=dados_editados,
         )
         _validar_marcadores_entrada(formulario)
-        _validar_dados_execucao(formulario.dados_usuario)
         pipeline_original = dados_ia.get("__LICITA_PIPELINE__")
         documentos_anteriores = (
             pipeline_original.get("documentos_anteriores")
@@ -1244,6 +1243,9 @@ async def refazer_pedido_admin(
                     status_code=409,
                     detail="Este registro antigo não contém os dados necessários para refazer a geração. Envie uma nova solicitação pelo formulário.",
                 )
+
+    if retry_mode is None:
+        _validar_dados_execucao(dados_usuario)
 
     try:
         novo = enqueue_job(
