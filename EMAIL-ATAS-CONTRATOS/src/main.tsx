@@ -160,7 +160,11 @@ function App() {
         if (batches.length > 1) setNotice(`Lendo os e-mails institucionais nos PDFs… (${results.length + batches[i].length}/${valid.length})`)
         const form = new FormData()
         batches[i].forEach(file => form.append('files', file))
-        const response = await fetchWithTimeout(`${API_URL}/extract-recipients`, { method: 'POST', body: form }, 60000)
+        const response = await fetchWithTimeout(`${API_URL}/extract-recipients`, {
+          method: 'POST',
+          headers: { 'X-Email-Token': token },
+          body: form,
+        }, 60000)
         if (!response.ok) throw new Error(`Servidor respondeu ${response.status}.`)
         const batchResults: { filename: string; recipient: string | null; error?: string }[] = await response.json()
         results.push(...batchResults)
