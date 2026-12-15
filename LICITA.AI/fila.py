@@ -489,6 +489,7 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
 
                 if eh_etp:
                     valor_aproximado_etp = formatar_moeda(valor_estimado_previo)
+                    modificacoes_documento["{{VALOR_ESTIMADO}}"] = valor_aproximado_etp
                     modificacoes_documento["{{VALOR_ESTIMADO_APROXIMADO}}"] = valor_aproximado_etp
                     modificacoes_documento["{{VALOR_ESTIMATIVO_APROXIMADO}}"] = valor_aproximado_etp
 
