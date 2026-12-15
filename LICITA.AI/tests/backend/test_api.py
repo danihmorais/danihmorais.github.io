@@ -188,6 +188,7 @@ class LicitaBackendTests(unittest.TestCase):
                     json={
                         "email": "teste@example.com",
                         "dados_usuario": {
+                            "PESQUISA_PRECOS_ORIGEM": "PNCP",
                             "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                             "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização",
                             **campos,
@@ -201,6 +202,7 @@ class LicitaBackendTests(unittest.TestCase):
         payload = {
             "email": "teste@example.com",
             "dados_usuario": {
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "{{ME_EPP}}": "SIM",
                 "{{ITENS}}": json.dumps([{"numero": 1, "qtd": 1, "valor": 80000.01}]),
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
@@ -227,6 +229,7 @@ class LicitaBackendTests(unittest.TestCase):
             "instrucoes": "Considerar o documento anterior como referência principal.",
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto atual",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -284,6 +287,7 @@ class LicitaBackendTests(unittest.TestCase):
             "email": "teste-contexto@example.com",
             "dados_usuario": {
                 "{{OBJETO}}": "x" * 105_000,
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -511,6 +515,7 @@ class LicitaBackendTests(unittest.TestCase):
             "instrucoes": "Teste automatizado",
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto de teste",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -552,6 +557,7 @@ class LicitaBackendTests(unittest.TestCase):
             "instrucoes": "pedido para cancelar",
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto de teste de cancelamento",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
