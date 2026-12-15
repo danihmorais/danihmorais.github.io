@@ -158,11 +158,17 @@ class LicitaBackendTests(unittest.TestCase):
     def test_endpoint_exige_local_prazo_e_duracao_quando_mensal(self):
         casos = [
             (
-                {"PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização"},
+                {
+                    "LOCAL_ENTREGA_INFORMADO": "",
+                    "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização",
+                },
                 "local de entrega",
             ),
             (
-                {"LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal"},
+                {
+                    "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                    "PRAZO_ENTREGA_INFORMADO": "",
+                },
                 "prazo de entrega",
             ),
             (
@@ -515,6 +521,9 @@ class LicitaBackendTests(unittest.TestCase):
             job_id = first["job_id"]
             status_token = first["status_token"]
             self.assertEqual(first["status"], "queued")
+            job = fila.get_job(job_id)
+            self.assertEqual(job["dados_usuario"]["LOCAL_ENTREGA_INFORMADO"], "Almoxarifado municipal")
+            self.assertEqual(job["dados_usuario"]["PRAZO_ENTREGA_INFORMADO"], "Até 10 dias após a autorização de fornecimento")
             self.assertEqual(first["fila_posicao"], 1)
             self.assertEqual(first["solicitacoes_a_frente"], 0)
             self.assertIn("Posição aproximada: 1º", first["message"])
