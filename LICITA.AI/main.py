@@ -17,6 +17,7 @@ import time
 import uuid
 from collections import deque
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
