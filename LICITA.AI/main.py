@@ -726,7 +726,7 @@ def _validar_pesquisa_precos(dados_usuario: dict) -> None:
     if origem not in {"PNCP", "FORNECEDORES"}:
         raise HTTPException(
             status_code=422,
-            detail="Informe se a pesquisa de preços foi realizada exclusivamente no PNCP ou se também houve cotação com fornecedores.",
+            detail="A origem da pesquisa de preços é obrigatória. Informe se a pesquisa foi realizada exclusivamente no PNCP ou se também houve cotação com fornecedores.",
         )
     if origem != "FORNECEDORES":
         return
