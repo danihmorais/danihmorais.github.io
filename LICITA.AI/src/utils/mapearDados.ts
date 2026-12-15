@@ -31,6 +31,16 @@ export const mapearDadosWizard = (dados: any) => {
   const valorReais = Math.floor(Math.abs(totalItensCentavos) / 100);
   const valorCentavos = String(Math.abs(totalItensCentavos) % 100).padStart(2, "0");
   const valorEstimadoFormatado = `R$ ${totalItensCentavos < 0 ? "-" : ""}${valorReais.toLocaleString("pt-BR")},${valorCentavos}`;
+  const origemPesquisaPrecos = String(dados.origemPesquisaPrecos || "").trim().toUpperCase();
+  const textoEstimativaPrevia = String(dados.valorEstimadoPreCotacao ?? "").trim().replace(/[R$\s]/g, "");
+  const estimativaPreviaNormalizada = textoEstimativaPrevia.includes(",")
+    ? textoEstimativaPrevia.replace(/\./g, "").replace(",", ".")
+    : /^\d{1,3}(\.\d{3})+$/.test(textoEstimativaPrevia)
+      ? textoEstimativaPrevia.replace(/\./g, "")
+      : textoEstimativaPrevia;
+  const valorEstimativoPrevio = origemPesquisaPrecos === "FORNECEDORES" && Number.isFinite(Number(estimativaPreviaNormalizada))
+    ? Number(estimativaPreviaNormalizada).toFixed(2)
+    : "";
 
   const itensNomes = itens
     .map((item: any, index: number) => ({
@@ -57,6 +67,10 @@ export const mapearDadosWizard = (dados: any) => {
     "{{ITENS}}": JSON.stringify(itens),
     "ITENS_NOMES": JSON.stringify(itensNomes),
     "LOTES_DADOS": JSON.stringify(lotesDados),
+    "PESQUISA_PRECOS_ORIGEM": origemPesquisaPrecos,
+    "VALOR_ESTIMATIVO_PREVIO": valorEstimativoPrevio,
+    "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": origemPesquisaPrecos === "FORNECEDORES" ? String(dados.justificativaEstimativaValor || "") : "",
+    "{{JUSTIFICATIVA_ESTIMATIVA_VALOR}}": origemPesquisaPrecos === "FORNECEDORES" ? String(dados.justificativaEstimativaValor || "") : "",
     "{{VALOR_ESTIMADO}}": valorEstimadoFormatado,
     "{{EXECUCAO}}": dados.execucao || "",
     "{{PAC}}": dados.pac === "SIM" ? "Previsto no PAC" : `Não previsto: ${dados.motivoPac || 'sem justificativa'}`,
