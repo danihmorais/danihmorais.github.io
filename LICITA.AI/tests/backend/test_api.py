@@ -116,7 +116,8 @@ class LicitaBackendTests(unittest.TestCase):
         main._queue_ip_rate_buckets.clear()
         main._queue_email_rate_buckets.clear()
         main._admin_login_rate_buckets.clear()
-
+        with sqlite3.connect(QUEUE_DIR / "queue.sqlite3") as conexao:
+            conexao.execute("DELETE FROM rate_limit_buckets")
 
     def test_limite_persistente_sqlite_separa_identidades_e_sobrevive_ao_cache(self):
         from fastapi import HTTPException
@@ -612,6 +613,7 @@ class LicitaBackendTests(unittest.TestCase):
         payload_base = {
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto de teste",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -635,6 +637,7 @@ class LicitaBackendTests(unittest.TestCase):
         payload_base = {
             "dados_usuario": {
                 "{{OBJETO}}": "Objeto de teste",
+                "PESQUISA_PRECOS_ORIGEM": "PNCP",
                 "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
                 "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
             },
@@ -1203,6 +1206,8 @@ class TestEntregaZipAutenticada(unittest.TestCase):
                         "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
                         "VALOR_ESTIMATIVO_PREVIO": "85000.00",
                         "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "Estimativa baseada no consumo e nos preços historicamente praticados.",
+                        "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+                        "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização de fornecimento",
                     },
                 },
             )
