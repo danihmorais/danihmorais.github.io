@@ -23,6 +23,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
             "{{PAC}}": "Previsto",
             "PAGAMENTO_TIPO": "CONFORME_ENTREGAS",
             "PAGAMENTO_ETAPAS_RAW": "",
+            "PESQUISA_PRECOS_ORIGEM": "PNCP",
+            "VALOR_ESTIMATIVO_PREVIO": "",
+            "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "",
             "RAW_EXECUCAO": "Entrega parcelada conforme solicitação.",
             "RAW_MOTIVO_CRITERIO": "",
             "RAW_MOTIVO_MODALIDADE": "",
@@ -159,6 +162,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("Profundidade mínima do ETP", por_id["GERACAO_ETP"])
         self.assertIn("Justifique o Pregão Eletrônico", por_id["GERACAO_ETP"])
         self.assertIn("JUSTIFICATIVA_MODALIDADE", por_id["GERACAO_ETP"])
+        self.assertIn("exclusivamente no PNCP", por_id["GERACAO_ETP"])
+        self.assertIn("VALOR_ESTIMATIVO_PREVIO", por_id["GERACAO_ETP"])
+        self.assertIn("RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR", por_id["GERACAO_ETP"])
         self.assertIn("JUSTIFICATIVA_CRITERIOS", por_id["GERACAO_ETP"])
         self.assertIn("vantagens positivas", por_id["GERACAO_ETP"])
         self.assertIn("alternativas e soluções viáveis", por_id["GERACAO_ETP"])
@@ -243,6 +249,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         dados = {
             "PAGAMENTO_ETAPAS_RAW": "40% após a etapa 1.",
             "RAW_EXECUCAO": "Entrega parcelada.",
+            "PESQUISA_PRECOS_ORIGEM": "FORNECEDORES",
+            "VALOR_ESTIMATIVO_PREVIO": "85000.00",
+            "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR": "Estimativa baseada no consumo histórico.",
             "RAW_MOTIVO_CRITERIO": "Padronização técnica.",
             "RAW_MOTIVO_MODALIDADE": "Hipótese legal informada.",
             "RAW_PAC": "Demanda superveniente.",
@@ -251,8 +260,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         }
         resultado = _dados_para_prompt(dados)
         for campo in (
-            "PAGAMENTO_ETAPAS_RAW", "RAW_EXECUCAO", "RAW_MOTIVO_CRITERIO",
-            "RAW_MOTIVO_MODALIDADE", "RAW_PAC",
+            "PAGAMENTO_ETAPAS_RAW", "RAW_EXECUCAO", "PESQUISA_PRECOS_ORIGEM",
+            "VALOR_ESTIMATIVO_PREVIO", "RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR",
+            "RAW_MOTIVO_CRITERIO", "RAW_MOTIVO_MODALIDADE", "RAW_PAC",
         ):
             self.assertEqual(resultado[campo], dados[campo])
         self.assertNotIn("ZmFrZQ==", json.dumps(resultado, ensure_ascii=False))
@@ -269,6 +279,22 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("array vazio []", por_id["GERACAO_TR"])
         self.assertIn("numeração (Documento XX) será aplicada pelo backend", por_id["GERACAO_TR"])
         self.assertNotIn("começando pelo Documento 12", por_id["GERACAO_TR"])
+
+    def test_prompt_etp_separa_pesquisa_exclusiva_no_pncp_de_cotacao_com_fornecedores(self):
+        dados = self.dados_base()
+        etapas_pncp = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
+        prompt_pncp = next(etapa["prompt"] for etapa in etapas_pncp if etapa["id"] == "GERACAO_ETP")
+        self.assertIn("tabela de itens que o sistema inserirá no ETP será idêntica à do TR", prompt_pncp)
+        self.assertIn("justificativa específica de estimativa ficará em branco", prompt_pncp)
+
+        dados["PESQUISA_PRECOS_ORIGEM"] = "FORNECEDORES"
+        dados["VALOR_ESTIMATIVO_PREVIO"] = "85000.00"
+        dados["RAW_JUSTIFICATIVA_ESTIMATIVA_VALOR"] = "Estimativa baseada no consumo dos exercícios anteriores."
+        etapas_fornecedores = montar_pipeline(dados)["__LICITA_PIPELINE__"]["etapas"]
+        prompt_fornecedores = next(etapa["prompt"] for etapa in etapas_fornecedores if etapa["id"] == "GERACAO_ETP")
+        self.assertIn("tabela de itens do ETP conterá item, descrição, unidade e quantidade", prompt_fornecedores)
+        self.assertIn("melhore e desenvolva a justificativa apresentada pelo usuário", prompt_fornecedores)
+        self.assertIn("preserve esse valor global sem alterá-lo", prompt_fornecedores.lower())
 
     def test_etp_e_tr_recebem_documentos_anteriores_da_mesma_solicitacao(self):
         etapas = montar_pipeline(self.dados_base())["__LICITA_PIPELINE__"]["etapas"]
