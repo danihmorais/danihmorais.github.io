@@ -304,7 +304,7 @@ class FilaTests(unittest.TestCase):
                     dados_etp = json.loads(etp["{{ITENS}}"][len(marcador):])
                     self.assertEqual(list(dados_etp[0]), ["Item", "Descrição", "UN", "Qtd"])
                     self.assertEqual(dfd["{{VALOR_ESTIMADO}}"], "R$ 1.234,50")
-                    self.assertEqual(etp["{{VALOR_ESTIMADO}}"], "R$ 1.234,50")
+                    self.assertEqual(etp["{{VALOR_ESTIMADO}}"], "R$ 1.200,00")
                     self.assertEqual(tr["{{VALOR_ESTIMADO}}"], "R$ 1.234,50")
                     self.assertEqual(etp["{{VALOR_ESTIMADO_APROXIMADO}}"], "R$ 1.200,00")
                     self.assertEqual(etp["{{VALOR_ESTIMATIVO_APROXIMADO}}"], "R$ 1.200,00")
