@@ -24,6 +24,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
             "PAGAMENTO_TIPO": "CONFORME_ENTREGAS",
             "PAGAMENTO_ETAPAS_RAW": "",
             "RAW_EXECUCAO": "Entrega parcelada conforme solicitação.",
+            "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+            "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização",
+            "DURACAO_SERVICO_INFORMADA": "",
             "RAW_MOTIVO_CRITERIO": "",
             "RAW_MOTIVO_MODALIDADE": "",
             "RAW_PAC": "",
@@ -243,6 +246,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         dados = {
             "PAGAMENTO_ETAPAS_RAW": "40% após a etapa 1.",
             "RAW_EXECUCAO": "Entrega parcelada.",
+            "LOCAL_ENTREGA_INFORMADO": "Almoxarifado municipal",
+            "PRAZO_ENTREGA_INFORMADO": "Até 10 dias após a autorização",
+            "DURACAO_SERVICO_INFORMADA": "12 meses",
             "RAW_MOTIVO_CRITERIO": "Padronização técnica.",
             "RAW_MOTIVO_MODALIDADE": "Hipótese legal informada.",
             "RAW_PAC": "Demanda superveniente.",
@@ -251,8 +257,9 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         }
         resultado = _dados_para_prompt(dados)
         for campo in (
-            "PAGAMENTO_ETAPAS_RAW", "RAW_EXECUCAO", "RAW_MOTIVO_CRITERIO",
-            "RAW_MOTIVO_MODALIDADE", "RAW_PAC",
+            "PAGAMENTO_ETAPAS_RAW", "RAW_EXECUCAO", "LOCAL_ENTREGA_INFORMADO",
+            "PRAZO_ENTREGA_INFORMADO", "DURACAO_SERVICO_INFORMADA",
+            "RAW_MOTIVO_CRITERIO", "RAW_MOTIVO_MODALIDADE", "RAW_PAC",
         ):
             self.assertEqual(resultado[campo], dados[campo])
         self.assertNotIn("ZmFrZQ==", json.dumps(resultado, ensure_ascii=False))
@@ -267,6 +274,10 @@ class TestPipelinePromptsNoServidor(unittest.TestCase):
         self.assertIn("nome", por_id["GERACAO_TR"])
         self.assertIn("justificativa", por_id["GERACAO_TR"])
         self.assertIn("array vazio []", por_id["GERACAO_TR"])
+        self.assertIn("LOCAL_ENTREGA_INFORMADO", por_id["GERACAO_TR"])
+        self.assertIn("PRAZO_ENTREGA_INFORMADO", por_id["GERACAO_TR"])
+        self.assertIn("DURACAO_SERVICO_INFORMADA", por_id["GERACAO_TR"])
+        self.assertIn("não escreva os nomes desses campos", por_id["GERACAO_TR"].lower())
         self.assertIn("numeração (Documento XX) será aplicada pelo backend", por_id["GERACAO_TR"])
         self.assertNotIn("começando pelo Documento 12", por_id["GERACAO_TR"])
 

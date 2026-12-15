@@ -100,6 +100,9 @@ export const mapearDadosWizard = (dados: any) => {
       ? (dados.caminhoImagemDotacao ? `__IMG__${dados.caminhoImagemDotacao}` : "")
       : "",
     "RAW_EXECUCAO": dados.execucao || "",
+    "LOCAL_ENTREGA_INFORMADO": dados.localEntregaExecucao || "",
+    "PRAZO_ENTREGA_INFORMADO": dados.prazoEntregaExecucao || "",
+    "DURACAO_SERVICO_INFORMADA": dados.duracaoServico || "",
     "RAW_MOTIVO_CRITERIO": dados.motivoCriterio || "",
     "RAW_MOTIVO_MODALIDADE": dados.motivoModalidade || "",
     "RAW_PAC": dados.pac === "SIM" ? "Previsto no PAC" : `Não previsto: ${dados.motivoPac || 'sem justificativa'}`,
