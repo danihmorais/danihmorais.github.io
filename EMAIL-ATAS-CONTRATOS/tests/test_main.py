@@ -102,7 +102,26 @@ class EmailBackendTests(unittest.TestCase):
 
     def test_connect_returns_only_temporary_app_token(self):
         fake = FakeSogoHttp()
-undefined
+        with patch.object(main, "SOGO_PASSWORD", "test-password"), patch.object(
+            main, "EMAIL_APP_PASSWORD", "app-code"
+        ), patch("main.requests.Session", return_value=fake):
+            data = asyncio.run(main.connect_webmail(
+                origin="https://danihmorais.github.io",
+                app_password="app-code",
+            ))
+            self.assertTrue(data["token"])
+            self.assertNotIn("password", data)
+            self.assertNotIn("cookies", data)
+            self.assertNotIn("xsrf", data)
+            status = asyncio.run(main.webmail_status(email_token=data["token"]))
+            self.assertTrue(status["connected"])
+            disconnected = asyncio.run(main.disconnect_webmail(
+                origin="https://danihmorais.github.io",
+                email_token=data["token"],
+            ))
+            self.assertFalse(disconnected["connected"])
+            self.assertTrue(fake.closed)
+
 
 if __name__ == "__main__":
     unittest.main()
