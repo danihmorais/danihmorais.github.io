@@ -1893,6 +1893,46 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   font-size: 13px;
 }
 
+.step2-required-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.step2-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.step2-field-label {
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.step2-structured-field {
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 11px 13px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-lg);
+  color: var(--text-main);
+  background: var(--input-bg);
+  font: inherit;
+  resize: vertical;
+}
+
+textarea.step2-structured-field {
+  min-height: 82px;
+}
+
+.step2-structured-field[aria-invalid="true"] {
+  border-color: var(--btn-danger);
+}
+
 .execution-options {
   display: flex;
   flex-wrap: wrap;
