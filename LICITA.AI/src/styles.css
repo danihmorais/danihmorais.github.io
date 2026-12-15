@@ -2566,3 +2566,147 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .wizard-form-content .items-total strong {
   text-align: right !important;
 }
+
+
+.price-research-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.price-research-heading h2 {
+  margin: 0 0 6px;
+  color: var(--text-main);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.price-research-heading p,
+.price-research-field small {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.price-research-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.price-research-options legend {
+  margin-bottom: 10px;
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.price-research-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-main);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.price-research-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.price-research-guidance {
+  padding: 13px 15px;
+  border-left: 3px solid var(--border-focus);
+  border-radius: 4px;
+  color: var(--text-main);
+  background: var(--surface-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.price-research-supplier-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 16px;
+}
+
+.price-research-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.price-research-field input,
+.price-research-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-lg);
+  color: var(--text-main);
+  background: var(--input-bg);
+  font: inherit;
+  font-weight: 400;
+}
+
+.price-research-field textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+
+.price-research-field input[aria-invalid="true"],
+.price-research-field textarea[aria-invalid="true"] {
+  border-color: var(--btn-danger);
+}
+
+.price-research-currency {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-lg);
+  background: var(--input-bg);
+}
+
+.price-research-currency > span {
+  padding-left: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.price-research-currency input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.price-research-currency:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
+}
+
+@media (max-width: 760px) {
+  .price-research-supplier-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .price-research-section {
+    padding: 15px;
+  }
+}
