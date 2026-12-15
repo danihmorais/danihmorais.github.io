@@ -9,18 +9,19 @@ from main import SogoError, SogoSession, find_institutional_email, sanitize_emai
 
 
 class FakeResponse:
-    def __init__(self, payload=None, url="https://webmail.saofrancisco.sp.gov.br/SOGo/test", status=200):
+    def __init__(self, payload=None, url="https://webmail.saofrancisco.sp.gov.br/SOGo/test", status=200, content_type="application/json"):
         self.status_code = status
         self._payload = payload or {}
         self.url = url
-        self.headers = {"Content-Type": "application/json"}
+        self.headers = {"Content-Type": content_type}
 
     def json(self):
         return self._payload
 
 
 class FakeSogoHttp:
-    def __init__(self, cookies=True):
+    def __init__(self, cookies=True, compose_content_type="application/json"):
+        self.compose_content_type = compose_content_type
         self.cookies = requests.cookies.RequestsCookieJar()
         if cookies:
             self.cookies.set("0xHIGHFLYxSOGo", "fake-session", domain="webmail.saofrancisco.sp.gov.br", path="/SOGo/")
@@ -43,7 +44,7 @@ class FakeSogoHttp:
         self.gets.append((url, kwargs))
         return FakeResponse({
             "accountId": "0", "mailboxPath": "Drafts", "draftId": "newDraft123-1"
-        }, url, status=201)
+        }, url, status=201, content_type=self.compose_content_type)
 
     def close(self):
         self.closed = True
@@ -61,8 +62,8 @@ class EmailBackendTests(unittest.TestCase):
         blocked = "E-mail institucional compras@saofrancisco.sp.gov.br E-mail institucional prefeitura@saofrancisco.sp.gov.br"
         self.assertIsNone(find_institutional_email(blocked))
 
-    def test_sogo_login_compose_attachment_and_send_sequence(self):
-        http = FakeSogoHttp()
+    def test_sogo_compose_accepts_json_with_text_plain_content_type(self):
+        http = FakeSogoHttp(compose_content_type="text/plain; charset=utf-8")
         session = SogoSession("licitacao@saofrancisco.sp.gov.br", "not-a-real-password")
         session.http = http
         session.connect()
