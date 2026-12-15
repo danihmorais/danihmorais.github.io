@@ -26,7 +26,7 @@ SOGO_PASSWORD = os.getenv("SOGO_PASSWORD", "")
 EMAIL_APP_PASSWORD = os.getenv("EMAIL_APP_PASSWORD", "")
 SESSION_IDLE_SECONDS = 30 * 60
 MAX_PDF_BYTES = 40 * 1024 * 1024
-EMAIL_RE = re.compile(r"[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}", re.I)
+EMAIL_RE = re.compile(r"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}", re.I)
 BLOCKED_RECIPIENT_EMAILS = {"prefeitura@saofrancisco.sp.gov.br"}
 ALLOWED_EMAIL_TAGS = {"p", "br", "strong", "b", "em", "i", "ul", "ol", "li"}
 ALLOWED_ORIGINS = {
@@ -96,7 +96,7 @@ def sanitize_email_html(value: str) -> tuple[str, str]:
     parser.feed(value)
     parser.close()
     html = "".join(parser.html_parts).strip() or "<p></p>"
-    plain = re.sub(r"\\n{3,}", "\\n\\n", "".join(parser.text_parts)).strip()
+    plain = re.sub(r"\n{3,}", "\n\n", "".join(parser.text_parts)).strip()
     return html, plain
 
 
@@ -105,7 +105,7 @@ def is_blocked_recipient(email: str) -> bool:
 
 
 def find_institutional_email(text: str) -> str | None:
-    matches = list(re.finditer(r"e[\\-\\s]*mail\\s+institucional", text, re.I))
+    matches = list(re.finditer(r"e[\-\s]*mail\s+institucional", text, re.I))
     if len(matches) < 2:
         return None
     match = EMAIL_RE.search(text[matches[1].end():matches[1].end() + 350])
@@ -206,7 +206,7 @@ class SogoSession:
         account_id = str(data.get("accountId") or "0")
         mailbox = str(data.get("mailboxPath") or "").strip("/")
         draft_id = str(data.get("draftId") or "")
-        if not re.fullmatch(r"\\d+", account_id) or not re.fullmatch(r"[A-Za-z0-9_.-]+", draft_id):
+        if not re.fullmatch(r"\d+", account_id) or not re.fullmatch(r"[A-Za-z0-9_.-]+", draft_id):
             raise SogoError("O webmail retornou identificadores inválidos para o rascunho.")
         segments = mailbox.split("/") if mailbox else []
         if not segments or "draft" not in mailbox.casefold():
@@ -374,7 +374,13 @@ async def disconnect_webmail(
 
 
 @app.post("/api/extract-recipients")
-async def extract_recipients(files: list[UploadFile] = File(...)):
+async def extract_recipients(
+    files: list[UploadFile] = File(...),
+    origin: str | None = Header(default=None),
+    email_token: str | None = Header(default=None, alias="X-Email-Token"),
+):
+    check_origin(origin)
+    require_session(email_token)
     results = []
     for upload in files:
         filename = Path(upload.filename or "documento.pdf").name
@@ -386,7 +392,7 @@ async def extract_recipients(files: list[UploadFile] = File(...)):
             if len(content) > MAX_PDF_BYTES:
                 raise ValueError("O PDF excede o limite de 40 MB.")
             reader = PdfReader(io.BytesIO(content))
-            text = "\\n".join(page.extract_text() or "" for page in reader.pages)
+            text = "\n".join(page.extract_text() or "" for page in reader.pages)
             recipient = find_institutional_email(text)
             results.append({
                 "filename": filename,
