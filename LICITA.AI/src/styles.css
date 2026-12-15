@@ -2575,7 +2575,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   padding: 20px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--bg-panel);
 }
 
 .price-research-heading h2 {
@@ -2623,7 +2623,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   width: 18px;
   height: 18px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--btn-primary);
 }
 
 .price-research-guidance {
@@ -2631,7 +2631,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   border-left: 3px solid var(--border-focus);
   border-radius: 4px;
   color: var(--text-main);
-  background: var(--surface-muted);
+  background: var(--bg-subtle);
   font-size: 13px;
   line-height: 1.6;
 }
