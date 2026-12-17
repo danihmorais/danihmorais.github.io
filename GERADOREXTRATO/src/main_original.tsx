@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import logo from './assets/logo.png'
 import './styles.css'
 
-type Modality = 'Pregão Eletrônico' | 'Pregão Presencial' | 'Dispensa' | 'Concorrência Eletrônica' | 'Concorrência Presencial' | 'Inexigibilidade'
+type Modality = 'Pregão Eletrônico' | 'Pregão Presencial' | 'Dispensa' | 'Concorrência Eletrônica' | 'Concorrência Presencial' | 'Inexigibilidade' | 'Leilão' | 'Concurso'
 type Instrument = 'Ata' | 'Contrato'
 type SupplierData = { filename:string; process_number:string|null; modality_number:string|null; detected_modality:Modality|null; modality:Modality|null; detected_instrument:Instrument|null; instrument:Instrument|null; instrument_number:string|null; object:string|null; contractor:string|null; cnpj:string|null; value:string|null; signature_date:string|null; signature_datetime:string|null; vigencia_meses:number|null; error?:string|null }
 type SupplierDocument = SupplierData & { file:File }
@@ -11,7 +11,7 @@ type SupplierDocument = SupplierData & { file:File }
 const configuredApi = String(import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
 const API_ORIGIN = (configuredApi || 'http://127.0.0.1:8000').replace(/\/geradorextrato(?:\/api)?$/i, '')
 const API_BASE = `${API_ORIGIN}/geradorextrato/api`
-const MODALITIES:Modality[]=['Pregão Eletrônico','Pregão Presencial','Dispensa','Concorrência Eletrônica','Concorrência Presencial','Inexigibilidade']
+const MODALITIES:Modality[]=['Pregão Eletrônico','Pregão Presencial','Dispensa','Concorrência Eletrônica','Concorrência Presencial','Inexigibilidade','Leilão','Concurso']
 
 const maskDate=(v:string)=>{const d=v.replace(/\D/g,'').slice(0,8);return d.length<=2?d:d.length<=4?`${d.slice(0,2)}/${d.slice(2)}`:`${d.slice(0,2)}/${d.slice(2,4)}/${d.slice(4)}`}
 const maskNumber=(v:string)=>{const d=v.replace(/\D/g,'').slice(0,8);return d.length<=4?d:`${d.slice(0,-4)}/${d.slice(-4)}`}

@@ -27,6 +27,8 @@ ATA nº 01/2026
 
 Nesse caso, o número do instrumento é `01/2026`, e não `76/2025` ou `46/2025`.
 
+Em contratos por dispensa com adesão a uma ata, por exemplo, o contrato atual pode trazer **Contrato nº 59/2026**, **Processo nº 53/2026** e **Dispensa nº 15/2026**, enquanto a seção `REFERÊNCIA` informa **Ata nº 04/2026** e **Pregão Eletrônico nº 90010/2025**. Esses números pertencem a procedimentos diferentes e não podem ser intercambiados.
+
 > PDFs escaneados sem camada de texto continuam dependendo de OCR para uma extração automática confiável.
 
 ## Arquitetura
@@ -38,7 +40,7 @@ Nesse caso, o número do instrumento é `01/2026`, e não `76/2025` ou `46/2025`
 - **Modelo:** `modelo/EXTRATO.docx`.
 - **API:** `/api/analyze` e `/api/generate-docx`.
 
-O `main.py` funciona como uma camada fina sobre `main_original.py`, substituindo apenas a estratégia de identificação do número do instrumento. Isso mantém o restante do pipeline de geração isolado.
+O `main.py` mantém a API e a geração DOCX de `main_original.py`, mas direciona a leitura dos campos para `extractor.py`. A extração utiliza o texto integral do PDF e associa cada dado ao seu rótulo e à sua posição no documento; a seção `REFERÊNCIA` é tratada separadamente para não confundir a contratação atual com o pregão ou a ata de origem.
 
 ## Desenvolvimento local
 
