@@ -399,7 +399,7 @@ class TestErroPermanenteNaoRepete(unittest.TestCase):
                    "email": "a@example.com", "current_stage": "FASE_PREPARATORIA", "dados_usuario": {}}
             with (
                 patch.object(pipeline, "MAX_ATTEMPTS", 3),
-                patch.object(pipeline, "SMTP_FROM", "licitacao@example.gov.br"),
+                patch.object(pipeline, "SOGO_USERNAME", "licitacao@example.gov.br"),
                 patch.object(pipeline, "_claim_next_job", return_value=(processamento, job)),
                 patch.object(pipeline, "_process_pipeline", side_effect=erro),
                 patch.object(pipeline, "_job_path", side_effect=lambda i, suffix="": raiz / f"{i}{suffix}.json"),
@@ -526,9 +526,9 @@ class TestAnaliseDoTrPersistida(unittest.TestCase):
                 patch.object(pipeline, "_chamar_ia", return_value=({"CAMPO": "x"}, "m")),
                 patch.object(pipeline, "gerar_zip", side_effect=gerar_zip),
                 patch.object(pipeline, "verificar_documentos_gerados", return_value={"ok": True, "falhas": [], "avisos": [], "verificacoes": []}),
-                patch.object(pipeline, "_enviar_email", side_effect=[RuntimeError("SMTP caiu"), None]),
+                patch.object(pipeline, "_enviar_email", side_effect=[RuntimeError("Webmail caiu"), None]),
             ):
-                with self.assertRaisesRegex(RuntimeError, "SMTP caiu"):
+                with self.assertRaisesRegex(RuntimeError, "Webmail caiu"):
                     pipeline._process_pipeline(job)
                 self.assertNotIn("total_anterior_ia", job)
                 pipeline._process_pipeline(job)
