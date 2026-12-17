@@ -1,6 +1,60 @@
 import unittest
 
-from extractor import instrument_info, modality, modality_number, normalize_text, process, number
+from extractor import (
+    cnpj_after_contractor,
+    contractor,
+    instrument_info,
+    modality,
+    modality_number,
+    months,
+    normalize_text,
+    obj,
+    number,
+    process,
+    value,
+)
+
+
+CONTRATO_59_ASUS = """PREFEITURA MUNICIPAL DE SÃO FRANCISCO
+CONTRATO
+
+CONTRATO nº 59/2026
+
+PROCESSO Nº 53/2026
+DISPENSA Nº 15/2026
+ADESÃO Nº 03/2026
+
+REFERÊNCIA:
+ATA REGISTRO DE PREÇOS 04/2026, GERIDA POR MINISTERIO DO DESENVOLVIMENTO REGIONAL
+PROCESSO Nº 59000.007460/2025-78
+PREGÃO ELETRÔNICO Nº 90010/2025
+
+CONTRATANTE: Prefeitura Municipal de São Francisco
+CNPJ: 46.603.395/0001-18
+
+CONTRATADA: ASUS - INDUSTRIA DE MAQUINAS AGRICOLAS LTDA
+A RODOVIA ALTINO ARANTES, KM 55, S/N - AREA RURAL DE BATATAIS
+CEP: 14.319-899 - BATATAIS (SP)
+CNPJ: 10.303.297/0001-18
+
+1. DO OBJETO
+
+OBJETO: Aquisição de equipamentos e implementos agrícolas destinados ao atendimento das
+demandas operacionais do Município de São Francisco/SP, com recursos oriundos do Convênio
+Federal nº 999515/2026, formalizado por meio da plataforma Transferegov.br, conforme Termo
+de Referência.
+
+1.1. As informações contidas no Termo de Referência são partes integrantes do objeto acima
+descrito.
+1.2. Este Contrato vincula-se ao Proc. 53/2026 - Dispensa 15/2026 - Adesão 03/2026.
+
+2. DO VALOR
+VALOR TOTAL R$ 8.800,00
+
+3. DA VIGÊNCIA
+3.1. A validade do instrumento contratual será de 12 meses, contado a partir do primeiro dia
+útil subsequente à data de divulgação no diário oficial.
+"""
 
 
 class ExtractorTests(unittest.TestCase):
@@ -24,7 +78,6 @@ Número: 08/2026
         self.assertEqual(instrument_info(text), ("Contrato", "08/2026"))
 
     def test_split_pdf_number(self):
-        # A normalização NFKC converte "º" em "o"; o que importa é o número.
         self.assertIn("01/2026", normalize_text("ATA nº 01 /202 6"))
 
     def test_does_not_guess_instrument_number(self):
@@ -41,6 +94,29 @@ ATA nº 04/2026
 observado o art. 84 da Lei 14.133/2021.
 """
         self.assertEqual(instrument_info(text), ("Ata", "04/2026"))
+
+    def test_real_contract_keeps_all_identifiers_in_their_own_fields(self):
+        self.assertEqual(instrument_info(CONTRATO_59_ASUS), ("Contrato", "59/2026"))
+        self.assertEqual(process(CONTRATO_59_ASUS), "53/2026")
+        self.assertEqual(modality(CONTRATO_59_ASUS), ("Dispensa", "15/2026"))
+        self.assertEqual(modality_number(CONTRATO_59_ASUS, "Dispensa"), "15/2026")
+
+    def test_real_contract_object_does_not_absorb_following_clauses(self):
+        self.assertEqual(
+            obj(CONTRATO_59_ASUS),
+            "Aquisição de equipamentos e implementos agrícolas destinados ao atendimento das "
+            "demandas operacionais do Município de São Francisco/SP, com recursos oriundos do "
+            "Convênio Federal nº 999515/2026, formalizado por meio da plataforma Transferegov.br, "
+            "conforme Termo de Referência",
+        )
+
+    def test_real_contract_supplier_cnpj_is_selected_by_role(self):
+        self.assertEqual(contractor(CONTRATO_59_ASUS), "ASUS - INDUSTRIA DE MAQUINAS AGRICOLAS LTDA")
+        self.assertEqual(cnpj_after_contractor(CONTRATO_59_ASUS), "10.303.297/0001-18")
+
+    def test_real_contract_total_and_term(self):
+        self.assertEqual(value(CONTRATO_59_ASUS), "R$ 8.800,00")
+        self.assertEqual(months(CONTRATO_59_ASUS), 12)
 
 
 if __name__ == "__main__":
