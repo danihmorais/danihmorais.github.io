@@ -1,8 +1,6 @@
-"""Ponto de entrada da API do GERADOR.
+"""Entrada da API e integração da extração contextual."""
+import io
 
-A camada HTTP continua em ``main_original``. A extração fica isolada em
-``extractor.py`` para ser testada e evoluída independentemente dos endpoints.
-"""
 import main_original
 from extractor import (
     cnpj as _cnpj,
@@ -32,13 +30,74 @@ main_original.cnpj_after_contractor = _cnpj_after_contractor
 main_original.value = _value
 main_original.months = _months
 
+
+def _extract_from_document(data, filename):
+    reader = main_original.PdfReader(io.BytesIO(data))
+    raw, raw_pages = main_original.raw_text(reader)
+    body, body_pages = main_original.body_text(reader)
+    searchable = raw if main_original.spaces(raw) else body
+    if not main_original.spaces(searchable):
+        raise ValueError("Não foi possível extrair texto do PDF. O arquivo pode ser escaneado como imagem.")
+
+    signature_date, signature_datetime = main_original.signature_dates(reader, raw_pages)
+    if not signature_date:
+        signature_date, signature_datetime = main_original.signature_dates(reader, body_pages)
+
+    detected_modality, detected_modality_number = _modality(searchable)
+    detected_instrument, instrument_number = _instrument_info(searchable)
+    contractor_name = _contractor(searchable)
+    contractor_cnpj = _cnpj_after_contractor(searchable)
+
+    result = {
+        "filename": filename,
+        "process_number": _process(searchable),
+        "modality_number": _modality_number(searchable, detected_modality) or detected_modality_number,
+        "detected_modality": detected_modality,
+        "modality": detected_modality,
+        "detected_instrument": detected_instrument,
+        "instrument": detected_instrument,
+        "instrument_number": instrument_number,
+        "object": _obj(searchable),
+        "contractor": contractor_name,
+        "cnpj": _cnpj(contractor_cnpj) if contractor_cnpj else None,
+        "value": _value(searchable),
+        "signature_date": signature_date,
+        "signature_datetime": signature_datetime,
+        "vigencia_meses": _months(searchable),
+        "error": None,
+    }
+    missing = [
+        label
+        for label, key in (
+            ("assinatura digital", "signature_date"),
+            ("nº do processo", "process_number"),
+            ("nº da modalidade", "modality_number"),
+            ("modalidade", "modality"),
+            ("instrumento", "instrument"),
+            ("nº do instrumento", "instrument_number"),
+            ("objeto", "object"),
+            ("contratada", "contractor"),
+            ("CNPJ", "cnpj"),
+            ("valor", "value"),
+            ("vigência em meses", "vigencia_meses"),
+        )
+        if not result[key]
+    ]
+    if missing:
+        result["error"] = "Não localizado automaticamente: " + ", ".join(missing) + "."
+    return result
+
+
+main_original.extract = _extract_from_document
+
 _original_generate = main_original.generate
+
 
 class _FirstUpperModality(str):
     def __new__(cls, value):
-        obj = super().__new__(cls, value)
-        obj._first = True
-        return obj
+        instance = super().__new__(cls, value)
+        instance._first = True
+        return instance
 
     def __str__(self):
         if self._first:
