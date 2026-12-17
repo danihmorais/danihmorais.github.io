@@ -86,7 +86,7 @@ class LicitaBackendTests(unittest.TestCase):
             "job_id": "b" * 32,
             "status": "failed",
             "created_at": "2026-11-19T10:01:00+00:00",
-            "last_error": "Falha no SMTP ao enviar e-mail.",
+            "last_error": "Falha no webmail ao enviar e-mail.",
             "stage_history": [
                 {"stage": "GERACAO_DFD", "status": "completed", "duration_seconds": 5},
             ],
@@ -98,7 +98,7 @@ class LicitaBackendTests(unittest.TestCase):
         self.assertGreaterEqual(metricas["status"].get("failed", 0), 1)
         self.assertEqual(metricas["stages"]["GERACAO_DFD"]["count"], 2)
         self.assertEqual(metricas["stages"]["GERACAO_DFD"]["duration_seconds"], 17.5)
-        self.assertGreaterEqual(metricas["failures"]["smtp"], 1)
+        self.assertGreaterEqual(metricas["failures"]["email"], 1)
 
     def test_configuracao_municipal_publica(self):
         with TestClient(app) as client:
@@ -1096,7 +1096,7 @@ class TestEntregaZipAutenticada(unittest.TestCase):
         self.assertEqual(enqueue.call_args.kwargs["retry_mode"], "email_only")
         self.assertEqual(enqueue.call_args.kwargs["dados_ia"], job["dados_ia_final"])
 
-    def test_reenvio_nao_reexecuta_geracao_quando_erro_nao_e_smtp(self):
+    def test_reenvio_nao_reexecuta_geracao_quando_erro_nao_e_envio(self):
         from unittest.mock import patch
 
         job_id = "d" * 32
