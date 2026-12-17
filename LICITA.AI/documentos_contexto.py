@@ -35,8 +35,8 @@ except ImportError:  # pragma: no cover - dependência obrigatória em produçã
     PdfReader = None
 
 
-MAX_DOCUMENT_CHARS = 45_000
-MAX_CONTEXT_CHARS = 100_000
+MAX_DOCUMENT_CHARS = 90_000
+MAX_CONTEXT_CHARS = 270_000
 MAX_PDF_PAGES = max(1, int(os.getenv("LICITA_PDF_MAX_PAGES", "25")))
 MIN_TEXT_FOR_OCR_PAGE = 80
 OCR_DPI = 220

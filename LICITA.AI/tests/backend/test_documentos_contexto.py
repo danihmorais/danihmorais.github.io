@@ -6,7 +6,13 @@ from unittest.mock import patch
 
 from docx import Document
 
-from documentos_contexto import extrair_anexos_dfd_etp_tr, extrair_contexto_documentos, extrair_texto_arquivo
+from documentos_contexto import (
+    MAX_CONTEXT_CHARS,
+    MAX_DOCUMENT_CHARS,
+    extrair_anexos_dfd_etp_tr,
+    extrair_contexto_documentos,
+    extrair_texto_arquivo,
+)
 
 
 def docx_bytes(*paragrafos: str) -> bytes:
@@ -67,6 +73,34 @@ class TestDocumentosContexto(unittest.TestCase):
         self.assertIn("Condições do TR", textos)
         self.assertNotIn("Preço e condições da proposta", textos)
         self.assertNotIn("EDITAL DE LICITAÇÃO", textos)
+
+
+    def test_limites_ampliados_para_documentos_de_referencia(self):
+        self.assertEqual(MAX_DOCUMENT_CHARS, 90_000)
+        self.assertEqual(MAX_CONTEXT_CHARS, 270_000)
+
+    def test_aceita_90_mil_caracteres_em_cada_documento_e_270_mil_no_total(self):
+        contexto = extrair_contexto_documentos(
+            {
+                "dfd": ("DFD.docx", docx_bytes("A" * MAX_DOCUMENT_CHARS)),
+                "etp": ("ETP.docx", docx_bytes("B" * MAX_DOCUMENT_CHARS)),
+                "tr": ("TR.docx", docx_bytes("C" * MAX_DOCUMENT_CHARS)),
+                "edital": None,
+            }
+        )
+        self.assertEqual(contexto["total_caracteres"], 270_000)
+        self.assertEqual(contexto["quantidade"], 3)
+
+    def test_rejeita_documento_acima_de_90_mil_caracteres(self):
+        with self.assertRaisesRegex(ValueError, "acima do limite"):
+            extrair_contexto_documentos(
+                {
+                    "dfd": ("DFD.docx", docx_bytes("A" * (MAX_DOCUMENT_CHARS + 1))),
+                    "etp": None,
+                    "tr": None,
+                    "edital": None,
+                }
+            )
 
     def test_pdf_sem_texto_dispara_ocr_automaticamente(self):
         class Pagina:
