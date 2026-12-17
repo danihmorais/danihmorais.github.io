@@ -58,21 +58,21 @@ Após alterar a configuração, reinicie o serviço do LiteLLM, o backend do LIC
 
 ### Webmail institucional (SOGo) e destinatário
 
-O LICITA.AI envia as mensagens pelo próprio webmail institucional, seguindo o fluxo usado pela aplicação de Envio de Atas e Contratos: autenticação em \`POST /SOGo/connect\`, criação do rascunho por \`compose\`, inclusão do ZIP por \`save\` e envio por \`send\`. Não utiliza servidor SMTP.
+O LICITA.AI envia as mensagens pelo próprio webmail institucional, seguindo o fluxo usado pela aplicação de Envio de Atas e Contratos: autenticação em `POST /SOGo/connect`, criação do rascunho por `compose`, inclusão do ZIP por `save` e envio por `send`. Não utiliza servidor SMTP.
 
 | Variável | Finalidade |
 | --- | --- |
-| \`LICITA_SOGO_BASE_URL\` | Endereço do webmail institucional. Padrão: \`https://webmail.saofrancisco.sp.gov.br\`. |
-| \`LICITA_SOGO_USERNAME\` | Conta institucional utilizada como remetente e destinatário dos alertas de falha. Padrão: \`licitacao@saofrancisco.sp.gov.br\`. |
-| \`LICITA_SOGO_PASSWORD\` | Senha da conta institucional, mantida exclusivamente no ambiente protegido do backend. |
-| \`SOGO_BASE_URL\`, \`SOGO_USERNAME\`, \`SOGO_PASSWORD\` | Variáveis compartilhadas com o Envio de Atas e Contratos. São utilizadas como fallback quando a respectiva variável \`LICITA_SOGO_*\` não estiver definida. |
-| \`LICITA_EMAIL_ALLOWED_DOMAINS\` | Lista de domínios permitidos, separados por vírgula. Quando vazia, usa a lista padrão Gmail, Hotmail, Outlook e domínios \`sp.gov.br\`. Quando configurada, substitui integralmente a lista padrão. |
+| `LICITA_SOGO_BASE_URL` | Endereço do webmail institucional. Padrão: `https://webmail.saofrancisco.sp.gov.br`. |
+| `LICITA_SOGO_USERNAME` | Conta institucional utilizada como remetente e destinatário dos alertas de falha. Padrão: `licitacao@saofrancisco.sp.gov.br`. |
+| `LICITA_SOGO_PASSWORD` | Senha da conta institucional, mantida exclusivamente no ambiente protegido do backend. |
+| `SOGO_BASE_URL`, `SOGO_USERNAME`, `SOGO_PASSWORD` | Variáveis compartilhadas com o Envio de Atas e Contratos. São utilizadas como fallback quando a respectiva variável `LICITA_SOGO_*` não estiver definida. |
+| `LICITA_EMAIL_ALLOWED_DOMAINS` | Lista de domínios permitidos, separados por vírgula. Quando vazia, usa a lista padrão Gmail, Hotmail, Outlook e domínios `sp.gov.br`. Quando configurada, substitui integralmente a lista padrão. |
 
-O usuário informa somente o endereço de destino. A senha do webmail não é solicitada na interface e não é enviada pelo navegador; a autenticação ocorre no servidor com as variáveis de ambiente acima. Não configure credenciais em arquivos versionados nem em variáveis \`VITE_*\`. Não é exigida confirmação do endereço por código.
+O usuário informa somente o endereço de destino. A senha do webmail não é solicitada na interface e não é enviada pelo navegador; a autenticação ocorre no servidor com as variáveis de ambiente acima. Não configure credenciais em arquivos versionados nem em variáveis `VITE_*`. Não é exigida confirmação do endereço por código.
 
 O ZIP gerado é enviado ao destinatário e uma cópia oculta é encaminhada à conta institucional. Os alertas de falha da fila também são enviados pelo SOGo para essa conta.
 
-Quando a conexão cai ou o SOGo retorna uma falha na ação final \`send\` sem confirmação inequívoca, o pedido é marcado como falha de entrega incerta e não é reenviado automaticamente. Confira **Itens Enviados** antes de solicitar um novo envio, para evitar mensagens duplicadas. Falhas de autenticação ou configuração também não são tratadas como falhas transitórias.
+Quando a conexão cai ou o SOGo retorna uma falha na ação final `send` sem confirmação inequívoca, o pedido é marcado como falha de entrega incerta e não é reenviado automaticamente. Confira **Itens Enviados** antes de solicitar um novo envio, para evitar mensagens duplicadas. Falhas de autenticação ou configuração também não são tratadas como falhas transitórias.
 
 ### Rate limit e proxy reverso
 
