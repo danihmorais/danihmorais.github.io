@@ -1140,8 +1140,7 @@ class TestNotificacaoFalhaFila(unittest.TestCase):
 
                 with (
                     patch.object(pipeline, "MAX_ATTEMPTS", 3),
-                    patch.object(pipeline, "SMTP_FROM", "licitacao@example.gov.br"),
-                    patch.object(pipeline, "SMTP_USERNAME", "smtp@example.gov.br"),
+                    patch.object(pipeline, "SOGO_USERNAME", "licitacao@example.gov.br"),
                     patch.object(pipeline, "_claim_next_job", return_value=(processamento, job)),
                     patch.object(pipeline, "_process_pipeline", side_effect=ConnectionError("falha simulada")),
                     patch.object(pipeline, "_job_path", side_effect=caminho_job),
