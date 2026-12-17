@@ -62,7 +62,9 @@ STOP_OBJECT_RE = re.compile(
 
 
 def normalize_text(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value or "")
+    value = (value or "").replace("º", "\ue000").replace("ª", "\ue001")
+    value = unicodedata.normalize("NFKC", value)
+    value = value.replace("\ue000", "º").replace("\ue001", "ª")
     value = value.replace("\xa0", " ").replace("\u200b", "")
     value = re.sub(r"[ \t]+", " ", value)
     value = re.sub(r"(?<=\d)\s*/\s*(?=\d)", "/", value)
@@ -134,11 +136,11 @@ def process(text: str) -> str | None:
         match = process_re.match(line)
         if not match:
             continue
-        candidate = _number_near(match.group(1))
+        candidate = number(match.group(1))
         if candidate:
             return candidate
         if index + 1 < len(lines) and not FIELD_LABEL_RE.match(lines[index + 1]):
-            candidate = _number_near(lines[index + 1])
+            candidate = number(lines[index + 1])
             if candidate:
                 return candidate
     return None
