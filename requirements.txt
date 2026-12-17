@@ -5,3 +5,4 @@
 -r BIBLIOTECA-MUNICIPAL/backend/requirements.txt
 imageio-ffmpeg>=0.5.1,<0.7
 -r PUBLICADOR-EDITAIS/requirements.txt
+requests>=2.32,<3.0

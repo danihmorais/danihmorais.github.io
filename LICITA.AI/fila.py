@@ -4,23 +4,22 @@ import sqlite3
 import threading
 import time
 
+import html
 import json
 import logging
 import os
 import re
 import secrets
 import shutil
-import smtplib
-import ssl
 import tempfile
 import uuid
 import zipfile
 from datetime import datetime, timezone
-from email.message import EmailMessage
 from pathlib import Path
 
 import config
 from cancelamento_ia import cancelar_chamadas_ativas
+from email_webmail import SOGO_USERNAME, enviar_email_webmail
 from montador_variaveis import amostra_exigida, calcular_valor_estimado_decimal, filtrar_chaves_docx, formatar_moeda, montar_variaveis_fixas, total_linha_item, valor_decimal, validar_consistencia_dados
 from processador_docx import REMOVER_PARAGRAFO, extrair_placeholders_documento, modificar_documento
 
@@ -39,13 +38,6 @@ POLL_INTERVAL_SECONDS = max(1, int(os.getenv("LICITA_QUEUE_POLL_SECONDS", "3")))
 MAX_ATTEMPTS = max(1, int(os.getenv("LICITA_QUEUE_MAX_ATTEMPTS", "3")))
 RETRY_BASE_SECONDS = max(1, int(os.getenv("LICITA_QUEUE_RETRY_BASE", "5")))
 RETRY_MAX_SECONDS = max(RETRY_BASE_SECONDS, int(os.getenv("LICITA_QUEUE_RETRY_MAX", "300")))
-SMTP_TIMEOUT_SECONDS = max(5, int(os.getenv("LICITA_SMTP_TIMEOUT", "30")))
-SMTP_HOST = os.getenv("LICITA_SMTP_HOST", os.getenv("SMTP_HOST", "")).strip()
-SMTP_PORT = int(os.getenv("LICITA_SMTP_PORT", os.getenv("SMTP_PORT", "587")))
-SMTP_USERNAME = os.getenv("LICITA_SMTP_USERNAME", os.getenv("SMTP_USERNAME", "")).strip()
-SMTP_PASSWORD = os.getenv("LICITA_SMTP_PASSWORD", os.getenv("SMTP_PASSWORD", ""))
-SMTP_SECURITY = os.getenv("LICITA_SMTP_SECURITY", os.getenv("SMTP_SECURITY", "starttls")).strip().lower()
-SMTP_FROM = os.getenv("LICITA_SMTP_FROM", os.getenv("SMTP_FROM", SMTP_USERNAME)).strip()
 
 
 
@@ -533,20 +525,8 @@ def gerar_zip(dados_usuario: dict, dados_ia: dict, session_id: str) -> tuple[Pat
         raise
 
 
-def _smtp_client():
-    if not SMTP_HOST or not SMTP_USERNAME or not SMTP_PASSWORD:
-        raise RuntimeError("SMTP do Licita.AI não está configurado. Defina LICITA_SMTP_HOST, LICITA_SMTP_USERNAME e LICITA_SMTP_PASSWORD.")
-    if SMTP_SECURITY == "ssl":
-        return smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=SMTP_TIMEOUT_SECONDS, context=ssl.create_default_context())
-    client = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=SMTP_TIMEOUT_SECONDS)
-    client.ehlo()
-    if SMTP_SECURITY == "starttls":
-        client.starttls(context=ssl.create_default_context())
-        client.ehlo()
-    elif SMTP_SECURITY != "none":
-        client.quit()
-        raise RuntimeError(f"Segurança SMTP inválida: {SMTP_SECURITY}")
-    return client
+def _texto_email_para_html(texto: str) -> str:
+    return "<html><body><p>" + html.escape(texto).replace("\n", "<br>\n") + "</p></body></html>"
 
 
 def _enviar_email(
@@ -599,25 +579,21 @@ def _enviar_email(
             corpo += "Não foram identificadas divergências textuais adicionais nos campos verificados.\n"
         corpo += "A verificação automática não substitui a conferência jurídica e administrativa antes do uso.\n"
     corpo += "\nAtenciosamente,\nLICITA.AI"
-    message = EmailMessage()
-    message["From"] = SMTP_FROM or SMTP_USERNAME
-    message["To"] = recipient
-    message["Bcc"] = SMTP_FROM or SMTP_USERNAME
-    message["Subject"] = "Licita.AI - Fase Preparatória"
-    message.set_content(corpo)
-    with zip_path.open("rb") as handle:
-        message.add_attachment(handle.read(), maintype="application", subtype="zip", filename=filename)
-    with _smtp_client() as client:
-        client.login(SMTP_USERNAME, SMTP_PASSWORD)
-        client.send_message(message)
-
+    enviar_email_webmail(
+        recipient=recipient,
+        subject="Licita.AI - Fase Preparatória",
+        body_html=_texto_email_para_html(corpo),
+        attachment_path=zip_path,
+        attachment_filename=filename,
+        bcc=[SOGO_USERNAME],
+    )
 
 
 def _enviar_email_alerta_falha(job: dict, erro: str) -> None:
     """Avisa Licitações quando uma solicitação esgota as tentativas de processamento."""
-    destinatario_alerta = SMTP_FROM or SMTP_USERNAME
+    destinatario_alerta = SOGO_USERNAME
     if not EMAIL_RE.fullmatch(destinatario_alerta):
-        raise RuntimeError("SMTP_FROM ou SMTP_USERNAME deve conter um e-mail válido para enviar o alerta de falha.")
+        raise RuntimeError("LICITA_SOGO_USERNAME deve conter um e-mail válido para enviar o alerta de falha.")
 
     job_id = str(job.get("job_id") or "não informado")
     etapa = str(job.get("current_stage") or "PROCESSAMENTO").strip()
@@ -637,11 +613,7 @@ def _enviar_email_alerta_falha(job: dict, erro: str) -> None:
     erro_resumido = str(erro or "Erro não informado").strip()[:2500]
     tentativas = int(job.get("attempts", 0) or 0)
 
-    message = EmailMessage()
-    message["From"] = SMTP_FROM or SMTP_USERNAME
-    message["To"] = destinatario_alerta
-    message["Subject"] = f"LICITA.AI — Falha na solicitação {job_id[:8]}"
-    message.set_content(
+    corpo = (
         "O LICITA.AI não conseguiu concluir uma solicitação após esgotar as tentativas automáticas.\n\n"
         f"Identificador: {job_id}\n"
         f"Etapa: {etapa}\n"
@@ -655,9 +627,11 @@ def _enviar_email_alerta_falha(job: dict, erro: str) -> None:
         "oriente o usuário a realizar uma nova solicitação.\n\n"
         "Mensagem automática do LICITA.AI."
     )
-    with _smtp_client() as client:
-        client.login(SMTP_USERNAME, SMTP_PASSWORD)
-        client.send_message(message)
+    enviar_email_webmail(
+        recipient=destinatario_alerta,
+        subject=f"LICITA.AI — Falha na solicitação {job_id[:8]}",
+        body_html=_texto_email_para_html(corpo),
+    )
 
 
 def enqueue_job(
@@ -1177,7 +1151,7 @@ def obter_metricas_fila_sqlite(limite: int = 5000) -> dict:
 
     status_counts = {str(row["status"]): int(row["total"]) for row in status_rows}
     stages: dict[str, dict[str, float]] = {}
-    failures = {"ia": 0, "smtp": 0, "documentos": 0, "cancelamento": 0, "outros": 0}
+    failures = {"ia": 0, "email": 0, "documentos": 0, "cancelamento": 0, "outros": 0}
     for row in payload_rows:
         try:
             job = json.loads(row["payload"])
@@ -1205,8 +1179,8 @@ def obter_metricas_fila_sqlite(limite: int = 5000) -> dict:
         if str(job.get("status") or "").lower() != "failed":
             continue
         erro = str(job.get("last_error") or "").casefold()
-        if any(chave in erro for chave in ("smtp", "email", "e-mail", "destinat")):
-            categoria = "smtp"
+        if any(chave in erro for chave in ("smtp", "sogo", "webmail", "email", "e-mail", "destinat")):
+            categoria = "email"
         elif re.search(r"\b(?:ia|llm)\b", erro) or any(chave in erro for chave in ("modelo", "openai", "litellm", "unsloth", "json_schema", "response_format", "timeout")):
             categoria = "ia"
         elif any(chave in erro for chave in ("docx", "documento", "montagem", "zip", "template")):

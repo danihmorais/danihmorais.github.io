@@ -6,7 +6,6 @@ import logging
 import os
 import re
 import shutil
-import smtplib
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -16,7 +15,8 @@ logger = logging.getLogger(__name__)
 
 from cancelamento_ia import contexto_job
 
-from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SMTP_FROM, SMTP_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
+from fila import MAX_ATTEMPTS, POLL_INTERVAL_SECONDS, QUEUE_DIR, SOGO_USERNAME, _artifact_path, _claim_next_job, _enviar_email, _enviar_email_alerta_falha, _finalizar_etapa, _finalizar_tentativa, _iniciar_etapa, _job_path, _retry_delay_seconds, _write_json, gerar_zip
+from email_webmail import SogoDeliveryUncertain, SogoTransientError
 from fila_pipeline import ErroPermanente, ErroRetentavel, JSONCorrompidoError, _aplicar_auditoria_marcas, _chamar_ia as _chamar_ia_primaria, _substituir_contextos, _validar_json_geracao, limite_prompt_chars
 from montador_variaveis import amostra_exigida
 from pipeline_prompts import _prompt_expansao_documento
@@ -70,19 +70,10 @@ def _classificar_erro_permanente(exc: Exception) -> bool:
         return False
     if isinstance(exc, JSONCorrompidoError):
         return False
-    if isinstance(exc, smtplib.SMTPServerDisconnected):
+    if isinstance(exc, SogoDeliveryUncertain):
+        return True
+    if isinstance(exc, SogoTransientError):
         return False
-    codigo_smtp = getattr(exc, "smtp_code", None)
-    if codigo_smtp is not None:
-        try:
-            codigo_smtp = int(codigo_smtp)
-        except (TypeError, ValueError):
-            codigo_smtp = None
-        if codigo_smtp is not None:
-            if 400 <= codigo_smtp < 500:
-                return False
-            if 500 <= codigo_smtp < 600:
-                return True
     status = getattr(exc, "status_code", None)
     if status is not None:
         try:
@@ -1051,7 +1042,7 @@ def _process_pipeline_impl(job: dict) -> None:
 
 
 def _process_email_only_retry(job: dict) -> None:
-    """Reenvia arquivos já gerados em registros antigos cuja falha ocorreu apenas no SMTP."""
+    """Reenvia arquivos já gerados quando a falha ocorreu apenas na entrega por e-mail."""
     dados_usuario = job.get("dados_usuario_processados")
     dados_ia = job.get("dados_ia_final") or job.get("dados_ia")
     if not isinstance(dados_usuario, dict) or not isinstance(dados_ia, dict) or not dados_ia:
@@ -1159,7 +1150,7 @@ def _process_one_job() -> None:
             _finalizar_tentativa(job, "failed", erro_texto)
             job["status"] = "failed"
             job.pop("retry_at", None)
-            destinatario_alerta = SMTP_FROM or SMTP_USERNAME
+            destinatario_alerta = SOGO_USERNAME
             try:
                 _enviar_email_alerta_falha(job, erro_texto)
                 job["failure_notification"] = {

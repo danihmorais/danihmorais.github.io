@@ -19,8 +19,7 @@ class FilaTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as diretorio:
             arquivo = Path(diretorio) / "documentos.zip"
             arquivo.write_bytes(b"zip de teste")
-            smtp = MagicMock()
-            smtp.__enter__.return_value = smtp
+            entrega = MagicMock()
             auditoria = [{
                 "numero": 2,
                 "nome_original": "Pneu Michelin aro 15",
@@ -34,10 +33,8 @@ class FilaTests(unittest.TestCase):
                 "avisos": ["TR: vigência não localizada literalmente."],
             }
             with (
-                patch.object(fila, "_smtp_client", return_value=smtp),
-                patch.object(fila, "SMTP_FROM", "licitacao@example.gov.br"),
-                patch.object(fila, "SMTP_USERNAME", "smtp@example.gov.br"),
-                patch.object(fila, "SMTP_PASSWORD", "senha-de-teste"),
+                patch.object(fila, "enviar_email_webmail", entrega),
+                patch.object(fila, "SOGO_USERNAME", "licitacao@example.gov.br"),
             ):
                 fila._enviar_email(
                     "destinatario@example.com",
@@ -48,11 +45,14 @@ class FilaTests(unittest.TestCase):
                     verificacao,
                 )
 
-        mensagem = smtp.send_message.call_args.args[0]
-        parte_texto = mensagem.get_body(preferencelist=("plain",))
-        self.assertIsNotNone(parte_texto)
-        corpo = parte_texto.get_content()
-        self.assertIn("Pneu Michelin aro 15 -> Pneu aro 15", corpo)
+        chamada = entrega.call_args.kwargs
+        self.assertEqual(chamada["recipient"], "destinatario@example.com")
+        self.assertEqual(chamada["subject"], "Licita.AI - Fase Preparatória")
+        self.assertEqual(chamada["attachment_path"], arquivo)
+        self.assertEqual(chamada["attachment_filename"], "documentos.zip")
+        self.assertEqual(chamada["bcc"], ["licitacao@example.gov.br"])
+        corpo = chamada["body_html"]
+        self.assertIn("Pneu Michelin aro 15 -&gt; Pneu aro 15", corpo)
         self.assertIn("Marca removida: Michelin", corpo)
         self.assertIn("ETP: valor estimado de R$ 79.000,00 localizado.", corpo)
         self.assertIn("ALERTA: TR: vigência não localizada literalmente.", corpo)
@@ -499,10 +499,8 @@ class FilaTests(unittest.TestCase):
 
 
     def test_alerta_de_falha_identifica_envio_e_destinatario(self):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
-        cliente = MagicMock()
-        cliente.__enter__.return_value = cliente
         job = {
             "job_id": "a" * 32,
             "attempts": 3,
@@ -512,27 +510,21 @@ class FilaTests(unittest.TestCase):
         }
 
         with (
-            patch.object(fila, "SMTP_FROM", "licitacao@example.gov.br"),
-            patch.object(fila, "SMTP_USERNAME", "smtp@example.gov.br"),
-            patch.object(fila, "SMTP_PASSWORD", "senha-de-teste"),
-            patch.object(fila, "_smtp_client", return_value=cliente),
+            patch.object(fila, "SOGO_USERNAME", "licitacao@example.gov.br"),
+            patch.object(fila, "enviar_email_webmail") as enviar,
         ):
-            fila._enviar_email_alerta_falha(job, "Falha SMTP simulada")
+            fila._enviar_email_alerta_falha(job, "Falha no webmail simulada")
 
-        mensagem = cliente.send_message.call_args.args[0]
-        self.assertEqual(mensagem["To"], "licitacao@example.gov.br")
-        self.assertIn("LICITA.AI", mensagem["Subject"])
-        texto = mensagem.get_content()
-        self.assertIn("envio do e-mail ao destinatário", texto)
-        self.assertIn("destinatario@example.com", texto)
-        self.assertIn("Falha SMTP simulada", texto)
-        cliente.login.assert_called_once_with("smtp@example.gov.br", "senha-de-teste")
+        chamada = enviar.call_args.kwargs
+        self.assertEqual(chamada["recipient"], "licitacao@example.gov.br")
+        self.assertIn("LICITA.AI", chamada["subject"])
+        self.assertIn("envio do e-mail ao destinatário", chamada["body_html"])
+        self.assertIn("destinatario@example.com", chamada["body_html"])
+        self.assertIn("Falha no webmail simulada", chamada["body_html"])
 
     def test_alerta_de_falha_identifica_erro_de_geracao(self):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
-        cliente = MagicMock()
-        cliente.__enter__.return_value = cliente
         job = {
             "job_id": "b" * 32,
             "attempts": 3,
@@ -541,15 +533,12 @@ class FilaTests(unittest.TestCase):
             "dados_usuario": {},
         }
 
-        with (
-            patch.object(fila, "SMTP_FROM", "licitacao@example.gov.br"),
-            patch.object(fila, "_smtp_client", return_value=cliente),
-        ):
+        with patch.object(fila, "enviar_email_webmail") as enviar:
             fila._enviar_email_alerta_falha(job, "Erro ao gerar DOCX")
 
-        texto = cliente.send_message.call_args.args[0].get_content()
-        self.assertIn("geração/processamento dos documentos", texto)
-        self.assertIn("Erro ao gerar DOCX", texto)
+        corpo = enviar.call_args.kwargs["body_html"]
+        self.assertIn("geração/processamento dos documentos", corpo)
+        self.assertIn("Erro ao gerar DOCX", corpo)
 
 
 

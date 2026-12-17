@@ -499,7 +499,7 @@ export default function Wizard() {
       setJobDetalhe({ status: resultado.status, fila_posicao: resultado.fila_posicao, current_stage: "AGUARDANDO_FILA", cancel_requested: false });
       setErroConsultaJob(null);
       setUltimaAtualizacao(new Date().toISOString());
-      setStatusTexto("Solicitação registrada. A IA e o envio SMTP serão processados em segundo plano.");
+      setStatusTexto("Solicitação registrada. A IA e o envio pelo webmail institucional serão processados em segundo plano.");
       setGeracaoSucesso(true);
     } catch (erro: any) {
       console.error("Erro ao enfileirar geração:", erro);

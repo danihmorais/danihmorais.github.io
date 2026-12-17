@@ -1,6 +1,6 @@
-import smtplib
 import unittest
 
+from email_webmail import SogoDeliveryUncertain, SogoTransientError
 from fila_pipeline import ErroPermanente, JSONCorrompidoError
 from fila_pipeline_unificado import _classificar_erro_permanente
 
@@ -25,6 +25,14 @@ class TestRetryClassification(unittest.TestCase):
         self.assertFalse(_classificar_erro_permanente(RuntimeError("IA HTTP 503: servidor indisponível")))
         self.assertFalse(_classificar_erro_permanente(RuntimeError("IA HTTP 429: limite de taxa")))
         self.assertFalse(_classificar_erro_permanente(RuntimeError("IA fora do ar")))
+        self.assertFalse(_classificar_erro_permanente(SogoTransientError("webmail indisponível")))
+
+    def test_envio_com_confirmacao_ambigua_nao_e_retentavel_automaticamente(self):
+        self.assertTrue(
+            _classificar_erro_permanente(
+                SogoDeliveryUncertain("Confira Itens Enviados antes de tentar novamente.")
+            )
+        )
 
     def test_http_4xx_sem_retry_e_http_429_retentavel(self):
         class ErroHttp(Exception):
@@ -41,11 +49,6 @@ class TestRetryClassification(unittest.TestCase):
         self.assertFalse(_classificar_erro_permanente(RuntimeError("A resposta JSON é inválida.")))
         self.assertFalse(_classificar_erro_permanente(RuntimeError("O bloco DFD contém campos não textuais ou vazios.")))
         self.assertFalse(_classificar_erro_permanente(RuntimeError("O LiteLLM não retornou conteúdo textual.")))
-
-    def test_falhas_transitorias_de_smtp_sao_retentaveis(self):
-        self.assertFalse(_classificar_erro_permanente(smtplib.SMTPServerDisconnected("servidor desconectado")))
-        self.assertFalse(_classificar_erro_permanente(smtplib.SMTPDataError(450, b"tente novamente")))
-        self.assertTrue(_classificar_erro_permanente(smtplib.SMTPDataError(550, b"destinatario recusado")))
 
 
 if __name__ == "__main__":
