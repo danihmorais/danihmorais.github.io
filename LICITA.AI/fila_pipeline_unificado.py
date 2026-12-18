@@ -707,14 +707,17 @@ def _validar_pesquisa_habilitacao(resultado: dict) -> dict:
     if len(texto) > limite:
         marcador = "\n[Trecho intermediário resumido para preservar as fontes consultadas.]\n"
         secao_fontes = re.search(
-            r"(?im)^\s*FONTES(?: OFICIAIS)? CONSULTADAS\s*:?.*$",
+            r"(?im)^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?FONTES(?: OFICIAIS)? CONSULTADAS\b",
             texto,
         )
         if secao_fontes:
             cabecalho = texto[secao_fontes.start():secao_fontes.end()]
             restante_fontes = texto[secao_fontes.end():]
             limite_fontes = min(5_500, limite // 2)
-            fontes = cabecalho + restante_fontes[-max(0, limite_fontes - len(cabecalho)):]
+            if len(cabecalho) + len(restante_fontes) > limite_fontes:
+                cabecalho = "FONTES OFICIAIS CONSULTADAS:\n"
+                restante_fontes = restante_fontes[-(limite_fontes - len(cabecalho)):]
+            fontes = cabecalho + restante_fontes
             limite_inicio = max(0, limite - len(fontes) - len(marcador))
             inicio = texto[:secao_fontes.start()].strip()
             if len(inicio) > limite_inicio:

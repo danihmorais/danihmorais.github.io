@@ -90,14 +90,6 @@ def _numero_decimal_prompt(valor) -> Decimal:
     return numero if numero.is_finite() else Decimal("0")
 
 
-def _amostrar_indices_prompt(total: int, maximo: int) -> list[int]:
-    if total <= maximo:
-        return list(range(total))
-    if maximo <= 1:
-        return [0]
-    return sorted({round(indice * (total - 1) / (maximo - 1)) for indice in range(maximo)})
-
-
 def _resumir_itens_para_prompt(valor) -> dict:
     itens = [item for item in _carregar_lista_prompt(valor) if isinstance(item, dict)]
     por_unidade = defaultdict(lambda: {"itens": 0, "quantidade_total": Decimal("0")})
@@ -113,6 +105,7 @@ def _resumir_itens_para_prompt(valor) -> dict:
         itens_contexto.append({
             "numero": str(item.get("numero", indice + 1)),
             "descricao": descricao[:160],
+            **({"descricao_truncada": True} if len(descricao) > 160 else {}),
             "unidade": str(item.get("un") or item.get("unidade") or "").strip(),
             "quantidade": str(item.get("qtd", item.get("quantidade", ""))),
         })
@@ -134,27 +127,21 @@ def _resumir_itens_para_prompt(valor) -> dict:
 
 def _resumir_lotes_para_prompt(valor) -> dict:
     lotes = [lote for lote in _carregar_lista_prompt(valor) if isinstance(lote, dict)]
-    exemplos = []
-    for indice in _amostrar_indices_prompt(len(lotes), 25):
-        lote = lotes[indice]
-        itens = [item for item in lote.get("itens", []) if isinstance(item, dict)]
-        exemplos_itens = []
-        for item in itens[:3]:
-            descricao = re.sub(r"\s+", " ", str(item.get("descricao") or "").strip())
-            exemplos_itens.append({
-                "numero": str(item.get("numero", "")),
-                "descricao": descricao[:120],
-            })
-        exemplos.append({
+    grupos = []
+    for lote in lotes:
+        itens = lote.get("itens")
+        if not isinstance(itens, list):
+            itens = []
+        numeros = [
+            str(item["numero"]).strip() for item in itens
+            if isinstance(item, dict) and item.get("numero") is not None and str(item["numero"]).strip()
+        ]
+        grupos.append({
             "nome": str(lote.get("nome") or "").strip(),
             "quantidade_de_itens": len(itens),
-            "itens_exemplificativos": exemplos_itens,
+            "numeros_itens": numeros,
         })
-    return {
-        "quantidade_total_de_lotes": len(lotes),
-        "lotes_exemplificativos": exemplos,
-        "observacao": "Use os nomes e agrupamentos cadastrados; a relação exemplificativa não substitui a distribuição integral preservada pelo backend.",
-    }
+    return {"quantidade_total_de_lotes": len(grupos), "lotes": grupos}
 
 
 def _resumir_documento_para_prompt(
@@ -168,14 +155,15 @@ def _resumir_documento_para_prompt(
     resumo = {}
     restante = limite_total
     limites = limites_campos or {}
-    for campo in campos:
-        valor = documento.get(campo)
-        if valor is None or restante <= 0:
+    textos = {campo: str(documento[campo]).strip() for campo in campos if documento.get(campo) is not None}
+    cotas = {campo: min(len(texto), max(0, int(limites.get(campo, limite_total)))) for campo, texto in textos.items()}
+    minimo = min(600, limite_total // max(1, len(textos)))
+    reserva = sum(min(minimo, cota) for cota in cotas.values())
+    for campo, texto in textos.items():
+        reserva -= min(minimo, cotas[campo])
+        cota = min(restante - reserva, cotas[campo])
+        if not texto or cota <= 0:
             continue
-        texto = str(valor).strip()
-        if not texto:
-            continue
-        cota = min(restante, max(0, int(limites.get(campo, restante))))
         if len(texto) > cota:
             if cota <= 24:
                 continue
@@ -282,12 +270,11 @@ def _substituir_contextos(texto: str, dados_usuario: dict, resultados: dict[str,
         substituicoes[_PIPE_ETP_RESUMO] = json.dumps(_resumir_documento_para_prompt(
             resultados.get("ETP", {}),
             (
-                "REQUISITOS_ETP", "SUBCONTRATACAO_ETP", "ME_EPP_ETP",
-                "JUSTIFICATIVA_MODALIDADE", "MERCADO",
-                "SOLUCAO", "JUSTIFICATIVA_CRITERIOS",
+                "REQUISITOS_ETP", "GARANTIAS_ETP", "AMOSTRA_ETP", "VISTORIA_ETP",
+                "PARCELAMENTO", "CONCLUSAO", "SUBCONTRATACAO_ETP", "ME_EPP_ETP",
+                "JUSTIFICATIVA_MODALIDADE", "JUSTIFICATIVA_CRITERIOS", "SOLUCAO",
                 "CRITERIOS_SUSTENTABILIDADE", "PROVIDENCIAS_CONT", "JUSTIFICATIVA_ESTIMATIVA",
-                "GARANTIAS_ETP", "AMOSTRA_ETP", "VISTORIA_ETP",
-                "PARCELAMENTO", "CONCLUSAO",
+                "MERCADO",
             ),
             limite_total=28_000,
             limites_campos={

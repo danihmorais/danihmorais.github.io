@@ -1,24 +1,19 @@
+import { obterLoteIdItem, obterLotes } from "./lotes";
 import { obterTagsMunicipais } from "./configMunicipal";
 import { calcularTotalEmCentavos } from "./regrasContratacao";
 
 export const mapearDadosWizard = (dados: any) => {
   const itens = dados.itens || [];
-  const lotesExplicitos = Array.isArray(dados.lotes) ? dados.lotes : [];
-  const lotesLegados = new Map<string, string>();
-  for (const item of itens) {
-    const nome = String(item?.lote || "").trim();
-    const chave = nome.toLocaleLowerCase("pt-BR");
-    if (chave && !lotesLegados.has(chave)) lotesLegados.set(chave, nome);
-  }
-  const lotes = lotesExplicitos.length > 0
-    ? lotesExplicitos
-    : Array.from(lotesLegados.entries()).map(([chave, nome]) => ({ id: "legado:" + chave, nome }));
-  const lotesDados = lotes.map((lote: any) => ({
-    nome: String(lote.nome || "").trim(),
-    itens: itens
-      .filter((item: any) => String(item?.loteId || "") === String(lote.id || "") || String(item?.lote || "").trim().toLocaleLowerCase("pt-BR") === String(lote.nome || "").trim().toLocaleLowerCase("pt-BR"))
-      .map((item: any, index: number) => ({ numero: item?.numero ?? index + 1, descricao: String(item?.descricao || "").trim() })),
-  })).filter((lote: any) => lote.nome);
+  const lotes = obterLotes(dados);
+  const itensPorLote = new Map<string, { numero: number | string; descricao: string }[]>();
+  itens.forEach((item: any, index: number) => {
+    const id = obterLoteIdItem(item, lotes);
+    if (!id) return;
+    const grupo = itensPorLote.get(id) ?? [];
+    grupo.push({ numero: item?.numero ?? index + 1, descricao: String(item?.descricao || "").trim() });
+    itensPorLote.set(id, grupo);
+  });
+  const lotesDados = lotes.map(({ id, nome }) => ({ nome, itens: itensPorLote.get(id) ?? [] }));
   const criterioEfetivo = lotesDados.length > 0 ? "LOTE" : (dados.criterio || "ITEM");
   const pagamentoTipo = String(dados.pagamentoTipo || "CONFORME_ENTREGAS").trim().toUpperCase();
   const pagamentoEtapas = String(dados.pagamentoEtapas || "").trim();

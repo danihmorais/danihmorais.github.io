@@ -15,7 +15,7 @@ function testRequire(request) {
   if (request === "./regrasContratacao") {
     return loadTsModule("src/utils/regrasContratacao.ts");
   }
-  if (request === "../utils/lotes") {
+  if (request === "../utils/lotes" || request === "./lotes") {
     return loadTsModule("src/utils/lotes.ts");
   }
   if (request === "./utils/configMunicipal" || request === "./configMunicipal") {
