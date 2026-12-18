@@ -349,3 +349,19 @@ test("gerarFasePreparatoria rejeita pagamento por etapas sem descrição", async
     /pagamento por etapas/i,
   );
 });
+
+test("mapearDadosWizard usa o ID vigente e a numeração global mesmo após renomear lotes", () => {
+  const { mapearDadosWizard } = loadTsModule("src/utils/mapearDados.ts");
+  const dados = mapearDadosWizard({
+    lotes: [{ id: "a", nome: "Papel" }, { id: "b", nome: "Canetas" }],
+    itens: [
+      { descricao: "Papel A4", loteId: "a", lote: "Canetas" },
+      { descricao: "Caneta azul", lote: " canetas " },
+      { descricao: "Papel A3", numero: 9, loteId: "a" },
+    ],
+  });
+  assert.deepEqual(JSON.parse(dados.LOTES_DADOS), [
+    { nome: "Papel", itens: [{ numero: 1, descricao: "Papel A4" }, { numero: 9, descricao: "Papel A3" }] },
+    { nome: "Canetas", itens: [{ numero: 2, descricao: "Caneta azul" }] },
+  ]);
+});
