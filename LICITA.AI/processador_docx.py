@@ -13,6 +13,8 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.table import _Cell
 from docx.text.paragraph import Paragraph
 
+from imagens_licita import converter_para_png
+
 PLACEHOLDER_RE = re.compile(r"\{\{\s*[^{}]+?\s*\}\}")
 REMOVER_PARAGRAFO = "__REMOVER_PARAGRAFO__"
 FORMATO_NEGRITO_RE = re.compile(r"\[\[LICITA_BOLD\]\](.*?)\[\[/LICITA_BOLD\]\]", re.DOTALL)
@@ -338,12 +340,7 @@ def _apply_segments_to_paragraph(paragraph, segments, extracted_runs_data):
                 if not imagem_bytes or len(imagem_bytes) > 2 * 1024 * 1024:
                     raise ValueError("A imagem excede o limite permitido.")
                 if imagem_match.group(1).lower() == "webp":
-                    from PIL import Image
-
-                    imagem = Image.open(io.BytesIO(imagem_bytes))
-                    imagem_convertida = io.BytesIO()
-                    imagem.convert("RGB").save(imagem_convertida, format="PNG")
-                    imagem_bytes = imagem_convertida.getvalue()
+                    imagem_bytes = converter_para_png(imagem_bytes)
                 new_run = paragraph.add_run()
                 new_run.add_picture(io.BytesIO(imagem_bytes), width=Inches(6.0))
             except Exception as exc:

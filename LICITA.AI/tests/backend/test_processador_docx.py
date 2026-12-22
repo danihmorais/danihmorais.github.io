@@ -112,14 +112,22 @@ class ProcessadorDocxTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "inserir uma tabela"):
             replace_text_in_paragraph(paragraph, {"{{ITENS}}": "__TABLE__{json inválido"})
 
-    def test_caminho_local_de_imagem_de_dotacao_e_rejeitado_mesmo_quando_existe(self):
-        from PIL import Image
+    def test_webp_de_dotacao_e_inserida_como_png(self):
+        doc = Document()
+        paragrafo = doc.add_paragraph("{{DOTACAO}}")
+        webp = "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoQABAAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA="
+        replace_text_in_paragraph(paragrafo, {"{{DOTACAO}}": "__IMG__data:image/webp;base64," + webp})
+        self.assertEqual(len(doc.inline_shapes), 1)
+        self.assertEqual(next(iter(doc.part.package.image_parts)).content_type, "image/png")
 
+    def test_caminho_local_de_imagem_de_dotacao_e_rejeitado_mesmo_quando_existe(self):
         doc = Document()
         paragraph = doc.add_paragraph("{{DOTACAO}}")
         with tempfile.TemporaryDirectory() as diretorio:
             imagem_local = Path(diretorio) / "imagem.png"
-            Image.new("RGB", (1, 1)).save(imagem_local, format="PNG")
+            imagem_local.write_bytes(base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+            ))
             with self.assertRaisesRegex(RuntimeError, "imagem de dotação"):
                 replace_text_in_paragraph(paragraph, {"{{DOTACAO}}": "__IMG__" + str(imagem_local)})
 

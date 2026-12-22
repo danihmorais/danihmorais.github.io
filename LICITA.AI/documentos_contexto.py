@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import subprocess
 from io import BytesIO
 from pathlib import Path
 from typing import Iterable
@@ -14,20 +15,12 @@ from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 from docx import Document
 
+from imagens_licita import converter_para_png
+
 try:
     import fitz  # PyMuPDF
 except ImportError:  # pragma: no cover - dependência obrigatória em produção
     fitz = None
-
-try:
-    import pytesseract
-except ImportError:  # pragma: no cover - dependência obrigatória em produção
-    pytesseract = None
-
-try:
-    from PIL import Image
-except ImportError:  # pragma: no cover - dependência obrigatória em produção
-    Image = None
 
 try:
     from pypdf import PdfReader
@@ -104,27 +97,27 @@ def _iter_block_items(parent: DocumentClass | _Cell) -> Iterable[Paragraph | Tab
             yield Table(child, parent)
 
 
-def _ocr_imagem(imagem: object) -> str:
-    if pytesseract is None or Image is None:
-        raise RuntimeError(
-            "OCR não está disponível no backend. Instale pytesseract, Pillow e o Tesseract OCR."
-        )
-    try:
-        return _normalizar_texto(pytesseract.image_to_string(imagem, lang=OCR_LANG))
-    except Exception:
+def _ocr_imagem(png: bytes) -> str:
+    # Enviar apenas PNG gerado internamente, sem arquivos temporários.
+    for idioma in (OCR_LANG, "eng"):
         try:
-            return _normalizar_texto(pytesseract.image_to_string(imagem, lang="eng"))
-        except Exception as fallback_exc:
-            raise RuntimeError(
-                "Não foi possível executar o OCR. Verifique se o Tesseract OCR e o idioma português estão instalados."
-            ) from fallback_exc
+            resultado = subprocess.run(
+                ["tesseract", "stdin", "stdout", "-l", idioma],
+                input=png, capture_output=True, check=True,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError("Instale o Tesseract OCR no backend.") from exc
+        except subprocess.CalledProcessError as exc:
+            if idioma == "eng":
+                raise RuntimeError("Não foi possível executar o OCR. Verifique os idiomas do Tesseract.") from exc
+            continue
+        return _normalizar_texto(resultado.stdout.decode("utf-8"))
+    return ""
 
 
 def _ocr_pdf(data: bytes) -> str:
     if fitz is None:
         raise RuntimeError("OCR de PDF requer PyMuPDF no backend.")
-    if pytesseract is None or Image is None:
-        raise RuntimeError("OCR de PDF requer pytesseract e Pillow no backend.")
 
     paginas: list[str] = []
     try:
@@ -138,7 +131,7 @@ def _ocr_pdf(data: bytes) -> str:
                     continue
 
                 pixmap = pagina.get_pixmap(dpi=OCR_DPI, alpha=False)
-                imagem = Image.open(BytesIO(pixmap.tobytes("png")))
+                imagem = pixmap.tobytes("png")
                 texto_ocr = _ocr_imagem(imagem)
                 if texto_ocr:
                     paginas.append(f"--- PÁGINA {numero} [OCR] ---\n{texto_ocr}")
@@ -173,19 +166,13 @@ def _extrair_docx(data: bytes) -> str:
         return texto_nativo
 
     # DOCX totalmente escaneado: tenta OCR nas imagens incorporadas.
-    if pytesseract is None or Image is None:
-        raise RuntimeError(
-            "O DOCX não contém texto selecionável e precisa de OCR. "
-            "Instale pytesseract, Pillow e o Tesseract OCR."
-        )
-
     imagens_ocr: list[str] = []
     for indice, rel_id in enumerate(documento.part.part.rels, start=1):
         rel = documento.part.part.rels[rel_id]
         if "image" not in rel.reltype:
             continue
         try:
-            imagem = Image.open(BytesIO(rel.target_part.blob))
+            imagem = converter_para_png(rel.target_part.blob)
             texto = _ocr_imagem(imagem)
             if texto:
                 imagens_ocr.append(f"--- IMAGEM {indice} [OCR] ---\n{texto}")
@@ -231,7 +218,7 @@ def _extrair_pdf(data: bytes) -> str:
                     else:
                         pagina = documento.load_page(numero - 1)
                         pixmap = pagina.get_pixmap(dpi=OCR_DPI, alpha=False)
-                        imagem = Image.open(BytesIO(pixmap.tobytes("png")))
+                        imagem = pixmap.tobytes("png")
                         texto_ocr = _ocr_imagem(imagem)
                         if texto_ocr:
                             resultado.append(f"--- PÁGINA {numero} [OCR] ---\n{texto_ocr}")
