@@ -85,7 +85,7 @@ jobs:
           mkdir -p site
           mkdir -p site/.well-known
           cp .well-known/microsoft-identity-association.json site/.well-known/microsoft-identity-association.json
-          cp index.html robots.txt site/
+          cp index.html google6f6d6d72c52b242b.html robots.txt site/
           cp -r assets site/
           cp -r MONTAEDITAL/dist site/MONTAEDITAL
           cp -r LICITA.AI/dist site/LICITA.AI
