@@ -83,6 +83,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p site
+          mkdir -p site/.well-known
+          cp .well-known/microsoft-identity-association.json site/.well-known/microsoft-identity-association.json
           cp index.html site/
           cp -r assets site/
           cp -r MONTAEDITAL/dist site/MONTAEDITAL
