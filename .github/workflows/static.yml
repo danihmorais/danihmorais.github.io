@@ -85,7 +85,7 @@ jobs:
           mkdir -p site
           mkdir -p site/.well-known
           cp .well-known/microsoft-identity-association.json site/.well-known/microsoft-identity-association.json
-          cp index.html site/
+          cp index.html robots.txt site/
           cp -r assets site/
           cp -r MONTAEDITAL/dist site/MONTAEDITAL
           cp -r LICITA.AI/dist site/LICITA.AI
@@ -137,6 +137,7 @@ jobs:
         with:
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: './site'
+          include-hidden-files: true
       # O deploy-pages consulta o artefato menos de 1 s após o upload e, às
       # vezes, a listagem ainda não o inclui ("No artifacts named ..."). Espera
       # o artefato aparecer na mesma API antes de publicar.
