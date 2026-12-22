@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /ReadCon/
+
+Sitemap: https://danihmorais.github.io/ReadCon/sitemap.xml
