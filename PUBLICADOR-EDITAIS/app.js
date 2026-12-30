@@ -6,7 +6,7 @@ function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
 }
-const state = { token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, creationCompleted: false, rfb: null, polling: null, pdfReading: false };
+const state = { token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, creationCompleted: false, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full", pdfReading: false };
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -113,6 +113,72 @@ function enableFileStep(connected) {
   updateCreateButton();
 }
 
+function updateRemoteFocusZoom() {
+  const display = state.rfb?._display;
+  const screen = $("remote-screen");
+  const measuredFocus = state.remoteFocus || {
+    x: 0,
+    y: 165,
+    width: 470,
+    height: 690
+  };
+  if (!display || !display.width || !display.height) return false;
+
+  const screenWidth = screen.clientWidth;
+  const screenHeight = screen.clientHeight;
+  if (!screenWidth || !screenHeight) return false;
+
+  const focusX = Math.max(0, Number(measuredFocus.x) || 0);
+  const focusY = Math.max(0, Number(measuredFocus.y) || 0);
+  const focusWidth = Math.max(1, Math.min(display.width - focusX, Number(measuredFocus.width) || 470));
+  const focusHeight = Math.max(1, Math.min(display.height - focusY, Number(measuredFocus.height) || 690));
+
+  const scale = Math.min(
+    screenWidth / focusWidth,
+    screenHeight / focusHeight
+  );
+
+  const viewportWidth = Math.max(1, Math.min(focusWidth, Math.floor(screenWidth / scale)));
+  const viewportHeight = Math.max(1, Math.min(focusHeight, Math.floor(screenHeight / scale)));
+
+  screen.style.background = "#ffffff";
+  state.rfb.scaleViewport = false;
+  state.rfb.clipViewport = true;
+  state.rfb.dragViewport = false;
+
+  display.viewportChangeSize(viewportWidth, viewportHeight);
+  display.scale = scale;
+
+  const targetX = Math.max(0, Math.min(
+    display.width - viewportWidth,
+    Math.round(focusX)
+  ));
+  const targetY = Math.max(0, Math.min(
+    display.height - viewportHeight,
+    Math.round(focusY)
+  ));
+  const current = display._viewportLoc || { x: 0, y: 0 };
+  display.viewportChangePos(targetX - current.x, targetY - current.y);
+
+  const canvas = screen.querySelector("canvas");
+  if (canvas) {
+    canvas.style.width = Math.round(viewportWidth * scale) + "px";
+    canvas.style.height = Math.round(viewportHeight * scale) + "px";
+    canvas.style.margin = "0 auto";
+    canvas.style.display = "block";
+  }
+
+  state.remoteViewMode = "fixed-focus";
+  return true;
+}
+
+function showRemoteFullScreen() {
+  if (!state.rfb) return;
+  state.rfb.dragViewport = false;
+  state.rfb.clipViewport = false;
+  state.rfb.scaleViewport = true;
+}
+
 function forwardNumpadDigits(event) {
   const match = /^Numpad([0-9])$/.exec(event.code || "");
   if (!match || !state.rfb) return;
@@ -126,8 +192,9 @@ function forwardNumpadDigits(event) {
 $("remote-screen").addEventListener("keydown", forwardNumpadDigits, true);
 $("remote-screen").addEventListener("keyup", forwardNumpadDigits, true);
 
-function createRemoteViewer(token) {
+function createRemoteViewer(token, focus) {
   $("remote-wrap").hidden = false;
+  state.remoteFocus = focus || null;
   const endpoint = new URL(API_BASE + "/api/remote/" + encodeURIComponent(token));
   endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
   state.rfb?.disconnect();
@@ -135,6 +202,18 @@ function createRemoteViewer(token) {
   state.rfb.scaleViewport = true;
   state.rfb.resizeSession = false;
   state.rfb.showDotCursor = true;
+  state.rfb.addEventListener("connect", async () => {
+    if (updateRemoteFocusZoom()) {
+      setTimeout(updateRemoteFocusZoom, 150);
+    } else {
+      showRemoteFullScreen();
+    }
+  });
+  state.rfb.addEventListener("desktopname", () => {
+    if (state.remoteViewMode === "fixed-focus") {
+      updateRemoteFocusZoom();
+    }
+  });
 }
 
 async function pollStatus() {
@@ -208,7 +287,7 @@ $("login-form").addEventListener("submit", async (event) => {
   try {
     const result = await api("/api/iniciar", { method: "POST" });
     state.token = result.token;
-    createRemoteViewer(result.token);
+    createRemoteViewer(result.token, result.focus);
     notice("login-notice", result.message, "info");
     setText("login-button", "Aguardando acesso…");
     state.polling = setInterval(pollStatus, 1800);

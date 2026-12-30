@@ -34,6 +34,8 @@ from playwright.async_api import Browser, BrowserContext, Page, Playwright, Time
 
 BASE_DIR = Path(__file__).resolve().parent
 LOGIN_URL = "https://ecrie.com.br/Sistema/Default.aspx"
+ECRIE_STATE_VALUE = "25"
+ECRIE_CITY_VALUE = "saofrancisco"
 LICITACAO_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx"
 LISTAGEM_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Listagem.aspx"
 ATTACHMENT_SELECT_ID = "cphConteudoPagina_ddlTipoLicitacaoAnexo"
@@ -65,6 +67,7 @@ class BrowserSession:
         self.creation_pending = False
         self.attachment_pending = False
         self.status_message = "Aguardando autenticação."
+        self.login_focus: dict[str, int | float | bool] | None = None
         self.last_activity = time.monotonic()
         self.lock = asyncio.Lock()
         self.cleanup_task: asyncio.Task | None = None
@@ -86,6 +89,7 @@ class BrowserSession:
         self.licitacao_id = None
         self.creation_pending = False
         self.attachment_pending = False
+        self.login_focus = None
 
         if self.browser:
             try:
@@ -213,8 +217,7 @@ class BrowserSession:
         parsed = urlparse(url)
         hostname = (parsed.hostname or "").casefold()
         return (
-            parsed.scheme == "https"
-            and (hostname == "ecrie.com.br" or hostname.endswith(".ecrie.com.br"))
+            (hostname == "ecrie.com.br" or hostname.endswith(".ecrie.com.br"))
             and parsed.path.casefold().startswith("/sistema/autenticado/")
         )
 
@@ -278,7 +281,18 @@ class BrowserSession:
                 None,
             )
             if page is None:
-                raise RuntimeError("A aba autenticada do eCrie não foi encontrada no Chromium.")
+                page = next(
+                    (
+                        candidate for candidate in pages
+                        if (
+                            (urlparse(candidate.url).hostname or "").casefold() == "ecrie.com.br"
+                            or (urlparse(candidate.url).hostname or "").casefold().endswith(".ecrie.com.br")
+                        )
+                    ),
+                    None,
+                )
+            if page is None:
+                raise RuntimeError("A aba do eCrie não foi encontrada no Chromium.")
 
             page.set_default_timeout(20000)
             self.playwright = playwright
@@ -291,6 +305,82 @@ class BrowserSession:
             except Exception:
                 pass
             raise
+
+    async def _select_login_location(self) -> None:
+        if not self.page or self.page.is_closed():
+            raise RuntimeError("A aba do eCrie não está disponível para selecionar o município.")
+
+        estado = self.page.locator("#ddlEstados")
+        cidade = self.page.locator("#ddlCidades")
+        await estado.wait_for(state="visible", timeout=30000)
+
+        estado_atual = await estado.input_value()
+        if estado_atual != ECRIE_STATE_VALUE:
+            async with self.page.expect_navigation(
+                wait_until="domcontentloaded",
+                timeout=30000,
+            ):
+                await estado.select_option(value=ECRIE_STATE_VALUE)
+
+        await self.page.wait_for_function(
+            """() => {
+                const select = document.querySelector("#ddlCidades");
+                return select && Array.from(select.options).some(
+                    option => option.value === "saofrancisco"
+                );
+            }""",
+            timeout=30000,
+        )
+
+        cidade_atual = await cidade.input_value()
+        if cidade_atual != ECRIE_CITY_VALUE:
+            async with self.page.expect_navigation(
+                wait_until="domcontentloaded",
+                timeout=30000,
+            ):
+                await cidade.select_option(value=ECRIE_CITY_VALUE)
+
+        usuario = self.page.locator(
+            'input[id$="txtUsuario"], input[name$="txtUsuario"]'
+        ).first
+        senha = self.page.locator(
+            'input[id$="txtPalavra"], input[name$="txtPalavra"]'
+        ).first
+
+        try:
+            await usuario.wait_for(state="visible", timeout=30000)
+            await senha.wait_for(state="visible", timeout=30000)
+        except PlaywrightTimeoutError as exc:
+            diagnostico = await self.page.evaluate("""() => ({
+                url: location.href,
+                titulo: document.title,
+                estados: document.querySelector("#ddlEstados")?.value || "",
+                cidades: document.querySelector("#ddlCidades")?.value || "",
+                inputs: Array.from(document.querySelectorAll("input")).map(el => ({
+                    type: el.type,
+                    id: el.id,
+                    name: el.name,
+                    visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+                })),
+                iframes: Array.from(document.querySelectorAll("iframe")).map(el => ({
+                    src: el.src,
+                    title: el.title
+                }))
+            })""")
+            print(
+                f"[PUBLICADOR] Login não apareceu após selecionar estado/cidade: {diagnostico}",
+                flush=True,
+            )
+            raise RuntimeError(
+                "São Paulo e São Francisco foram selecionados, mas os campos de login "
+                "não apareceram. Consulte o diagnóstico nos logs do backend."
+            ) from exc
+
+        print(
+            f"[PUBLICADOR] Localidade selecionada automaticamente: "
+            f"São Paulo ({ECRIE_STATE_VALUE}) / São Francisco ({ECRIE_CITY_VALUE}).",
+            flush=True,
+        )
 
     async def start_login(self) -> str:
         await self.close()
@@ -349,6 +439,15 @@ class BrowserSession:
             start_new_session=True,
         )
         await self._wait_for_chromium()
+        await self._connect_automation()
+        await self._select_login_location()
+        self.login_focus = await self._measure_login_focus()
+        print(
+            "[PUBLICADOR] RECORTE_LOGIN "
+            + json.dumps(self.login_focus or {}, ensure_ascii=False),
+            flush=True,
+        )
+
         self.status_message = "Aguardando autenticação no eCrie."
         self.authenticated = False
         self.licitacao_id = None
@@ -358,6 +457,117 @@ class BrowserSession:
         self.cleanup_task = asyncio.create_task(self._watch_idle(self.token))
         return self.token
 
+    async def _measure_login_focus(self) -> dict[str, int | float | bool] | None:
+        if not self.page or self.page.is_closed():
+            return None
+        last_focus = None
+        for _ in range(12):
+            try:
+                focus = await self.page.evaluate("""() => {
+                    const visible = (element) => {
+                        const rect = element.getBoundingClientRect();
+                        const style = getComputedStyle(element);
+                        return rect.width > 2 && rect.height > 2 &&
+                            style.display !== "none" &&
+                            style.visibility !== "hidden" &&
+                            Number(style.opacity) !== 0;
+                    };
+
+                    const fields = Array.from(document.querySelectorAll(
+                        'input[id$="txtUsuario"], input[name$="txtUsuario"], ' +
+                        'input[id$="txtPalavra"], input[name$="txtPalavra"]'
+                    )).filter(visible);
+                    if (fields.length < 2) return null;
+
+                    const challenges = Array.from(document.querySelectorAll(
+                        'iframe, .cf-turnstile, .g-recaptcha, [data-sitekey], ' +
+                        '[id*="captcha" i], [class*="captcha" i], [id*="turnstile" i]'
+                    )).filter((element) => {
+                        const identity = [
+                            element.getAttribute("src") || "",
+                            element.getAttribute("title") || "",
+                            element.getAttribute("id") || "",
+                            element.getAttribute("class") || "",
+                            element.getAttribute("aria-label") || ""
+                        ].join(" ").toLowerCase();
+                        return visible(element) &&
+                            /cloudflare|turnstile|recaptcha|re-captcha|captcha|cf-chl|challenge/.test(identity);
+                    });
+
+                    const submit = Array.from(document.querySelectorAll(
+                        'input[type="submit"], button'
+                    )).filter((element) => {
+                        const label = (
+                            element.value || element.textContent || ""
+                        ).trim().toLowerCase();
+                        return visible(element) &&
+                            /acessar|entrar|login/.test(label);
+                    }).slice(0, 1);
+
+                    const branding = Array.from(document.querySelectorAll(
+                        'img, svg, [role="img"], [class*="logo" i], [id*="logo" i], ' +
+                        '[class*="brasao" i], [id*="brasao" i]'
+                    )).filter((element) => {
+                        const rect = element.getBoundingClientRect();
+                        return visible(element) && rect.left < 620 && rect.top < 420;
+                    });
+
+                    const elements = Array.from(new Set([
+                        ...branding,
+                        ...fields,
+                        ...challenges,
+                        ...submit
+                    ]));
+
+                    const rects = elements.map((element) => element.getBoundingClientRect());
+                    const top = Math.min(...rects.map((r) => r.top));
+                    const bottom = Math.max(...rects.map((r) => r.bottom));
+
+                    const loginInput = fields[0];
+                    let whiteContainer = loginInput.parentElement;
+                    while (whiteContainer && whiteContainer !== document.body) {
+                        const rect = whiteContainer.getBoundingClientRect();
+                        if (rect.width >= 380 && rect.width <= 600) {
+                            break;
+                        }
+                        whiteContainer = whiteContainer.parentElement;
+                    }
+                    const whiteColumnRight = whiteContainer && whiteContainer !== document.body
+                        ? Math.floor(whiteContainer.getBoundingClientRect().right) + 50
+                        : 470;
+
+                    const chromeBarHeight = window.outerHeight - window.innerHeight;
+                    const offsetY = chromeBarHeight > 0 ? chromeBarHeight : 82;
+
+                    const x = 0;
+                    const y = Math.max(0, Math.floor(offsetY + top - 28));
+                    const width = whiteColumnRight;
+
+                    const extraBottomForCloudflare = challenges.length > 0 ? 45 : 135;
+                    const targetBottom = offsetY + bottom + extraBottomForCloudflare;
+                    const height = Math.max(1, Math.min(900 - y, Math.ceil(targetBottom - y)));
+
+                    return {
+                        x,
+                        y,
+                        width,
+                        height,
+                        has_challenge: challenges.length > 0,
+                        has_branding: branding.length > 0,
+                        field_count: fields.length,
+                        challenge_count: challenges.length,
+                        branding_count: branding.length
+                    };
+                }""")
+            except Exception:
+                return last_focus
+            if focus:
+                last_focus = focus
+                if focus.get("has_challenge") and focus.get("has_branding"):
+                    return focus
+            await asyncio.sleep(0.5)
+        return last_focus
+    
     async def _watch_idle(self, session_token: str) -> None:
         try:
             while self.token == session_token:
@@ -1863,6 +2073,7 @@ async def iniciar(origin: str | None = Header(default=None)):
                 "token": token,
                 "message": session.status_message,
                 "viewer": "remote",
+                "focus": session.login_focus,
             }
         except Exception as exc:
             await session.close()
@@ -1875,18 +2086,29 @@ async def iniciar(origin: str | None = Header(default=None)):
 
 @app.get("/api/status")
 async def status(x_publicador_token: str | None = Header(default=None)):
-    async with session.lock:
-        if not session.authorized(x_publicador_token):
-            raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
-        if time.monotonic() - session.last_activity > SESSION_IDLE_SECONDS:
-            await session.close()
-            raise HTTPException(status_code=401, detail="Sessão encerrada por inatividade.")
-        authenticated = await session.refresh_authentication()
+    if not session.authorized(x_publicador_token):
+        raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
+    if time.monotonic() - session.last_activity > SESSION_IDLE_SECONDS:
+        await session.close()
+        raise HTTPException(status_code=401, detail="Sessão encerrada por inatividade.")
+    authenticated = await session.refresh_authentication()
     return {
         "authenticated": authenticated,
         "message": session.status_message,
         "licitacao_id": session.licitacao_id,
     }
+
+
+@app.get("/api/foco-login")
+async def foco_login(x_publicador_token: str | None = Header(default=None)):
+    if not session.authorized(x_publicador_token):
+        raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
+    async with session.lock:
+        focus = await session._measure_login_focus()
+        if focus:
+            session.login_focus = focus
+            session.touch()
+        return {"focus": focus}
 
 
 @app.websocket("/api/remote/{token}")

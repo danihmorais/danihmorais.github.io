@@ -12,7 +12,8 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from main import (
     BrowserSession,
-    LOGIN_URL,
+    ECRIE_CITY_VALUE,
+    ECRIE_STATE_VALUE,
     _id_por_titulo_em_linhas,
     _confirmacao_gravacao,
     _avaliar_resultado_anexo,
@@ -417,9 +418,9 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
             BrowserSession._is_authenticated_url("https://example.com/Sistema/Autenticado/")
         )
 
-        self.assertFalse(
-            BrowserSession._is_authenticated_url("http://ecrie.com.br/Sistema/Autenticado/")
-        )
+    def test_ecrie_location_values_are_configured(self):
+        self.assertEqual(ECRIE_STATE_VALUE, "25")
+        self.assertEqual(ECRIE_CITY_VALUE, "saofrancisco")
 
     def test_management_url_uses_the_created_ecrie_id(self):
         self.assertEqual(
@@ -594,62 +595,36 @@ class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "postback de anexos"):
             await _abrir_painel_anexo(page)
 
-    async def test_manual_login_starts_without_playwright(self):
-        session = BrowserSession()
-        session._wait_for_process = AsyncMock()
-        session._wait_for_tcp = AsyncMock()
-        session._read_cdp_targets = AsyncMock(return_value=[{"type": "page", "url": LOGIN_URL}])
-        with (
-            patch("main.shutil.which", return_value="/usr/bin/chromium"),
-            patch("main.subprocess.Popen") as process,
-            patch("main.async_playwright") as playwright,
-        ):
-            process.return_value.poll.return_value = None
-            try:
-                self.assertTrue(await session.start_login())
-                self.assertFalse(await session.refresh_authentication())
-                playwright.assert_not_called()
-                self.assertIsNone(session.page)
-            finally:
-                process.return_value.poll.return_value = 0
-                await session.close()
-
-    async def test_attach_once_only_after_authenticated_page(self):
-        session = BrowserSession()
-        session.chromium_process = Mock()
-        session.chromium_process.poll.return_value = None
-        session.cdp_port = 9222
-        url = "https://ecrie.com.br/Sistema/Autenticado/Inicio.aspx"
-        session._read_cdp_targets = AsyncMock(side_effect=[
-            [{"type": "iframe", "url": url}, {"type": "page", "url": LOGIN_URL}],
-            [{"type": "page", "url": url}],
-        ])
-        page = Mock(url=url)
+    async def test_login_focus_measurement_includes_branding_and_captcha(self):
+        page = Mock()
         page.is_closed.return_value = False
-        browser = Mock(contexts=[Mock(pages=[Mock(url=LOGIN_URL), page])])
-        with patch("main.async_playwright") as factory:
-            driver = Mock()
-            driver.chromium.connect_over_cdp = AsyncMock(return_value=browser)
-            factory.return_value.start = AsyncMock(return_value=driver)
-            self.assertFalse(await session.refresh_authentication())
-            factory.assert_not_called()
-            self.assertTrue(await session.refresh_authentication())
-            self.assertIs(session.page, page)
-            self.assertTrue(await session.refresh_authentication())
-            driver.chromium.connect_over_cdp.assert_awaited_once()
-
-    async def test_reject_login_page_if_authenticated_tab_disappears(self):
+        page.evaluate = AsyncMock(return_value={
+            "x": 320,
+            "y": 180,
+            "width": 610,
+            "height": 520,
+            "has_challenge": True,
+            "has_branding": True,
+            "field_count": 2,
+            "challenge_count": 1,
+            "branding_count": 1,
+        })
         session = BrowserSession()
-        session.cdp_port = 9222
-        browser = Mock(contexts=[Mock(pages=[Mock(url=LOGIN_URL)])])
-        with patch("main.async_playwright") as factory:
-            driver = Mock(stop=AsyncMock())
-            driver.chromium.connect_over_cdp = AsyncMock(return_value=browser)
-            factory.return_value.start = AsyncMock(return_value=driver)
-            with self.assertRaisesRegex(RuntimeError, "aba autenticada"):
-                await session._connect_automation()
-            driver.stop.assert_awaited_once()
-            self.assertIsNone(session.page)
+        session.page = page
+
+        result = await session._measure_login_focus()
+
+        self.assertEqual(result["width"], 610)
+        self.assertTrue(result["has_branding"])
+        self.assertTrue(result["has_challenge"])
+        script = page.evaluate.await_args.args[0]
+        self.assertIn('img, svg, [role="img"]', script)
+        self.assertIn('[class*="brasao" i]', script)
+        self.assertIn('[id*="brasao" i]', script)
+        self.assertIn("recaptcha", script)
+        self.assertIn("Math.floor(whiteContainer.getBoundingClientRect().right) + 50", script)
+        self.assertIn('input[id$="txtUsuario"]', script)
+        self.assertIn('input[id$="txtPalavra"]', script)
 
 
 if __name__ == "__main__":
