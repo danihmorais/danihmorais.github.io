@@ -1,12 +1,14 @@
 import RFB from "./vendor/novnc/core/rfb.js";
 
+import { openEdge } from "./sandbox-view.js?v=20261230-3";
+
 const API_BASE = String(window.PUBLICADOR_CONFIG?.API_BASE_URL || "").replace(/\/+$/, "");
 const $ = (id) => document.getElementById(id);
 function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
 }
-const state = { token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, creationCompleted: false, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full", pdfReading: false };
+const state = { sandbox: false, edge: null, pollingToken: null, token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, creationCompleted: false, rfb: null, polling: null, remoteFocus: null, remoteViewMode: "full", pdfReading: false };
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -16,7 +18,9 @@ async function api(path, options = {}) {
   try { body = await response.json(); } catch {}
   if (!response.ok) {
     const detail = typeof body.detail === "string" ? body.detail : (body.detail ? JSON.stringify(body.detail) : "");
-    throw new Error(detail || ("Falha na API (HTTP " + response.status + ")."));
+    const error = new Error(detail || ("Falha na API (HTTP " + response.status + ")."));
+    error.status = response.status;
+    throw error;
   }
   return body;
 }
@@ -216,18 +220,31 @@ function createRemoteViewer(token, focus) {
   });
 }
 
+function closeViewer() {
+  state.edge?.disconnect();
+  state.edge = null;
+  state.rfb?.disconnect();
+  state.rfb = null;
+  $("remote-wrap").hidden = true;
+}
+
 async function pollStatus() {
-  if (!state.token) return;
+  const current = state.token;
+  if (!current || state.pollingToken === current) return;
+  state.pollingToken = current;
   try {
     const result = await api("/api/status");
+    if (state.token !== current) return;
+    if (state.sandbox && !result.starting && !result.authenticated && !state.edge && !state.authenticated) {
+      state.edge = openEdge(API_BASE, current);
+    }
     if (result.authenticated && !state.authenticated) {
-      state.rfb?.disconnect();
-      state.rfb = null;
-      $("remote-wrap").hidden = true;
+      closeViewer();
       $("login-form").hidden = true;
       $("logout-button").hidden = false;
-      enableFileStep(true);
       const options = await api("/api/opcoes");
+      if (state.token !== current) return;
+      enableFileStep(true);
       setSelect("setor", options.setor, "Selecione o setor");
       setSelect("tipo", options.tipo, "Selecione o tipo / modalidade");
       setSelect("status", options.status, "Selecione o status");
@@ -239,34 +256,17 @@ async function pollStatus() {
         notice("login-notice", "Conectado ao eCrie. A janela de login foi fechada, mas a opção de status “Aberto” não foi encontrada entre as opções do portal.", "info");
       }
     } else if (!result.authenticated && state.authenticated) {
-      stopPolling();
-      state.rfb?.disconnect();
-      state.rfb = null;
-      state.token = null;
-      $("remote-wrap").hidden = true;
-      $("login-form").hidden = false;
-      $("logout-button").hidden = true;
-      $("login-button").disabled = false;
-      setText("login-button", "Acessar eCrie");
-      enableFileStep(false);
-      notice("login-notice", result.message || "A sessão do eCrie expirou. Inicie outra sessão.", "error");
+      await endSession();
+      notice("login-notice", "A sessão do eCrie expirou. Inicie outra sessão.", "error");
     } else if (!result.authenticated && result.message) {
       notice("login-notice", result.message, "info");
     }
   } catch (error) {
-    if (error.message.includes("inválida") || error.message.includes("expirada") || error.message.includes("inatividade")) {
-      stopPolling();
-      state.rfb?.disconnect();
-      state.rfb = null;
-      state.token = null;
-      $("remote-wrap").hidden = true;
-      $("login-form").hidden = false;
-      $("logout-button").hidden = true;
-      enableFileStep(false);
-      $("login-button").disabled = false;
-      setText("login-button", "Acessar eCrie");
-      notice("login-notice", "A sessão do Publicador expirou. Inicie outra sessão.", "error");
-    }
+    if (state.token !== current) return;
+    if ([401, 403, 410].includes(error.status)) await endSession();
+    notice("login-notice", error.message, "error");
+  } finally {
+    if (state.pollingToken === current) state.pollingToken = null;
   }
 }
 
@@ -285,9 +285,16 @@ $("login-form").addEventListener("submit", async (event) => {
     "Conectando ao portal. Conclua o acesso na tela exibida."
   );
   try {
-    const result = await api("/api/iniciar", { method: "POST" });
+    const access = $("access-key").value;
+    $("access-key").value = "";
+    const result = await api("/api/iniciar", {
+      method: "POST", headers: access ? {"X-Publicador-Acesso": access} : {}
+    });
     state.token = result.token;
-    createRemoteViewer(result.token, result.focus);
+    state.sandbox = result.viewer === "sandbox";
+    $("access-label").hidden = true;
+    $("logout-button").hidden = false;
+    if (!state.sandbox) createRemoteViewer(result.token, result.focus);
     notice("login-notice", result.message, "info");
     setText("login-button", "Aguardando acesso…");
     state.polling = setInterval(pollStatus, 1800);
@@ -295,6 +302,10 @@ $("login-form").addEventListener("submit", async (event) => {
   } catch (error) {
     $("login-button").disabled = false;
     setText("login-button", "Acessar eCrie");
+    if (error.status === 401) {
+      $("access-label").hidden = false;
+      $("access-key").focus();
+    }
     notice("login-notice", error.message, "error");
   }
 });
@@ -512,12 +523,14 @@ $("create-button").addEventListener("click", async () => {
 
 async function endSession() {
   stopPolling();
-  if (state.token) {
-    try { await api("/api/encerrar", { method: "POST" }); } catch {}
-  }
-  state.rfb?.disconnect();
-  state.rfb = null;
+  closeViewer();
+  const closing = state.token ? api("/api/encerrar", {method:"POST"}).catch(() => {}) : null;
   state.token = null;
+  state.sandbox = false;
+  $("logout-button").disabled = true;
+  notice("login-notice", "Encerrando o acesso ao eCrie…", "info");
+  await closing;
+  $("logout-button").disabled = false;
   state.file = null;
   state.avisoFile = null;
   state.licitacaoId = null;
@@ -547,7 +560,7 @@ resizeObjectField();
 
 window.addEventListener("pagehide", () => {
   stopPolling();
-  state.rfb?.disconnect();
+  closeViewer();
   if (state.token && API_BASE) {
     fetch(API_BASE + "/api/encerrar", {
       method: "POST",

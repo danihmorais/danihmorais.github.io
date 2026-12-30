@@ -131,3 +131,18 @@ jobs:
           python -m compileall -q main.py MONTAEDITAL LICITA.AI EMAIL-ATAS-CONTRATOS GERADOREXTRATO BIBLIOTECA-MUNICIPAL/backend PUBLICADOR-EDITAIS
       - name: Aggregator route smoke test
         run: python scripts/smoke_aggregator.py
+
+  publicador_edge:
+    name: Publicador de Editais — Edge no Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compilar o conector com o mesmo compilador da Área Restrita
+        shell: powershell
+        working-directory: PUBLICADOR-EDITAIS
+        run: |
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /out:"$env:RUNNER_TEMP\PublicadorEdge.exe" sandbox\Edge.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $script = Get-Content -Raw -LiteralPath sandbox\conectar.sh
+          $comando = ($script -split "-Command '", 2)[1] -split "(?m)^'\r?$", 2
+          [void][scriptblock]::Create($comando[0])
