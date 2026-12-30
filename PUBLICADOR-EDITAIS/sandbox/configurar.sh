@@ -30,11 +30,19 @@ case "${1:-}" in
         sudo install -D -m 644 "$temp" "$dropin"
         echo "Chave do Publicador para a equipe autorizada: $key"
         ;;
+    senha|remover-senha)
+        if [[ "$1" == senha && ! -f "$envfile" ]]; then
+            echo 'Ative o Sandbox antes de cadastrar a senha da equipe.' >&2
+            exit 1
+        fi
+        exec python3 -I "$(dirname "$0")/../publicador_acesso.py" "$1"
+        ;;
     desativar)
         sudo rm -f -- "$dropin" "$envfile"
+        python3 -I "$(dirname "$0")/../publicador_acesso.py" remover-senha
         ;;
     *)
-        echo 'Use configurar.sh ativar ou configurar.sh desativar.' >&2
+        echo 'Use configurar.sh com ativar, senha, remover-senha ou desativar.' >&2
         exit 1
         ;;
 esac

@@ -33,6 +33,7 @@ from docx.text.run import Run as WordRun
 from playwright.async_api import Browser, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError, async_playwright
 
 import publicador_sandbox as windows
+from publicador_acesso import TeamPassword, TooManyAttempts
 from publicador_video import HEIGHT, WIDTH, login_view, login_url
 
 
@@ -728,6 +729,7 @@ class BrowserSession:
 
 session = BrowserSession()
 last_login_attempt = 0.0
+team_password = TeamPassword()
 
 
 class LicitacaoData(BaseModel):
@@ -2147,8 +2149,20 @@ async def iniciar(origin: str | None = Header(default=None), x_publicador_acesso
         key = os.environ.get("PUBLICADOR_SANDBOX_KEY", "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{24,256}", key):
             raise HTTPException(status_code=503, detail="A chave da Área Restrita precisa ser configurada no servidor.")
-        if not secrets.compare_digest(key.encode(), (x_publicador_acesso or "").encode()):
-            raise HTTPException(status_code=401, detail="Informe a chave de acesso ao Publicador.")
+        access = x_publicador_acesso or ""
+        if not access:
+            raise HTTPException(status_code=401, detail="Informe a senha da equipe ou a chave do Publicador.")
+        if not secrets.compare_digest(key.encode(), access.encode()):
+            try:
+                valid = await team_password.verify(access)
+            except TooManyAttempts:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Aguarde um minuto para tentar a senha novamente ou use a chave do Publicador.",
+                    headers={"Retry-After": "60"},
+                ) from None
+            if not valid:
+                raise HTTPException(status_code=401, detail="Senha ou chave do Publicador inválida.")
     async with session.lock:
         now = time.monotonic()
         if session.token and now - session.last_activity <= SESSION_IDLE_SECONDS:
