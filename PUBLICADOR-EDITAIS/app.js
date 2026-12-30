@@ -284,11 +284,11 @@ $("login-form").addEventListener("submit", async (event) => {
     "login-notice",
     "Conectando ao portal. Conclua o acesso na tela exibida."
   );
+  const access = $("access-key").value;
+  $("access-key").value = "";
   try {
-    const access = $("access-key").value;
-    $("access-key").value = "";
     const result = await api("/api/iniciar", {
-      method: "POST", headers: access ? {"X-Publicador-Acesso": access} : {}
+      method: "POST", headers: access ? {"X-Publicador-Acesso": encodeURIComponent(access)} : {}
     });
     state.token = result.token;
     state.sandbox = result.viewer === "sandbox";
@@ -306,7 +306,7 @@ $("login-form").addEventListener("submit", async (event) => {
       $("access-label").hidden = false;
       $("access-key").focus();
     }
-    notice("login-notice", error.message, "error");
+    notice("login-notice", error.message, error.status === 401 && !access ? "info" : "error");
   }
 });
 

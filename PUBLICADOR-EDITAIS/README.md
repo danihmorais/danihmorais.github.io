@@ -19,7 +19,7 @@ Nos dois modos, o Playwright seleciona São Paulo e São Francisco. O usuário d
    bash PUBLICADOR-EDITAIS/sandbox/configurar.sh ativar
    ```
 
-3. Guarde a chave exibida e forneça-a somente à equipe autorizada. O script grava `PUBLICADOR_SANDBOX_URL` e `PUBLICADOR_SANDBOX_KEY` em `/etc/publicador-sandbox.env`, com permissão 600, e adiciona o arquivo `90-publicador-sandbox.conf` ao serviço. Quando os aplicativos do servidor estiverem livres, aplique a mudança e obtenha o caminho do conector.
+3. Guarde a chave exibida. Se cadastrar a senha de equipe abaixo, você pode reservar a chave para administração. O script grava `PUBLICADOR_SANDBOX_URL` e `PUBLICADOR_SANDBOX_KEY` em `/etc/publicador-sandbox.env`, com permissão 600, e adiciona o arquivo `90-publicador-sandbox.conf` ao serviço. Quando os aplicativos do servidor estiverem livres, aplique a mudança e obtenha o caminho do conector.
 
    ```bash
    sudo systemctl restart python-api.service
@@ -34,6 +34,28 @@ Nos dois modos, o Playwright seleciona São Paulo e São Francisco. O usuário d
    ```
 
 O conector verifica as permissões da pasta `D:\PublicadorSandbox` e mantém disponível o endereço de interoperabilidade da sessão Windows em `~/.local/state/publicador/interop`. Não fixe um ID, IP ou caminho de socket. Uma janela da Área Restrita pode ficar visível na máquina do servidor. Limite o acesso local a essa máquina. Não interaja com a janela enquanto outra pessoa estiver usando o Publicador.
+
+### Senha da equipe
+
+Com o Sandbox ativado, o administrador pode cadastrar uma senha alternativa para iniciar o Publicador. A chave original continua válida. A senha da equipe não substitui o login individual no eCrie. Prefira uma frase longa e exclusiva do Publicador. Não reutilize senhas pessoais ou de outros sistemas.
+
+Após o deploy, abra outra janela do PowerShell na conta Windows do servidor. Com a API em execução, use o comando abaixo para cadastrar ou trocar a senha. O exemplo usa o Ubuntu com o usuário `daniel`, o mesmo do serviço.
+
+```powershell
+wsl.exe -d Ubuntu -u daniel --exec /bin/bash -c 'cd /proc/$(systemctl show python-api.service -p MainPID --value)/cwd && bash PUBLICADOR-EDITAIS/sandbox/configurar.sh senha'
+```
+
+Digite a senha duas vezes no terminal, com 8 a 128 caracteres. A digitação fica oculta. São aceitos acentos, espaços e símbolos. A senha não deve ser escrita na linha de comando. Se a confirmação falhar, a configuração anterior permanece intacta.
+
+Para remover apenas a senha da equipe, execute o comando abaixo.
+
+```powershell
+wsl.exe -d Ubuntu -u daniel --exec /bin/bash -c 'cd /proc/$(systemctl show python-api.service -p MainPID --value)/cwd && bash PUBLICADOR-EDITAIS/sandbox/configurar.sh remover-senha'
+```
+
+As alterações valem para novos acessos, sem reiniciar a API ou interromper a sessão em andamento. O script de desativação do Sandbox também remove a senha da equipe.
+
+O Ubuntu guarda um verificador scrypt com salt aleatório em `~/.local/state/publicador/senha-equipe`, com permissão 600, fora do projeto e da pasta compartilhada. Evite registrar o cabeçalho `X-Publicador-Acesso` no proxy. Após cinco falhas em um minuto, a API limita novas verificações da senha para toda a equipe. A chave original permanece disponível, respeitando a ocupação da sessão e o intervalo de abertura.
 
 ### Rede e ciclo de vida da sessão
 
@@ -86,7 +108,7 @@ O backend principal libera CORS para `https://danihmorais.github.io`. O subapp u
 
 ## Fluxo de uso
 
-1. Abra o Publicador e clique em **Acessar eCrie**. Se a chave do Publicador for solicitada, informe-a e clique novamente. Ela é separada da senha do eCrie.
+1. Abra o Publicador e clique em **Acessar eCrie**. Se solicitado, digite a senha da equipe ou a chave do Publicador e clique novamente.
 2. Aguarde a seleção de São Paulo e São Francisco. Confira a localidade. Se necessário, clique no campo e use as setas e Enter para escolher a opção.
 3. Informe usuário e senha diretamente na página do eCrie.
 4. Resolva manualmente o Cloudflare Turnstile e clique em Acessar.
@@ -100,7 +122,7 @@ O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o i
 
 ## Segurança e limitações
 
-- Os dados digitados passam pela API para encaminhamento ao navegador remoto. Não há gravação de vídeo ou armazenamento de senhas pelo Publicador. Use somente servidores e proxies de confiança.
+- Os dados digitados passam pela API para encaminhamento ao navegador remoto. O Publicador não grava o vídeo nem armazena a senha do eCrie. Use somente servidores e proxies de confiança.
 - O perfil do navegador é exclusivo da sessão, criado em diretório temporário e removido ao encerrar a sessão.
 - A porta CDP é aleatória e escuta somente em `127.0.0.1`. Não a publique na internet.
 - Cookies HttpOnly permanecem sob controle do navegador remoto. O backend não os exporta nem os copia.
