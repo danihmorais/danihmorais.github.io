@@ -9,7 +9,7 @@ Nos dois modos, o Playwright seleciona São Paulo e São Francisco. No modo manu
 
 ## Ativar o Windows Sandbox no servidor
 
-É uma configuração do servidor. O merge e a publicação do site, por si só, mantêm o modo Ubuntu. Use uma conta Windows com Área Restrita habilitada, Edge disponível no convidado, `wsb.exe` com os comandos `start`, `list`, `connect` e `stop`, unidade D: em NTFS e Ubuntu no WSL 2 com interoperabilidade. Mantenha um único processo da API e Python 3.11 ou posterior. O serviço e o conector precisam usar o mesmo usuário do Ubuntu.
+É uma configuração do servidor. O merge e a publicação do site, por si só, mantêm o modo Ubuntu. Use uma conta Windows com Área Restrita habilitada, Edge disponível no convidado, `wsb.exe` com os comandos `start`, `list`, `connect` e `stop`, unidade D: em NTFS e Ubuntu no WSL 2 com acesso ao disco D:. Mantenha um único processo da API e Python 3.11 ou posterior.
 
 1. Salve o trabalho e feche a Área Restrita de testes. O Publicador recusa a abertura se já houver um Sandbox ativo. Ele não usa a pasta de testes.
 2. Atualize o código do servidor. Na raiz do repositório, no Ubuntu, com o ambiente Python da API ativado, execute os comandos abaixo. O script pede a URL HTTPS de confiança que atende a própria API, por exemplo `https://api.exemplo.gov.br/publicador-api`. Use a mesma base configurada no site, incluindo o caminho final. O Edge envia dados sensíveis para esse destino. Confira o endereço antes de confirmar.
@@ -23,17 +23,20 @@ Nos dois modos, o Playwright seleciona São Paulo e São Francisco. No modo manu
 
    ```bash
    sudo systemctl restart python-api.service
-   realpath PUBLICADOR-EDITAIS/sandbox/conectar.sh
+   wslpath -w "$(realpath PUBLICADOR-EDITAIS/sandbox/registrar-conector.ps1)"
    ```
 
-4. No PowerShell 5.1 da conta Windows que usa a Área Restrita, execute o bloco e cole o caminho completo exibido pelo comando anterior. Informe o mesmo usuário Linux do serviço, se for diferente. Mantenha a janela minimizada e a conta Windows conectada. Repita este passo após reiniciar o Windows ou o WSL.
+4. Quando a API atualizada estiver publicada e ninguém estiver usando o Publicador, abra o Windows PowerShell 5.1 na conta que usa a Área Restrita. Execute uma vez o caminho exibido pelo comando anterior, entre aspas, precedido por `&`. Exemplo para Ubuntu no WSL:
 
    ```powershell
-   $conector = Read-Host 'Caminho Linux completo de conectar.sh'
-   wsl.exe -d Ubuntu -u daniel --exec /bin/bash $conector
+   & '\\wsl.localhost\Ubuntu\home\daniel\Downloads\danihmorais.github.io\PUBLICADOR-EDITAIS\sandbox\registrar-conector.ps1'
    ```
 
-O conector verifica as permissões da pasta `D:\PublicadorSandbox` e mantém disponível o endereço de interoperabilidade da sessão Windows em `~/.local/state/publicador/interop`. Não fixe um ID, IP ou caminho de socket. Uma janela da Área Restrita pode ficar visível na máquina do servidor. Limite o acesso local a essa máquina. Não interaja com a janela enquanto outra pessoa estiver usando o Publicador.
+O instalador compila o aplicativo Windows em `%LOCALAPPDATA%\Publicador`, verifica a proteção de `D:\PublicadorSandbox` e instala a tarefa interativa `PublicadorConector`. Ao migrar, salva a tarefa antiga em `tarefa-anterior.xml` e substitui os disparos periódicos por um único disparo ao entrar no Windows. A tarefa inicia imediatamente e verifica a comunicação com uma mensagem de teste. Aguarde **PublicadorConector ativo. Canal local confirmado.** Se o Agendador recusar a alteração, use PowerShell elevado na mesma conta que criou a tarefa. Rode o instalador novamente ao atualizar o executável.
+
+Mantenha a conta Windows conectada. O conector funciona sem console e inicia o gerenciador da Área Restrita diretamente. Se o processo falhar, o Agendador tenta reiniciá-lo até cinco vezes em intervalos de um minuto. A janela da própria Área Restrita pode aparecer durante uma sessão. Limite o acesso local à máquina e não interaja com essa janela.
+
+A API envia pedidos de verificação, início e parada por arquivos temporários em `/mnt/d/PublicadorSandbox/conector-v1`. Somente o diretório de uma sessão é mapeado no convidado. A pasta de comunicação permanece fora desse mapeamento. Garanta que a API possa ler e escrever nela. Não conceda acesso a outras contas. Uma reinicialização do WSL não exige reabrir o conector no Windows. Se o canal não responder, confira `Get-ScheduledTaskInfo PublicadorConector` e as permissões do disco D: nos dois sistemas.
 
 ### Senha da equipe
 
@@ -59,29 +62,16 @@ O Ubuntu guarda um verificador scrypt com salt aleatório em `~/.local/state/pub
 
 ### Acesso automático pelo Windows e pelo eCrie
 
-Depois de ativar o Sandbox e cadastrar a senha da equipe, é possível substituir o passo 4 pelo início sob demanda. A API usa o OpenSSH do Windows para executar a tarefa fixa `PublicadorConector` quando o conector está indisponível. A tarefa inicia o WSL na sessão interativa da conta Windows já conectada. Não há login na área de trabalho após reiniciar o computador. Mantenha essa conta conectada.
+Depois de cadastrar a senha da equipe, mantenha a URL e a chave em `/etc/publicador-sandbox.env` e adicione as duas variáveis abaixo com `sudoedit /etc/publicador-sandbox.env`. Use um arquivo privado com permissão 600, fora do repositório. Todos os operadores autorizados, incluindo quem utiliza a chave administrativa, poderão usar a conta configurada.
 
-1. No Windows, use uma conta com as permissões necessárias para a Área Restrita. Configure o [OpenSSH Server](https://learn.microsoft.com/windows-server/administration/openssh/openssh_install_firstuse) com autenticação por senha e acesso restrito ao WSL. Não exponha a porta à internet. No PowerShell dessa conta, execute o script do repositório uma vez, ajustando os caminhos e o usuário Linux. O caminho do conector deve continuar válido depois de cada deploy.
+```dotenv
+PUBLICADOR_ECRIE_USER='usuario do portal'
+PUBLICADOR_ECRIE_PASSWORD='senha do portal'
+```
 
-   ```powershell
-   .\PUBLICADOR-EDITAIS\sandbox\registrar-conector.ps1 -Connector /caminho/estavel/PUBLICADOR-EDITAIS/sandbox/conectar.sh -LinuxUser daniel
-   ssh-keygen.exe -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
-   ```
+Na migração remova `PUBLICADOR_WINDOWS_HOST`, `PUBLICADOR_WINDOWS_USER` e `PUBLICADOR_WINDOWS_PASSWORD`. O canal local dispensa senha do Windows, SSH, sshpass e o arquivo interop. O fluxo legado só é selecionado se o diretório do canal estiver ausente. Para voltar ao conector legado, pare a tarefa sem sessão ativa, renomeie a pasta `conector-v1` e execute `conectar.sh` pelo WSL da conta Windows.
 
-2. No Ubuntu, instale `openssh-client` e `sshpass`. Como usuário do serviço, execute `ssh -F /dev/null -o HostKeyAlgorithms=ssh-ed25519 -l usuario host` com o mesmo usuário e host que serão configurados abaixo. Confira a impressão digital com a exibida no Windows antes de aceitar a chave. Saia com `exit`. A API exige uma chave de host conhecida. Use um nome de host estável acessível pelo WSL.
-3. No arquivo de ambiente carregado por `python-api.service` (por exemplo, `sudoedit /etc/publicador-sandbox.env`), mantenha a URL e a chave existentes e adicione os valores abaixo. Use um arquivo privado com permissão 600, fora do repositório. Use a senha da conta Windows, não o PIN. Use uma conta do eCrie autorizada para a equipe. Todos que iniciarem uma sessão, inclusive pela chave administrativa, poderão agir com as permissões dessa conta.
-
-   ```dotenv
-   PUBLICADOR_WINDOWS_HOST='host'
-   PUBLICADOR_WINDOWS_USER='usuario'
-   PUBLICADOR_WINDOWS_PASSWORD='senha do Windows'
-   PUBLICADOR_ECRIE_USER='usuario do portal'
-   PUBLICADOR_ECRIE_PASSWORD='senha do portal'
-   ```
-
-4. Quando o serviço estiver livre, execute `sudo systemctl restart python-api.service`. Informe a senha da equipe e pressione Enter ou clique em **Acessar eCrie**. A API reutiliza o conector ativo ou inicia a tarefa, abre o Edge, seleciona o município e aguarda o Turnstile. Se a verificação ficar pendente por sete segundos, resolva o desafio na tela. A transmissão é interrompida antes de preencher os dados. A API envia o formulário uma vez e exige a confirmação de acesso do portal. Em caso de erro, confira o serviço, a tarefa e as credenciais antes de tentar novamente.
-
-Para usar somente o login automático do eCrie, omita as três variáveis do Windows e mantenha o conector manual. Para voltar ao modo manual, remova as cinco variáveis e reinicie o serviço. A tarefa pode ser removida com `Unregister-ScheduledTask -TaskName PublicadorConector`. A desativação do Sandbox exclui o arquivo `/etc/publicador-sandbox.env`.
+Se o ambiente mudou, execute `sudo systemctl restart python-api.service` quando o serviço estiver livre. Informe a senha da equipe e pressione Enter. A API confirma a comunicação, abre o Edge, seleciona o município e aguarda o Turnstile. Se a verificação ficar pendente por sete segundos, resolva o desafio na tela. A transmissão é interrompida antes de preencher os dados. A API envia o formulário uma vez e exige a confirmação de acesso do portal. Para usar credenciais individuais, remova as duas variáveis do eCrie e reinicie o serviço.
 
 ### Rede e ciclo de vida da sessão
 
@@ -89,7 +79,7 @@ Para usar somente o login automático do eCrie, omita as três variáveis do Win
 - A sessão recebe um identificador aleatório. O servidor mapeia apenas sua subpasta temporária em `C:\Publicador` como leitura, desabilita vGPU e redirecionamentos de áudio de entrada, câmera, impressora e área de transferência. O `LogonCommand` compila o auxiliar com o .NET Framework dentro do convidado. O Edge usa um perfil temporário e se comunica localmente com o auxiliar. Este abre uma conexão WSS de saída com uma credencial exclusiva. Os dois pontos de depuração ficam em loopback. Não é preciso abrir portas de depuração no firewall.
 - A tela de login usa WebRTC sem servidores externos de sinalização, STUN ou TURN. Enquanto o vídeo estiver indisponível, os quadros seguem pelo WebSocket autenticado. A API processa transitoriamente os comandos de teclado e mouse. O visualizador permite um único operador e se desliga ao sair da página de login. O mesmo Edge continua disponível para o cadastro e os anexos.
 - **Encerrar sessão** cancela a inicialização ou fecha a sessão em andamento. O servidor também encerra por inatividade após 30 minutos. O comando de parada usa somente o identificador criado para aquela sessão. Se a conexão com o Windows for interrompida, verifique se a Área Restrita ficou aberta antes de iniciar novamente.
-- Para voltar ao Ubuntu, encerre a sessão, pressione Ctrl+C no conector, execute `bash PUBLICADOR-EDITAIS/sandbox/configurar.sh desativar` na raiz do repositório e reinicie `python-api.service` quando estiver livre. Isso remove a configuração criada pelo script. O modo Ubuntu requer os componentes abaixo.
+- Para voltar ao Ubuntu, encerre a sessão, pare e desative a tarefa PublicadorConector, execute `bash PUBLICADOR-EDITAIS/sandbox/configurar.sh desativar` na raiz do repositório e reinicie `python-api.service` quando estiver livre. Isso remove a configuração criada pelo script. O modo Ubuntu requer os componentes abaixo.
 
 ## Preparar o modo Ubuntu
 

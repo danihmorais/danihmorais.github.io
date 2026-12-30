@@ -57,7 +57,56 @@ def child_env():
     return {k: v for k, v in os.environ.items() if not k.startswith("PUBLICADOR_")}
 
 
+def native_channel():
+    channel = DIRECTORY / "conector-v1"
+    if DIRECTORY.is_symlink() or channel.is_symlink():
+        raise SandboxError("Confira a pasta privada do conector no disco D:.")
+    return channel if channel.is_dir() else None
+
+
+async def native_request(channel, action, session_id, folder="-", timeout=10):
+    """Only fixed operations cross the local NTFS directory. Never pass a shell command."""
+    nonce = uuid.uuid4().hex
+    request = channel / (nonce + ".req")
+    staging = channel / (nonce + ".tmp")
+    reply = channel / (nonce + ".res")
+    errors = {
+        "busy": "Já existe uma Área Restrita aberta no servidor. Feche-a antes de iniciar o Publicador.",
+        "list": "O conector não conseguiu listar as Áreas Restritas. Confira o wsb.exe.",
+        "start": "O Windows não conseguiu iniciar a Área Restrita.",
+        "connect": "O Windows não conseguiu conectar à Área Restrita.",
+        "stop": "O Windows não confirmou o encerramento da Área Restrita.",
+        "invalid": "O conector recusou o pedido. Confira a instalação do Publicador.",
+    }
+    try:
+        with staging.open("x", encoding="ascii") as stream:
+            stream.write(f"{action} {session_id} {folder}")
+        staging.rename(request)
+        async with asyncio.timeout(timeout):
+            while True:
+                try:
+                    with reply.open(encoding="ascii") as stream:
+                        status = stream.read(32).strip()
+                    break
+                except FileNotFoundError:
+                    await asyncio.sleep(0.2)
+        if status != "ok":
+            raise SandboxError(errors.get(status, "Resposta inválida do conector do Windows."))
+    except TimeoutError:
+        raise SandboxError("O conector não respondeu. Confira a tarefa PublicadorConector e a sessão do Windows.") from None
+    except (OSError, UnicodeError):
+        raise SandboxError("Confira o acesso da API à pasta do conector em D:\\PublicadorSandbox.") from None
+    finally:
+        for path in (staging, request, reply):
+            with suppress(OSError):
+                path.unlink()
+
+
 async def ensure_connector():
+    channel = native_channel()
+    if channel:
+        await native_request(channel, "ping", "-", timeout=12)
+        return
     host = os.getenv("PUBLICADOR_WINDOWS_HOST", "").strip()
     user = os.getenv("PUBLICADOR_WINDOWS_USER", "").strip()
     password = os.getenv("PUBLICADOR_WINDOWS_PASSWORD", "")
@@ -111,7 +160,7 @@ def interop_env():
     except FileNotFoundError:
         sock = ""
     if not re.fullmatch(r"/run/WSL/\d+_interop", sock) or not Path(sock).is_socket():
-        raise SandboxError("Abra o conector do Publicador na conta Windows do servidor.")
+        raise SandboxError("Conector indisponível. Confira a instalação de PublicadorConector e o acesso a D:\\PublicadorSandbox.")
     env["WSL_INTEROP"] = sock
     return env
 
@@ -169,6 +218,7 @@ class EdgeSandbox:
         self.listener = None
         self.viewer = None
         self.connect_process = None
+        self.channel = None
 
     def prepare(self):
         url = edge_url()
@@ -186,25 +236,32 @@ class EdgeSandbox:
         return host
 
     async def launch(self):
-        if GUID.search(await wsb("list")):
+        self.channel = native_channel()
+        if not self.channel and GUID.search(await wsb("list")):
             raise SandboxError("Já existe uma Área Restrita aberta no servidor. Feche-a antes de iniciar o Publicador.")
         host = self.prepare()
         if not re.fullmatch(r"D:\\PublicadorSandbox\\edge-[a-z0-9_]+", host):
             raise SandboxError("Pasta de inicialização do Publicador inválida.")
-        command = (
-            f"$xml = [IO.File]::ReadAllText('{host}\\publicador.wsb'); "
-            f"& wsb.exe start --id {self.id} --config $xml; exit $LASTEXITCODE"
-        )
         self.owned = True
-        start = asyncio.create_task(run_windows(
-            "WindowsPowerShell/v1.0/powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command
-        ))
+        if self.channel:
+            start = asyncio.create_task(native_request(
+                self.channel, "start", self.id, self.folder.name, timeout=95
+            ))
+        else:
+            command = (
+                f"$xml = [IO.File]::ReadAllText('{host}\\publicador.wsb'); "
+                f"& wsb.exe start --id {self.id} --config $xml; exit $LASTEXITCODE"
+            )
+            start = asyncio.create_task(run_windows(
+                "WindowsPowerShell/v1.0/powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command
+            ))
         try:
             await asyncio.shield(start)
         except asyncio.CancelledError:
             await asyncio.gather(start, return_exceptions=True)
             raise
-        self.connect_process = await wsb("connect", "--id", self.id, wait=False)
+        if not self.channel:
+            self.connect_process = await wsb("connect", "--id", self.id, wait=False)
         await asyncio.wait_for(self.ready.wait(), 85)
         if self.done.is_set() or self.agent is None:
             raise SandboxError("O Edge perdeu a conexão com a API durante a abertura.")
@@ -262,7 +319,10 @@ class EdgeSandbox:
             await self.listener.wait_closed()
         if self.owned:
             try:
-                await asyncio.wait_for(wsb("stop", "--id", self.id), 15)
+                if self.channel:
+                    await native_request(self.channel, "stop", self.id, timeout=20)
+                else:
+                    await asyncio.wait_for(wsb("stop", "--id", self.id), 15)
             except (TimeoutError, OSError, SandboxError):
                 print("[PUBLICADOR] Confira se a Área Restrita do Publicador foi encerrada.", flush=True)
             self.owned = False
