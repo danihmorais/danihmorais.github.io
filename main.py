@@ -163,6 +163,11 @@ app.mount("/biblioteca-api", app_biblioteca)
 
 
 @app.on_event("shutdown")
+async def encerrar_publicador():
+    await sys.modules["publicador_main"].shutdown()
+
+
+@app.on_event("shutdown")
 async def encerrar_worker_licita():
     worker = sys.modules.get("fila_pipeline_unificado")
     parar = getattr(worker, "parar_worker", None) if worker else None

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f3f6f2">
   <title>Publicador de Editais</title>
   <link rel="icon" type="image/png" href="/PUBLICADOR-EDITAIS/assets/logo.png?v=20261212-1" />
-  <link rel="stylesheet" href="./styles.css?v=20261211-4">
+  <link rel="stylesheet" href="./styles.css?v=20261230-3">
   <script src="./config.js"></script>       
 </head>
 <body>
@@ -32,10 +32,19 @@
         <button type="button" id="logout-button" class="ghost" hidden>Encerrar sessão</button>
       </div>
       <form id="login-form" class="login-form">
-        <p class="login-instructions">Na janela do eCrie, selecione São Paulo e São Francisco. Informe seu usuário e sua senha, conclua a verificação de segurança e clique em Acessar.</p>
+        <p class="login-instructions">Informe seu usuário e sua senha, conclua a verificação de segurança e clique em Acessar.</p>
+        <label id="access-label" hidden>Chave do Publicador<input type="password" id="access-key" autocomplete="off" maxlength="256"></label>
         <button class="primary" type="submit" id="login-button">Acessar eCrie</button>
       </form>
       <div class="notice info" id="login-notice" hidden></div>
+      <div id="edge-panel" hidden>
+        <div class="edge-bar">
+          <span id="edge-status" role="status">Conectando à janela do Edge…</span>
+          <button type="button" id="edge-retry" class="ghost" hidden>Reconectar</button>
+        </div>
+        <div id="edge-surface" tabindex="0" role="group" aria-label="Acesso remoto ao eCrie pelo Microsoft Edge" aria-describedby="edge-help"></div>
+        <p id="edge-help">Clique no campo desejado para digitar. Faça a verificação de segurança na janela acima. A transmissão termina após o login.</p>
+      </div>
       <div class="remote-wrap" id="remote-wrap" hidden>
         <div class="remote-screen" id="remote-screen" role="region" aria-label="Acesso ao eCrie"></div>
       </div>
@@ -90,6 +99,6 @@
 
     <footer><span>Publicador de Editais</span><span>Sessão temporária · encerre ao terminar</span></footer>
   </main>
-  <script type="module" src="./app.js?v=20261230-1"></script>
+  <script type="module" src="./app.js?v=20261230-3"></script>
 </body>
 </html>
