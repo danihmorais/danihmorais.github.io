@@ -146,3 +146,14 @@ jobs:
           $script = Get-Content -Raw -LiteralPath sandbox\conectar.sh
           $comando = ($script -split "-Command '", 2)[1] -split "(?m)^'\r?$", 2
           [void][scriptblock]::Create($comando[0])
+      - name: Validar conector local sem console e ciclo do Sandbox simulado
+        shell: powershell
+        working-directory: PUBLICADOR-EDITAIS
+        run: |
+          [void][scriptblock]::Create((Get-Content -Raw sandbox\registrar-conector.ps1))
+          $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $compiler /nologo /target:winexe /out:"$env:RUNNER_TEMP\PublicadorConector.exe" sandbox\Conector.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $compiler /nologo /target:exe /main:TestConector /out:"$env:RUNNER_TEMP\TestConector.exe" sandbox\Conector.cs tests\TestConector.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP\TestConector.exe"
