@@ -21,7 +21,7 @@ SYSTEM32 = Path("/mnt/c/Windows/System32")
 CONFIG = Path.home() / ".local" / "state" / "publicador"
 DIRECTORY = Path("/mnt/d/PublicadorSandbox")
 GUID = re.compile(r"(?i)\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b")
-LOGIN_TIMEOUT = 150
+LOGIN_TIMEOUT = 210
 
 
 class SandboxError(RuntimeError):
@@ -53,8 +53,59 @@ def configuration(host_dir: str):
     return ET.tostring(root, encoding="unicode")
 
 
+def child_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("PUBLICADOR_")}
+
+
+async def ensure_connector():
+    host = os.getenv("PUBLICADOR_WINDOWS_HOST", "").strip()
+    user = os.getenv("PUBLICADOR_WINDOWS_USER", "").strip()
+    password = os.getenv("PUBLICADOR_WINDOWS_PASSWORD", "")
+    if not any((host, user, password)):
+        return  # Existing manual connector
+    if not (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", host) and user and password
+            and not any(c in password for c in "\r\n\0")):
+        raise SandboxError("Confira a configuração de acesso ao Windows na API.")
+    try:
+        interop_env()
+        return
+    except SandboxError:
+        pass
+
+    # The password travels over a private pipe. Only start the pre-registered task.
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "sshpass", "-d0", "ssh", "-nT", "-F", "/dev/null",
+            "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
+            "-o", "PreferredAuthentications=password", "-o", "NumberOfPasswordPrompts=1",
+            "-l", user, host, "schtasks.exe /Run /TN PublicadorConector",
+            env=child_env(), stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        try:
+            await asyncio.wait_for(proc.communicate(password.encode() + b"\n"), 15)
+        finally:
+            if proc.returncode is None:
+                with suppress(ProcessLookupError):
+                    proc.kill()
+                await proc.wait()
+    except (OSError, TimeoutError):
+        raise SandboxError("Falha ao iniciar o conector. Confira SSH e sshpass no servidor.") from None
+    if proc.returncode:
+        raise SandboxError("Confira a chave do host SSH, a conta Windows e a tarefa PublicadorConector.")
+    for _ in range(40):
+        await asyncio.sleep(0.5)
+        try:
+            interop_env()
+            return
+        except SandboxError:
+            pass
+    raise SandboxError("O conector não respondeu. Confira a sessão Windows e o usuário do WSL.")
+
+
 def interop_env():
-    env = os.environ.copy()
+    env = child_env()
     try:
         sock = (CONFIG / "interop").read_text().strip()
     except FileNotFoundError:

@@ -88,7 +88,8 @@ async def login_view(socket: WebSocket, session, origin):
             return
         page = session.page
         sandbox = session.sandbox
-        if (not sandbox or sandbox.viewer or session.authenticated or session.starting
+        if (not sandbox or sandbox.viewer or session.authenticated
+                or ((session.starting or session.automatic) and not session.challenge)
                 or not page or not login_url(page.url)):
             return
         sandbox.viewer = socket
@@ -98,6 +99,7 @@ async def login_view(socket: WebSocket, session, origin):
         def active():
             return (session.authorized(token) and session.sandbox is sandbox
                     and not sandbox.done.is_set() and not session.authenticated
+                    and (session.challenge or (not session.starting and not session.automatic))
                     and not page.is_closed() and login_url(page.url))
 
         await socket.send_json({"type": "size", "width": WIDTH, "height": HEIGHT})

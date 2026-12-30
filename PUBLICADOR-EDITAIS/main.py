@@ -30,7 +30,7 @@ from docx.table import Table as WordTable
 from docx.text.hyperlink import Hyperlink as WordHyperlink
 from docx.text.paragraph import Paragraph as WordParagraph
 from docx.text.run import Run as WordRun
-from playwright.async_api import Browser, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError, async_playwright
+from playwright.async_api import Error as PlaywrightError, Browser, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError, async_playwright
 
 import publicador_sandbox as windows
 from publicador_acesso import TeamPassword, TooManyAttempts
@@ -56,6 +56,8 @@ app = FastAPI(title="Publicador de Editais", docs_url=None, redoc_url=None)
 class BrowserSession:
     def __init__(self) -> None:
         self.sandbox: windows.EdgeSandbox | None = None
+        self.automatic = False
+        self.challenge = False
         self.starting = False
         self.startup_error: tuple[str, str] | None = None
         self.startup_task: asyncio.Task | None = None
@@ -104,6 +106,8 @@ class BrowserSession:
         if startup and startup is not asyncio.current_task():
             startup.cancel()
             await asyncio.gather(startup, return_exceptions=True)
+        self.automatic = False
+        self.challenge = False
         self.starting = False
         self.startup_error = None
         if self.browser:
@@ -415,12 +419,94 @@ class BrowserSession:
             flush=True,
         )
 
+    async def _wait_cloudflare(self, *, before_location=False):
+        # Wait for the portal's own verification. Never click or solve the widget.
+        began = time.monotonic()
+        try:
+            while True:
+                if not login_url(self.page.url):
+                    raise windows.SandboxError("A página de acesso do eCrie mudou.")
+                try:
+                    state = await self.page.evaluate("""before => {
+                        if (before && document.querySelector('#ddlEstados')) return 'ready';
+                        const response = document.querySelector('[name="cf-turnstile-response"]');
+                        if (response?.value) return 'ready';
+                        const widget = document.querySelector(
+                            '.cf-turnstile, #challenge-running, #challenge-stage, #challenge-form, ' +
+                            'iframe[src*="challenges.cloudflare.com"], iframe[title*="Cloudflare" i]');
+                        if (widget || response || document.querySelector('[id^="cf-chl-widget-"]'))
+                            return 'pending';
+                        return 'absent';
+                    }""", before_location)
+                except PlaywrightError:
+                    if self.page.is_closed():
+                        raise
+                    state = "loading"
+                elapsed = time.monotonic() - began
+                if state == "ready" or (state == "absent" and elapsed >= 2):
+                    return
+                if state == "pending" and elapsed >= 7:
+                    self.challenge = True
+                    self.status_message = "Conclua a verificação do Cloudflare na janela abaixo."
+                await asyncio.sleep(0.4)
+        finally:
+            self.challenge = False
+            self.status_message = "Conectando ao eCrie…"
+
+    async def _automatic_login(self, user, password):
+        try:
+            async with asyncio.timeout(300):
+                await self._wait_cloudflare(before_location=True)
+                await self._select_login_location()
+                await self._wait_cloudflare()
+                # Resolve and validate all controls in the same document, after video stops.
+                button = await self.page.evaluate_handle("""([user, password, state, city]) => {
+                    const field = id => document.querySelector('input[id$="' + id + '"],input[name$="' + id + '"]');
+                    const login = field('txtUsuario'), secret = field('txtPalavra');
+                    const form = login?.form;
+                    if (location.origin !== 'https://ecrie.com.br' ||
+                        !['/sistema/', '/sistema/default.aspx'].includes(location.pathname.toLowerCase()) ||
+                        document.querySelector('#ddlEstados')?.value !== state ||
+                        document.querySelector('#ddlCidades')?.value !== city ||
+                        !form || form !== secret?.form || secret.type !== 'password' ||
+                        form.method !== 'post' || new URL(form.action).origin !== location.origin)
+                        throw Error('Unexpected login form');
+                    const submit = [...form.querySelectorAll('button,input[type=submit],input[type=button],a')]
+                        .find(el => el.getClientRects().length && !el.disabled &&
+                            /^(acessar|entrar|login)$/i.test((el.value || el.textContent).trim()) &&
+                            !el.hasAttribute('formaction'));
+                    if (!submit) throw Error('Missing login button');
+                    for (const [input, value] of [[login,user],[secret,password]]) {
+                        input.value = value;
+                        input.dispatchEvent(new Event('input', {bubbles:true}));
+                        input.dispatchEvent(new Event('change', {bubbles:true}));
+                    }
+                    return submit;
+                }""", [user, password, ECRIE_STATE_VALUE, ECRIE_CITY_VALUE])
+                await button.as_element().click(timeout=10000)
+                await self.page.wait_for_url(self._is_authenticated_url, timeout=25000,
+                                             wait_until="domcontentloaded")
+                self.status_message = "Acesso conectado ao eCrie."
+        except TimeoutError:
+            raise windows.SandboxError("Tempo esgotado na verificação do eCrie. Inicie outra sessão.") from None
+        except (PlaywrightError, RuntimeError):
+            raise windows.SandboxError("Acesso não confirmado. Confira o portal e as credenciais do eCrie na API.") from None
+
     async def _open_sandbox(self):
         try:
+            user = os.getenv("PUBLICADOR_ECRIE_USER", "").strip()
+            password = os.getenv("PUBLICADOR_ECRIE_PASSWORD", "")
+            self.automatic = bool(user or password or os.getenv("PUBLICADOR_WINDOWS_USER"))
+            if self.automatic and not (user and password):
+                raise windows.SandboxError("Configure usuário e senha do eCrie na API.")
             async with asyncio.timeout(windows.LOGIN_TIMEOUT):
+                await windows.ensure_connector()
                 endpoint = await self.sandbox.launch()
                 self.status_message = "Conectando ao Edge da Área Restrita…"
                 await self._connect_automation(endpoint)
+            if user:
+                await self._automatic_login(user, password)
+            else:
                 self.status_message = "Selecionando São Paulo e São Francisco…"
                 try:
                     await asyncio.wait_for(self._select_login_location(), 18)
@@ -430,9 +516,9 @@ class BrowserSession:
                     self.status_message = "Confira o estado e o município e faça o login no eCrie."
                 else:
                     self.status_message = "Faça o login e conclua a verificação no eCrie."
-                self.touch()
-                self.starting = False
-                return
+            self.touch()
+            self.starting = False
+            return
         except windows.SandboxError as exc:
             error = str(exc)
         except TimeoutError:
@@ -479,6 +565,7 @@ class BrowserSession:
                 "Xvfb", self.display, "-screen", "0", "1440x900x24",
                 "-nolisten", "tcp", "-ac",
             ],
+            env=windows.child_env(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -490,6 +577,7 @@ class BrowserSession:
                 "x11vnc", "-display", self.display, "-localhost", "-nopw",
                 "-forever", "-shared", "-rfbport", str(self.vnc_port), "-quiet",
             ],
+            env=windows.child_env(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -497,7 +585,7 @@ class BrowserSession:
         await self._wait_for_process(self.x11vnc)
         await self._wait_for_tcp(self.vnc_port)
 
-        browser_env = os.environ.copy()
+        browser_env = windows.child_env()
         browser_env["DISPLAY"] = self.display
         self.chromium_process = subprocess.Popen(
             self._build_chromium_command(
@@ -2137,7 +2225,7 @@ async def _pesquisar_lista_licitacoes(
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "service": "publicador-editais"}
+    return {"status": "ok", "service": "publicador-editais", "sandbox": windows.enabled()}
 
 
 @app.post("/api/iniciar")
@@ -2210,6 +2298,8 @@ async def status(x_publicador_token: str | None = Header(default=None)):
         return {
             "authenticated": authenticated,
             "starting": session.starting,
+            "challenge": session.challenge,
+            "show_viewer": session.challenge or (not session.automatic and not session.starting and not authenticated),
             "message": session.status_message,
             "licitacao_id": session.licitacao_id,
         }

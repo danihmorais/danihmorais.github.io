@@ -235,7 +235,9 @@ async function pollStatus() {
   try {
     const result = await api("/api/status");
     if (state.token !== current) return;
-    if (state.sandbox && !result.starting && !result.authenticated && !state.edge && !state.authenticated) {
+    const showViewer = result.show_viewer ?? !result.starting;
+    if (state.edge && !showViewer) closeViewer();
+    if (state.sandbox && showViewer && !result.authenticated && !state.edge && !state.authenticated) {
       state.edge = openEdge(API_BASE, current);
     }
     if (result.authenticated && !state.authenticated) {
@@ -275,14 +277,27 @@ function stopPolling() {
   state.polling = null;
 }
 
+let needsAccess = false;
+function showAccess() {
+  needsAccess = true;
+  $("access-label").hidden = false;
+  $("access-key").required = true;
+}
+
+if (API_BASE) {
+  api("/api/health", {cache: "no-store"}).then(info => {
+    if (info.sandbox && !state.token) showAccess();
+  }).catch(() => {}); // Older deployments still signal the password requirement via 401.
+}
+
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!API_BASE) return;
+  if (!API_BASE || state.token || $("login-button").disabled) return;
   $("login-button").disabled = true;
   setText("login-button", "Conectando…");
   notice(
     "login-notice",
-    "Conectando ao portal. Conclua o acesso na tela exibida."
+    "Iniciando a conexão com o portal…"
   );
   const access = $("access-key").value;
   $("access-key").value = "";
@@ -303,7 +318,7 @@ $("login-form").addEventListener("submit", async (event) => {
     $("login-button").disabled = false;
     setText("login-button", "Acessar eCrie");
     if (error.status === 401) {
-      $("access-label").hidden = false;
+      showAccess();
       $("access-key").focus();
     }
     notice("login-notice", error.message, error.status === 401 && !access ? "info" : "error");
@@ -538,6 +553,7 @@ async function endSession() {
   $("login-button").disabled = false;
   setText("login-button", "Acessar eCrie");
   $("login-form").hidden = false;
+  if (needsAccess) showAccess();
   $("logout-button").hidden = true;
   $("remote-wrap").hidden = true;
   setText("file-name", "");
