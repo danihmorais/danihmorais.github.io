@@ -104,6 +104,27 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
+    async def test_failed_verification_can_be_reloaded_before_a_single_submission(self):
+        await self.page.eval_on_selector("input[type=hidden]", "el=>el.value=''")
+        task = asyncio.create_task(self.session._automatic_login("operator", "fake"))
+        try:
+            async with asyncio.timeout(12):
+                while not self.session.challenge:
+                    await asyncio.sleep(.1)
+                await self.page.evaluate("""() => console.warn('[Cloudflare Turnstile] Error: 600010.')""")
+                while "600010" not in self.session.status_message:
+                    await asyncio.sleep(.1)
+            self.assertEqual(self.requests, [])
+            self.assertEqual(await self.page.input_value("#txtPalavra"), "")
+            self.session.refresh_verification = True
+            await asyncio.wait_for(task, 10)
+            self.assertEqual(self.requests, [("u=operator&p=fake&cf-turnstile-response=ok", False)])
+            self.assertFalse(self.session.challenge)
+            self.assertIsNone(self.session.turnstile_code)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def test_rejected_login_is_never_retried(self):
         await self.page.eval_on_selector("form", "el=>el.action='/Sistema/Default.aspx'")
         with patch.object(self.page, "wait_for_url", side_effect=main.PlaywrightTimeoutError("fake")), \

@@ -1,6 +1,6 @@
 import RFB from "./vendor/novnc/core/rfb.js";
 
-import { openEdge } from "./sandbox-view.js?v=20261230-3";
+import { openEdge } from "./sandbox-view.js?v=20261230-4";
 
 const API_BASE = String(window.PUBLICADOR_CONFIG?.API_BASE_URL || "").replace(/\/+$/, "");
 const $ = (id) => document.getElementById(id);
@@ -239,9 +239,10 @@ async function pollStatus() {
     const result = await api("/api/status");
     if (state.token !== current) return;
     const showViewer = result.show_viewer ?? !result.starting;
-    if (state.edge && !showViewer) closeViewer();
+    const verification = result.verification_number || 0;
+    if (state.edge && (!showViewer || state.edge.verification !== verification)) closeViewer();
     if (state.sandbox && showViewer && !result.authenticated && !state.edge && !state.authenticated) {
-      state.edge = openEdge(API_BASE, current);
+      state.edge = openEdge(API_BASE, current, verification);
     }
     if (result.authenticated && !state.authenticated) {
       closeViewer();
@@ -264,7 +265,7 @@ async function pollStatus() {
       await endSession();
       notice("login-notice", "A sessão do eCrie expirou. Inicie outra sessão.", "error");
     } else if (!result.authenticated && result.message) {
-      notice("login-notice", result.message, "info");
+      notice("login-notice", result.message, result.verification_error ? "error" : "info");
     }
   } catch (error) {
     if (state.token !== current) return;

@@ -16,9 +16,13 @@ export function loginKey(event) {
   return null;
 }
 
-export function openEdge(api, token) {
+export function openEdge(api, token, verification = 0) {
   const panel = document.getElementById("edge-panel");
   const retry = document.getElementById("edge-retry");
+  const refresh = document.getElementById("edge-refresh");
+  const alternative = document.getElementById("edge-alternative");
+  alternative.hidden = !verification;
+  let refreshing = false;
   const surface = document.getElementById("edge-surface");
   const status = document.getElementById("edge-status");
   const endpoint = new URL(api + "/api/sandbox/login");
@@ -94,6 +98,7 @@ export function openEdge(api, token) {
   }
 
   function detach() {
+    refresh.hidden = true;
     const previous = socket;
     socket = null;
     ready = false;
@@ -105,6 +110,8 @@ export function openEdge(api, token) {
   function start() {
     if (stopped) return;
     detach();
+    refreshing = false;
+    refresh.disabled = false;
     retry.hidden = true;
     surface.replaceChildren(canvas, video);
     tell("Conectando à janela do Edge…");
@@ -116,9 +123,14 @@ export function openEdge(api, token) {
       if (typeof data === "string") {
         const msg = JSON.parse(data);
         if (msg.type === "size") {
+          refresh.hidden = !verification;
           canvas.width = msg.width;
           canvas.height = msg.height;
           surface.style.aspectRatio = msg.width + " / " + msg.height;
+        } else if (msg.type === "refreshing") {
+          refreshing = true;
+          ready = false;
+          tell("Recarregando a verificação…");
         } else if (msg.type === "offer") {
           negotiate(msg.sdp).catch(() => { if (socket === ws) dropVideo(); });
         }
@@ -141,7 +153,11 @@ export function openEdge(api, token) {
     ws.onclose = () => {
       if (socket !== ws || stopped) return;
       detach();
-      tell("Janela fechada. Aguardando confirmação do acesso.");
+      if (refreshing) {
+        tell("Recarregando a verificação…");
+        return;
+      }
+      tell("Transmissão encerrada. Se a verificação estiver pendente, reconecte o vídeo.");
       retry.hidden = false;
     };
   }
@@ -174,9 +190,14 @@ export function openEdge(api, token) {
     event.preventDefault();
     send({type:"scroll", dy:Math.round(event.deltaY)});
   }, {...options, passive:false});
+  refresh.addEventListener("click", () => {
+    if (!verification || refresh.disabled || socket?.readyState !== WebSocket.OPEN) return;
+    refresh.disabled = true;
+    send({type:"refresh_verification"});
+  }, options);
   retry.addEventListener("click", start, options);
   start();
-  return {disconnect() {
+  return {verification, disconnect() {
     stopped = true;
     controls.abort();
     detach();

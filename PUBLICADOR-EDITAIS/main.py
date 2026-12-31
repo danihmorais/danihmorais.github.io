@@ -85,6 +85,9 @@ class BrowserSession:
         self.sandbox: windows.EdgeSandbox | None = None
         self.automatic = False
         self.challenge = False
+        self.verification_number = 0
+        self.refresh_verification = False
+        self.turnstile_code = None
         self.starting = False
         self.startup_error: tuple[str, str] | None = None
         self.startup_task: asyncio.Task | None = None
@@ -135,6 +138,9 @@ class BrowserSession:
             await asyncio.gather(startup, return_exceptions=True)
         self.automatic = False
         self.challenge = False
+        self.verification_number = 0
+        self.refresh_verification = False
+        self.turnstile_code = None
         self.starting = False
         self.startup_error = None
         if self.browser:
@@ -416,8 +422,6 @@ class BrowserSession:
             await senha.wait_for(state="visible", timeout=30000)
         except PlaywrightTimeoutError as exc:
             diagnostico = await self.page.evaluate("""() => ({
-                url: location.href,
-                titulo: document.title,
                 estados: document.querySelector("#ddlEstados")?.value || "",
                 cidades: document.querySelector("#ddlCidades")?.value || "",
                 inputs: Array.from(document.querySelectorAll("input")).map(el => ({
@@ -426,10 +430,7 @@ class BrowserSession:
                     name: el.name,
                     visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
                 })),
-                iframes: Array.from(document.querySelectorAll("iframe")).map(el => ({
-                    src: el.src,
-                    title: el.title
-                }))
+                iframes: document.querySelectorAll("iframe").length
             })""")
             print(
                 f"[PUBLICADOR] Login não apareceu após selecionar estado/cidade: {diagnostico}",
@@ -446,9 +447,34 @@ class BrowserSession:
             flush=True,
         )
 
+    def _turnstile_error(self, event):
+        # Only keep the numeric Turnstile code. Never log page content or URLs.
+        message = getattr(event, "text", None) or getattr(event, "message", "")
+        match = re.search(r"\[Cloudflare Turnstile\]\s*Error:\s*([0-9]{6})\b", message, re.I)
+        if match and self.turnstile_code != match[1]:
+            self.turnstile_code = match[1]
+            print(f"[PUBLICADOR] Turnstile retornou o código {match[1]}.", flush=True)
+
+    def _verification_message(self):
+        code = self.turnstile_code
+        if not code:
+            return "Conclua a verificação do Cloudflare na janela abaixo."
+        if code == "200500":
+            detail = "O Edge não carregou a verificação. Confira o acesso a challenges.cloudflare.com."
+        elif code == "200100":
+            detail = "Confira a data, a hora e o cache da rede do servidor."
+        elif code in ("110600", "110620"):
+            detail = "A verificação expirou. Recarregue a verificação."
+        elif code in ("110100", "110110", "110200", "400020", "400021", "400070"):
+            detail = "O responsável pelo eCrie precisa conferir a configuração do Turnstile."
+        else:
+            detail = "A verificação falhou. Se o erro persistir, abra o eCrie diretamente no navegador."
+        return f"Cloudflare ({code}). {detail}"
+
     async def _wait_cloudflare(self, *, before_location=False):
-        # Wait for the portal's own verification. Never click or solve the widget.
+        # The user may request a new login page, but only Turnstile can approve a challenge.
         began = time.monotonic()
+        pending = False
         try:
             while True:
                 if not login_url(self.page.url):
@@ -463,29 +489,58 @@ class BrowserSession:
                             'iframe[src*="challenges.cloudflare.com"], iframe[title*="Cloudflare" i]');
                         if (widget || response || document.querySelector('[id^="cf-chl-widget-"]'))
                             return 'pending';
-                        return 'absent';
+                        return document.readyState === 'complete' ? 'absent' : 'loading';
                     }""", before_location)
                 except PlaywrightError:
                     if self.page.is_closed():
                         raise
                     state = "loading"
+                if self.refresh_verification:
+                    return False
                 elapsed = time.monotonic() - began
-                if state == "ready" or (state == "absent" and elapsed >= 2):
-                    return
-                if state == "pending" and elapsed >= 7:
-                    self.challenge = True
-                    self.status_message = "Conclua a verificação do Cloudflare na janela abaixo."
+                if state == "ready":
+                    return True
+                if state == "pending" or self.turnstile_code:
+                    pending = True
+                # An empty frame during a failed widget's reload is not approval.
+                if state == "absent" and not pending and elapsed >= 2:
+                    return True
+                if pending and (elapsed >= 7 or self.turnstile_code):
+                    if not self.challenge:
+                        self.verification_number += 1
+                        self.challenge = True
+                    self.status_message = self._verification_message()
                 await asyncio.sleep(0.4)
         finally:
             self.challenge = False
             self.status_message = "Conectando ao eCrie…"
 
+    async def _prepare_verified_login(self):
+        page = self.page
+        page.on("console", self._turnstile_error)
+        page.on("pageerror", self._turnstile_error)
+        try:
+            while True:
+                if await self._wait_cloudflare(before_location=True):
+                    self.turnstile_code = None
+                    await self._select_login_location()
+                    if await self._wait_cloudflare():
+                        return
+                # A fresh GET only on explicit request, before filling or submitting anything.
+                self.refresh_verification = False
+                self.turnstile_code = None
+                self.status_message = "Reabrindo a verificação do eCrie…"
+                await page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=30000)
+        finally:
+            page.remove_listener("console", self._turnstile_error)
+            page.remove_listener("pageerror", self._turnstile_error)
+            self.turnstile_code = None
+            self.refresh_verification = False
+
     async def _automatic_login(self, user, password):
         try:
             async with asyncio.timeout(300):
-                await self._wait_cloudflare(before_location=True)
-                await self._select_login_location()
-                await self._wait_cloudflare()
+                await self._prepare_verified_login()
                 # Resolve and validate all controls in the same document, after video stops.
                 button = await self.page.evaluate_handle("""([user, password, state, city]) => {
                     const field = id => document.querySelector('input[id$="' + id + '"],input[name$="' + id + '"]');
@@ -2327,6 +2382,8 @@ async def status(x_publicador_token: str | None = Header(default=None)):
             "authenticated": authenticated,
             "starting": session.starting,
             "challenge": session.challenge,
+            "verification_number": session.verification_number if session.challenge else 0,
+            "verification_error": session.turnstile_code if session.challenge else None,
             "show_viewer": session.challenge or (not session.automatic and not session.starting and not authenticated),
             "message": session.status_message,
             "licitacao_id": session.licitacao_id,
@@ -2337,7 +2394,7 @@ async def status(x_publicador_token: str | None = Header(default=None)):
 async def edge_agent(websocket: WebSocket):
     sandbox = session.sandbox
     if sandbox is None:
-        await websocket.close(code=1008)
+        await windows.close_socket(websocket, code=1008)
         return
     await sandbox.accept(websocket)
 
@@ -2365,7 +2422,7 @@ async def foco_login(x_publicador_token: str | None = Header(default=None)):
 async def remote_view(websocket: WebSocket, token: str):
     origin = websocket.headers.get("origin")
     if origin != ALLOWED_ORIGIN or not session.authorized(token) or not session.vnc_port:
-        await websocket.close(code=1008)
+        await windows.close_socket(websocket, code=1008)
         return
     await websocket.accept()
     session.touch()
@@ -2411,10 +2468,7 @@ async def remote_view(websocket: WebSocket, token: str):
                 await writer.wait_closed()
             except Exception:
                 pass
-        try:
-            await websocket.close()
-        except Exception:
-            pass
+        await windows.close_socket(websocket)
 
 
 @app.post("/api/analisar-pdf")

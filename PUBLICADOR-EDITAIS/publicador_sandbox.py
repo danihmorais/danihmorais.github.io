@@ -13,6 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 from xml.etree import ElementTree as ET
 
 from fastapi import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
@@ -192,6 +193,15 @@ async def wsb(*args, wait=True):
     return await run_windows("cmd.exe", "/d", "/c", "wsb.exe", *args, wait=wait)
 
 
+async def close_socket(socket: WebSocket, *, code=1000):
+    # The peer may have gone away between the last frame and the close handshake.
+    if (socket.client_state is WebSocketState.DISCONNECTED
+            or socket.application_state is WebSocketState.DISCONNECTED):
+        return
+    with suppress(WebSocketDisconnect, OSError, RuntimeError):
+        await socket.close(code=code)
+
+
 async def pair(first, second):
     tasks = [asyncio.create_task(first), asyncio.create_task(second)]
     try:
@@ -274,20 +284,19 @@ class EdgeSandbox:
         header = socket.headers.get("authorization", "")
         if (self.agent is not None or not self.owned or self.done.is_set() or socket.headers.get("origin")
                 or not secrets.compare_digest(header.encode(), ("Bearer " + self.secret).encode())):
-            await socket.close(code=1008)
+            await close_socket(socket, code=1008)
             return
         self.agent = socket
         try:
             await socket.accept()
             self.ready.set()
             await self.done.wait()
+        except (WebSocketDisconnect, OSError):
+            pass
         finally:
             self.done.set()
             self.ready.set()
-            try:
-                await socket.close()
-            except (RuntimeError, OSError):
-                pass
+            await close_socket(socket)
 
     async def _local(self, client):
         if (self.client is not None or self.done.is_set() or not self.agent or

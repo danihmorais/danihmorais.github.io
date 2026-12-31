@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from fastapi import WebSocket, WebSocketDisconnect
 from playwright.async_api import Error as BrowserError
 
-from publicador_sandbox import pair
+from publicador_sandbox import close_socket, pair
 
 WIDTH, HEIGHT = 1100, 780
 NAVIGATION = {"Tab", "Enter", "Escape", "Backspace", "Delete", "Home", "End",
@@ -76,13 +76,13 @@ async def video_offer(socket, frames):
 
 async def login_view(socket: WebSocket, session, origin):
     if socket.headers.get("origin") != origin:
-        await socket.close(code=1008)
+        await close_socket(socket, code=1008)
         return
-    await socket.accept()
     conn = None
     sandbox = None
     frames = asyncio.Queue(maxsize=1)
     try:
+        await socket.accept()
         token = await asyncio.wait_for(socket.receive_text(), 5)
         if len(token) > 128 or not token.isascii() or not session.authorized(token):
             return
@@ -92,12 +92,14 @@ async def login_view(socket: WebSocket, session, origin):
                 or ((session.starting or session.automatic) and not session.challenge)
                 or not page or not login_url(page.url)):
             return
+        verification = session.verification_number
         sandbox.viewer = socket
         using_rtc = False
         answered = False
 
         def active():
             return (session.authorized(token) and session.sandbox is sandbox
+                    and session.verification_number == verification and not session.refresh_verification
                     and not sandbox.done.is_set() and not session.authenticated
                     and (session.challenge or (not session.starting and not session.automatic))
                     and not page.is_closed() and login_url(page.url))
@@ -105,6 +107,8 @@ async def login_view(socket: WebSocket, session, origin):
         await socket.send_json({"type": "size", "width": WIDTH, "height": HEIGHT})
         try:
             conn = await asyncio.wait_for(video_offer(socket, frames), 5)
+        except WebSocketDisconnect:
+            return
         except Exception as exc:
             logging.info("Publicador: vídeo via WebSocket (%s)", type(exc).__name__)
 
@@ -155,6 +159,12 @@ async def login_view(socket: WebSocket, session, origin):
                         await conn.close()
                 elif msg.get("type") == "video":
                     using_rtc = msg.get("playing") is True
+                elif msg.get("type") == "refresh_verification":
+                    if session.starting and session.automatic and session.challenge:
+                        session.refresh_verification = True
+                        session.touch()
+                        await socket.send_json({"type": "refreshing"})
+                        return
                 elif await dispatch(page, msg):
                     session.touch()
 
@@ -164,9 +174,8 @@ async def login_view(socket: WebSocket, session, origin):
     finally:
         if sandbox and sandbox.viewer is socket:
             sandbox.viewer = None
-        if conn:
-            await conn.close()
         try:
-            await socket.close()
-        except (RuntimeError, OSError):
-            pass
+            if conn:
+                await conn.close()
+        finally:
+            await close_socket(socket)

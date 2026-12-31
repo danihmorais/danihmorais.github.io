@@ -73,6 +73,13 @@ Na migração remova `PUBLICADOR_WINDOWS_HOST`, `PUBLICADOR_WINDOWS_USER` e `PUB
 
 Se o ambiente mudou, execute `sudo systemctl restart python-api.service` quando o serviço estiver livre. Informe a senha da equipe e pressione Enter. A API confirma a comunicação, abre o Edge, seleciona o município e aguarda o Turnstile. Se a verificação ficar pendente por sete segundos, resolva o desafio na tela. A transmissão é interrompida antes de preencher os dados. A API envia o formulário uma vez e exige a confirmação de acesso do portal. Para usar credenciais individuais, remova as duas variáveis do eCrie e reinicie o serviço.
 
+### Se a verificação falhar
+
+- **Reconectar vídeo** retoma a transmissão da mesma página se o WebSocket cair. A desconexão da tela, por si só, mantém a sessão do Edge.
+- **Recarregar verificação** fica disponível durante a verificação do acesso automático. Ao clicar, você solicita uma nova página de login no mesmo Sandbox. A API seleciona o município novamente. Essa ação só está disponível antes do envio das credenciais e mantém o prazo total de cinco minutos.
+- Quando o Turnstile fornece um código de erro no console, o Publicador mostra o código e uma orientação. O log de verificação registra apenas os seis algarismos. Consulte os [códigos do Turnstile](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/).
+- A aprovação depende do portal e do Cloudflare. O [Cloudflare não oferece suporte ao Playwright para resolver desafios em produção](https://developers.cloudflare.com/cloudflare-challenges/reference/supported-browsers/). Se o problema persistir, acesse o eCrie diretamente em um navegador compatível. A sessão externa é independente. Encerre o acesso no Publicador para liberar o servidor.
+
 ### Rede e ciclo de vida da sessão
 
 - Use HTTPS com certificado válido para o Edge e os clientes. O proxy deve encaminhar os upgrades de WebSocket nas rotas `/publicador-api/api/sandbox/edge` e `/publicador-api/api/sandbox/login`, preservar `Authorization` e `Origin` quando enviados e permitir conexões longas. O convidado precisa alcançar o eCrie e a própria API. Evite registro de cabeçalhos, mensagens, imagens e dados digitados no proxy.
