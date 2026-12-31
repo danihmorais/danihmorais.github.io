@@ -9,15 +9,12 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 from xml.etree import ElementTree
 
-from aiortc import RTCPeerConnection, RTCConfiguration, RTCSessionDescription
-from av import CodecContext, VideoFrame
 from fastapi import HTTPException
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
 import main
 import publicador_sandbox as windows
-import publicador_video as video
 
 URL = "https://api.example.test/publicador-api"
 KEY = "chave-de-teste-nao-utilizar"
@@ -122,9 +119,17 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         remote = guest(sandbox.secret)
         queue = asyncio.Queue()
         remote.receive_text.side_effect = queue.get
-        remote.send_text.side_effect = queue.put
+        async def answer(message):
+            await queue.put("https://ecrie.com.br/Sistema/Autenticado/" if message == "login-status" else message)
+        remote.send_text.side_effect = answer
         agent = asyncio.create_task(sandbox.accept(remote))
-        endpoint = await asyncio.wait_for(launch, 3)
+        await asyncio.wait_for(launch, 3)
+        self.assertIsNone(sandbox.listener)
+        with self.assertRaises(windows.SandboxError):
+            await sandbox.open_relay()
+        area = await sandbox.wait_for_login()
+        self.assertTrue(main.BrowserSession._is_authenticated_url(area))
+        endpoint = await sandbox.open_relay()
         self.assertTrue(endpoint.startswith("ws://127.0.0.1:"))
         other = guest(sandbox.secret)
         await sandbox.accept(other)
@@ -144,98 +149,75 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.wsb.assert_awaited_with("stop", "--id", sandbox.id)
         self.assertTrue(sandbox.done.is_set())
 
-    async def test_location_then_login_and_expiry(self):
+    async def test_manual_login_then_attach_and_expiry(self):
         session = self.session
-        async def connect_edge(endpoint):
-            session.page = login_page()
-            session.browser = Mock(close=AsyncMock())
-        with patch.object(windows.EdgeSandbox, "launch", AsyncMock(return_value="local")), \
-             patch.object(session, "_connect_automation", connect_edge), \
-             patch.object(session, "_select_login_location", AsyncMock()) as select:
-            token = await session.start_login()
-            await session.startup_task
-            select.assert_awaited_once()
-            self.assertFalse((await main.status(token))["authenticated"])
-            session.page.url = main.LICITACAO_URL
-            self.assertTrue((await main.status(token))["authenticated"])
-            session.last_activity = time.monotonic() - main.SESSION_IDLE_SECONDS - 1
-            with self.assertRaises(HTTPException):
-                await main.status(token)
-            self.assertIsNone(session.sandbox)
-            self.assertIsNone(session.token)
+        waiting, approved = asyncio.Event(), asyncio.Event()
+        async def wait_for_login(sandbox):
+            waiting.set()
+            await approved.wait()
+            return "https://ecrie.com.br/Sistema/Autenticado/"
 
-    async def test_inputs_restricted_to_login_tab(self):
         page = login_page()
-        for event in [{"type":"click", "x":-1, "y":10}, {"type":"click", "x":0, "y":video.HEIGHT},
-                      {"type":"key", "key":"Control+L"}, {"type":"text", "text":"\n"}, {"type":"eval"}]:
-            self.assertFalse(await video.dispatch(page, event))
-        self.assertTrue(await video.dispatch(page, {"type":"click", "x":101, "y":25}))
-        page.mouse.click.assert_awaited_once_with(101, 25)
-        self.assertTrue(await video.dispatch(page, {"type":"text", "text":"á"}))
-        for page.url in [main.LICITACAO_URL, main.LOGIN_URL.replace(".br", ".br.example"), "http://ecrie.com.br/Sistema/"]:
-            self.assertFalse(await video.dispatch(page, {"type":"text", "text":"x"}))
-        page.keyboard.insert_text.assert_awaited_once_with("á")
+        page.url = main.LICITACAO_URL
+        browser = Mock(contexts=[Mock(pages=[page])], close=AsyncMock())
+        driver = Mock(stop=AsyncMock())
+        driver.chromium.connect_over_cdp = AsyncMock(return_value=browser)
+        self.enterContext(patch.dict(os.environ, PUBLICADOR_ECRIE_USER="unused", PUBLICADOR_ECRIE_PASSWORD="unused"))
+        self.enterContext(patch.object(windows.EdgeSandbox, "launch", AsyncMock()))
+        self.enterContext(patch.object(windows.EdgeSandbox, "wait_for_login", wait_for_login))
+        relay = self.enterContext(patch.object(windows.EdgeSandbox, "open_relay", AsyncMock(return_value="local")))
+        pw = self.enterContext(patch.object(main, "async_playwright"))
+        pw.return_value.start = AsyncMock(return_value=driver)
+        token = await session.start_login()
+        await asyncio.wait_for(waiting.wait(), 2)
+        status = await main.status(token)
+        self.assertTrue(status["waiting_for_login"])
+        self.assertFalse(status["show_viewer"])
+        self.assertFalse(status["authenticated"])
+        self.assertIn("servidor Windows", status["message"])
+        self.assertIsNone(session.page)
+        relay.assert_not_awaited()
+        pw.assert_not_called()
+        approved.set()
+        await asyncio.wait_for(session.startup_task, 2)
+        self.assertTrue((await main.status(token))["authenticated"])
+        self.assertFalse((await main.status(token))["waiting_for_login"])
+        driver.chromium.connect_over_cdp.assert_awaited_once_with("local", timeout=15000)
+        self.assertIs(session.page, page)
+        session.last_activity = time.monotonic() - main.SESSION_IDLE_SECONDS - 1
+        with self.assertRaises(HTTPException):
+            await main.status(token)
+        self.assertIsNone(session.sandbox)
+        self.assertIsNone(session.token)
+        driver.stop.assert_awaited_once()
 
-    async def test_viewer_needs_origin_token_and_exclusive_login(self):
-        session = self.session
-        session.sandbox = windows.EdgeSandbox()
-        session.token = "session"
-        session.page = login_page()
-        for origin, token, authenticated, viewer in [
-            ("https://wrong.test", "session", False, None), (main.ALLOWED_ORIGIN, "wrong", False, None),
-            (main.ALLOWED_ORIGIN, "session", True, None), (main.ALLOWED_ORIGIN, "session", False, object()),
-        ]:
-            socket = AsyncMock()
-            socket.headers = {"origin": origin}
-            socket.receive_text.return_value = token
-            session.sandbox.viewer = viewer
-            session.authenticated = authenticated
-            await main.edge_login(socket)
-            socket.send_json.assert_not_awaited()
-            socket.close.assert_awaited()
+    async def test_cancel_manual_login_stops_only_waiting_session(self):
+        self.enterContext(patch.object(windows.EdgeSandbox, "launch", AsyncMock()))
+        waiting = asyncio.Event()
+        async def wait_for_login(sandbox):
+            waiting.set()
+            await asyncio.Event().wait()
+        self.enterContext(patch.object(windows.EdgeSandbox, "wait_for_login", wait_for_login))
+        with patch.object(main, "async_playwright") as pw:
+            token = await self.session.start_login()
+            await asyncio.wait_for(waiting.wait(), 2)
+            sandbox, task = self.session.sandbox, self.session.startup_task
+            await asyncio.wait_for(main.encerrar(token), 2)
+            self.assertTrue(task.cancelled())
+            self.assertTrue(sandbox.done.is_set())
+            self.assertIsNone(self.session.token)
+            pw.assert_not_called()
 
-    async def test_fallback_sends_only_login_frames(self):
-        session = self.session
-        session.sandbox = windows.EdgeSandbox()
-        session.token = "local"
-        session.page = login_page()
-        session.page.screenshot = AsyncMock(return_value=b"jpeg")
+    async def test_no_login_video_even_with_valid_team_session(self):
+        self.session.token = "local"
+        self.session.sandbox = windows.EdgeSandbox()
+        self.session.page = login_page()
+        self.session.page.screenshot = AsyncMock()
         socket = AsyncMock()
         socket.headers = {"origin": main.ALLOWED_ORIGIN}
-        async def read():
-            if not session.sandbox.viewer:
-                return session.token
-            await asyncio.Event().wait()
-        socket.receive_text.side_effect = read
-        socket.send_bytes.side_effect = lambda data: setattr(session.page, "url", main.LICITACAO_URL)
-        with patch.object(video, "video_offer", AsyncMock(side_effect=TimeoutError)):
-            await asyncio.wait_for(main.edge_login(socket), 2)
-        socket.send_bytes.assert_awaited_once_with(b"jpeg")
-        self.assertIsNone(session.sandbox.viewer)
-
-    async def test_webrtc_loopback_renders_video(self):
-        self.enterContext(patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]))
-        socket = AsyncMock()
-        frames = asyncio.Queue()
-        sender = await video.video_offer(socket, frames)
-        receiver = RTCPeerConnection(RTCConfiguration(iceServers=[]))
-        try:
-            offer = socket.send_json.await_args.args[0]
-            await receiver.setRemoteDescription(RTCSessionDescription(**offer))
-            await receiver.setLocalDescription(await receiver.createAnswer())
-            await sender.setRemoteDescription(receiver.localDescription)
-            self.assertEqual(sender.getTransceivers()[0].currentDirection, "sendonly")
-            encoder = CodecContext.create("mjpeg", "w")
-            encoder.width, encoder.height, encoder.pix_fmt = 320, 240, "yuvj420p"
-            frame = VideoFrame(320, 240, "yuvj420p")
-            for plane in frame.planes:
-                plane.update(bytes(plane.buffer_size))
-            jpeg = bytes(encoder.encode(frame)[0])
-            track = receiver.getReceivers()[0].track
-            for _ in range(6):
-                await frames.put(jpeg)
-                await asyncio.sleep(0.08)
-            result = await asyncio.wait_for(track.recv(), 5)
-            self.assertEqual((result.width, result.height), (320, 240))
-        finally:
-            await asyncio.gather(sender.close(), receiver.close())
+        socket.receive_text.return_value = self.session.token
+        await main.edge_login(socket)
+        socket.close.assert_awaited_once_with(code=1008)
+        socket.accept.assert_not_awaited()
+        self.session.page.screenshot.assert_not_awaited()
+        socket.send_bytes.assert_not_awaited()

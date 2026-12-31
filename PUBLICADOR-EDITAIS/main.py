@@ -30,17 +30,14 @@ from docx.table import Table as WordTable
 from docx.text.hyperlink import Hyperlink as WordHyperlink
 from docx.text.paragraph import Paragraph as WordParagraph
 from docx.text.run import Run as WordRun
-from playwright.async_api import Error as PlaywrightError, Browser, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError, async_playwright
+from playwright.async_api import Browser, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError, async_playwright
 
 import publicador_sandbox as windows
 from publicador_acesso import TeamPassword, TooManyAttempts
-from publicador_video import HEIGHT, WIDTH, login_view, login_url
 
 
 BASE_DIR = Path(__file__).resolve().parent
 LOGIN_URL = "https://ecrie.com.br/Sistema/Default.aspx"
-ECRIE_STATE_VALUE = "25"
-ECRIE_CITY_VALUE = "saofrancisco"
 LICITACAO_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Gerenciar.aspx"
 LISTAGEM_URL = "https://ecrie.com.br/Sistema/Autenticado/Licitacoes/Listagem.aspx"
 ATTACHMENT_SELECT_ID = "cphConteudoPagina_ddlTipoLicitacaoAnexo"
@@ -83,8 +80,7 @@ async def prevent_session_cache(request, call_next):
 class BrowserSession:
     def __init__(self) -> None:
         self.sandbox: windows.EdgeSandbox | None = None
-        self.automatic = False
-        self.challenge = False
+        self.waiting_for_login = False
         self.starting = False
         self.startup_error: tuple[str, str] | None = None
         self.startup_task: asyncio.Task | None = None
@@ -105,7 +101,6 @@ class BrowserSession:
         self.creation_pending = False
         self.attachment_pending = False
         self.status_message = "Aguardando autenticação."
-        self.login_focus: dict[str, int | float | bool] | None = None
         self.last_activity = time.monotonic()
         self.lock = asyncio.Lock()
         self.cleanup_task: asyncio.Task | None = None
@@ -127,14 +122,12 @@ class BrowserSession:
         self.licitacao_id = None
         self.creation_pending = False
         self.attachment_pending = False
-        self.login_focus = None
 
         startup, self.startup_task = self.startup_task, None
         if startup and startup is not asyncio.current_task():
             startup.cancel()
             await asyncio.gather(startup, return_exceptions=True)
-        self.automatic = False
-        self.challenge = False
+        self.waiting_for_login = False
         self.starting = False
         self.startup_error = None
         if self.browser:
@@ -264,13 +257,17 @@ class BrowserSession:
 
     @staticmethod
     def _is_authenticated_url(url: str) -> bool:
-        parsed = urlparse(url)
-        hostname = (parsed.hostname or "").casefold()
-        return (
-            parsed.scheme == "https"
-            and (hostname == "ecrie.com.br" or hostname.endswith(".ecrie.com.br"))
-            and parsed.path.casefold().startswith("/sistema/autenticado/")
-        )
+        try:
+            parsed = urlparse(url)
+            hostname = (parsed.hostname or "").casefold()
+            return (
+                parsed.scheme == "https" and parsed.port in (None, 443)
+                and parsed.username is None and parsed.password is None
+                and (hostname == "ecrie.com.br" or hostname.endswith(".ecrie.com.br"))
+                and parsed.path.casefold().startswith("/sistema/autenticado/")
+            )
+        except (ValueError, AttributeError):
+            return False
 
     async def _read_cdp_targets(self) -> list[dict]:
         if not self.cdp_port:
@@ -309,7 +306,9 @@ class BrowserSession:
             "O Chromium abriu, mas não disponibilizou a janela do eCrie pela interface local de depuração."
         )
 
-    async def _connect_automation(self, endpoint=None) -> None:
+    async def _connect_automation(self, authenticated_url: str, *, endpoint=None) -> None:
+        if not self._is_authenticated_url(authenticated_url):
+            raise RuntimeError("Aguardando o acesso autenticado ao eCrie.")
         if self.page and not self.page.is_closed():
             return
         if not endpoint and not self.cdp_port:
@@ -321,47 +320,18 @@ class BrowserSession:
                 endpoint or f"http://127.0.0.1:{self.cdp_port}",
                 timeout=15000,
             )
-            if endpoint:
-                self.playwright = playwright
-                self.browser = browser
-                for _ in range(50):
-                    pages = [p for ctx in browser.contexts for p in ctx.pages if login_url(p.url)]
-                    if pages:
-                        self.page = pages[0]
-                        self.context = self.page.context
-                        self.page.set_default_timeout(20000)
-                        await self.page.set_viewport_size({"width": WIDTH, "height": HEIGHT})
-                        return
-                    await asyncio.sleep(0.2)
-                raise windows.SandboxError("O Edge abriu, mas a tela de acesso do eCrie não foi encontrada.")
-            contexts = browser.contexts
-            if not contexts:
-                raise RuntimeError("O Chromium não apresentou um contexto de navegação.")
-
-            context = contexts[0]
-            pages = context.pages
-            page = next(
-                (candidate for candidate in pages if self._is_authenticated_url(candidate.url)),
-                None,
-            )
-            if page is None:
-                page = next(
-                    (
-                        candidate for candidate in pages
-                        if (
-                            (urlparse(candidate.url).hostname or "").casefold() == "ecrie.com.br"
-                            or (urlparse(candidate.url).hostname or "").casefold().endswith(".ecrie.com.br")
-                        )
-                    ),
-                    None,
-                )
-            if page is None:
-                raise RuntimeError("A aba do eCrie não foi encontrada no Chromium.")
-
+            # Recheck after attaching. A redirect or logout can occur between observations.
+            host = urlparse(authenticated_url).hostname
+            pages = [p for ctx in browser.contexts for p in ctx.pages
+                     if not p.is_closed() and self._is_authenticated_url(p.url)
+                     and urlparse(p.url).hostname == host]
+            if not pages:
+                raise RuntimeError("A aba autenticada do eCrie não está mais disponível.")
+            page = next((p for p in pages if p.url == authenticated_url), pages[0])
             page.set_default_timeout(20000)
             self.playwright = playwright
             self.browser = browser
-            self.context = context
+            self.context = page.context
             self.page = page
         except BaseException:
             try:
@@ -370,179 +340,30 @@ class BrowserSession:
                 pass
             raise
 
-    async def _select_login_location(self) -> None:
-        if not self.page or self.page.is_closed():
-            raise RuntimeError("A aba do eCrie não está disponível para selecionar o município.")
-
-        estado = self.page.locator("#ddlEstados")
-        cidade = self.page.locator("#ddlCidades")
-        await estado.wait_for(state="visible", timeout=30000)
-
-        estado_atual = await estado.input_value()
-        if estado_atual != ECRIE_STATE_VALUE:
-            async with self.page.expect_navigation(
-                wait_until="domcontentloaded",
-                timeout=30000,
-            ):
-                await estado.select_option(value=ECRIE_STATE_VALUE)
-
-        await self.page.wait_for_function(
-            """() => {
-                const select = document.querySelector("#ddlCidades");
-                return select && Array.from(select.options).some(
-                    option => option.value === "saofrancisco"
-                );
-            }""",
-            timeout=30000,
-        )
-
-        cidade_atual = await cidade.input_value()
-        if cidade_atual != ECRIE_CITY_VALUE:
-            async with self.page.expect_navigation(
-                wait_until="domcontentloaded",
-                timeout=30000,
-            ):
-                await cidade.select_option(value=ECRIE_CITY_VALUE)
-
-        usuario = self.page.locator(
-            'input[id$="txtUsuario"], input[name$="txtUsuario"]'
-        ).first
-        senha = self.page.locator(
-            'input[id$="txtPalavra"], input[name$="txtPalavra"]'
-        ).first
-
-        try:
-            await usuario.wait_for(state="visible", timeout=30000)
-            await senha.wait_for(state="visible", timeout=30000)
-        except PlaywrightTimeoutError as exc:
-            diagnostico = await self.page.evaluate("""() => ({
-                url: location.href,
-                titulo: document.title,
-                estados: document.querySelector("#ddlEstados")?.value || "",
-                cidades: document.querySelector("#ddlCidades")?.value || "",
-                inputs: Array.from(document.querySelectorAll("input")).map(el => ({
-                    type: el.type,
-                    id: el.id,
-                    name: el.name,
-                    visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
-                })),
-                iframes: Array.from(document.querySelectorAll("iframe")).map(el => ({
-                    src: el.src,
-                    title: el.title
-                }))
-            })""")
-            print(
-                f"[PUBLICADOR] Login não apareceu após selecionar estado/cidade: {diagnostico}",
-                flush=True,
-            )
-            raise RuntimeError(
-                "São Paulo e São Francisco foram selecionados, mas os campos de login "
-                "não apareceram. Consulte o diagnóstico nos logs do backend."
-            ) from exc
-
-        print(
-            f"[PUBLICADOR] Localidade selecionada automaticamente: "
-            f"São Paulo ({ECRIE_STATE_VALUE}) / São Francisco ({ECRIE_CITY_VALUE}).",
-            flush=True,
-        )
-
-    async def _wait_cloudflare(self, *, before_location=False):
-        # Wait for the portal's own verification. Never click or solve the widget.
-        began = time.monotonic()
-        try:
-            while True:
-                if not login_url(self.page.url):
-                    raise windows.SandboxError("A página de acesso do eCrie mudou.")
-                try:
-                    state = await self.page.evaluate("""before => {
-                        if (before && document.querySelector('#ddlEstados')) return 'ready';
-                        const response = document.querySelector('[name="cf-turnstile-response"]');
-                        if (response?.value) return 'ready';
-                        const widget = document.querySelector(
-                            '.cf-turnstile, #challenge-running, #challenge-stage, #challenge-form, ' +
-                            'iframe[src*="challenges.cloudflare.com"], iframe[title*="Cloudflare" i]');
-                        if (widget || response || document.querySelector('[id^="cf-chl-widget-"]'))
-                            return 'pending';
-                        return 'absent';
-                    }""", before_location)
-                except PlaywrightError:
-                    if self.page.is_closed():
-                        raise
-                    state = "loading"
-                elapsed = time.monotonic() - began
-                if state == "ready" or (state == "absent" and elapsed >= 2):
-                    return
-                if state == "pending" and elapsed >= 7:
-                    self.challenge = True
-                    self.status_message = "Conclua a verificação do Cloudflare na janela abaixo."
-                await asyncio.sleep(0.4)
-        finally:
-            self.challenge = False
-            self.status_message = "Conectando ao eCrie…"
-
-    async def _automatic_login(self, user, password):
-        try:
-            async with asyncio.timeout(300):
-                await self._wait_cloudflare(before_location=True)
-                await self._select_login_location()
-                await self._wait_cloudflare()
-                # Resolve and validate all controls in the same document, after video stops.
-                button = await self.page.evaluate_handle("""([user, password, state, city]) => {
-                    const field = id => document.querySelector('input[id$="' + id + '"],input[name$="' + id + '"]');
-                    const login = field('txtUsuario'), secret = field('txtPalavra');
-                    const form = login?.form;
-                    if (location.origin !== 'https://ecrie.com.br' ||
-                        !['/sistema/', '/sistema/default.aspx'].includes(location.pathname.toLowerCase()) ||
-                        document.querySelector('#ddlEstados')?.value !== state ||
-                        document.querySelector('#ddlCidades')?.value !== city ||
-                        !form || form !== secret?.form || secret.type !== 'password' ||
-                        form.method !== 'post' || new URL(form.action).origin !== location.origin)
-                        throw Error('Unexpected login form');
-                    const submit = [...form.querySelectorAll('button,input[type=submit],input[type=button],a')]
-                        .find(el => el.getClientRects().length && !el.disabled &&
-                            /^(acessar|entrar|login)$/i.test((el.value || el.textContent).trim()) &&
-                            !el.hasAttribute('formaction'));
-                    if (!submit) throw Error('Missing login button');
-                    for (const [input, value] of [[login,user],[secret,password]]) {
-                        input.value = value;
-                        input.dispatchEvent(new Event('input', {bubbles:true}));
-                        input.dispatchEvent(new Event('change', {bubbles:true}));
-                    }
-                    return submit;
-                }""", [user, password, ECRIE_STATE_VALUE, ECRIE_CITY_VALUE])
-                await button.as_element().click(timeout=10000)
-                await self.page.wait_for_url(self._is_authenticated_url, timeout=25000,
-                                             wait_until="domcontentloaded")
-                self.status_message = "Acesso conectado ao eCrie."
-        except TimeoutError:
-            raise windows.SandboxError("Tempo esgotado na verificação do eCrie. Inicie outra sessão.") from None
-        except (PlaywrightError, RuntimeError):
-            raise windows.SandboxError("Acesso não confirmado. Confira o portal e as credenciais do eCrie na API.") from None
-
     async def _open_sandbox(self):
+        error = "Não foi possível abrir a Área Restrita. Confira o conector no servidor."
         try:
-            user = os.getenv("PUBLICADOR_ECRIE_USER", "").strip()
-            password = os.getenv("PUBLICADOR_ECRIE_PASSWORD", "")
-            self.automatic = bool(user or password or os.getenv("PUBLICADOR_WINDOWS_USER"))
-            if self.automatic and not (user and password):
-                raise windows.SandboxError("Configure usuário e senha do eCrie na API.")
             async with asyncio.timeout(windows.LOGIN_TIMEOUT):
                 await windows.ensure_connector()
-                endpoint = await self.sandbox.launch()
-                self.status_message = "Conectando ao Edge da Área Restrita…"
-                await self._connect_automation(endpoint)
-            if user:
-                await self._automatic_login(user, password)
-            else:
-                self.status_message = "Selecionando São Paulo e São Francisco…"
-                try:
-                    await asyncio.wait_for(self._select_login_location(), 18)
-                except (TimeoutError, PlaywrightTimeoutError, RuntimeError):
-                    if not self.page or self.page.is_closed() or not login_url(self.page.url):
-                        raise
-                    self.status_message = "Confira o estado e o município e faça o login no eCrie."
-                else:
-                    self.status_message = "Faça o login e conclua a verificação no eCrie."
+                await self.sandbox.launch()
+            self.waiting_for_login = True
+            self.status_message = (
+                "No Edge da Área Restrita do servidor Windows, selecione São Paulo e São Francisco, "
+                "faça o login e conclua a verificação do eCrie. Esta página continuará automaticamente."
+            )
+            try:
+                async with asyncio.timeout(15 * 60):
+                    area = await self.sandbox.wait_for_login()
+            except TimeoutError:
+                raise windows.SandboxError("O prazo de 15 minutos para entrar no eCrie terminou. Inicie outro acesso.") from None
+            finally:
+                self.waiting_for_login = False
+            if not self._is_authenticated_url(area):
+                raise windows.SandboxError("O Edge não confirmou o acesso ao eCrie.")
+            self.status_message = "Acesso identificado. Conectando à aba autenticada…"
+            error = "Não foi possível conectar à aba autenticada do eCrie. Inicie outro acesso."
+            endpoint = await self.sandbox.open_relay()
+            await self._connect_automation(area, endpoint=endpoint)
             self.touch()
             self.starting = False
             return
@@ -552,7 +373,6 @@ class BrowserSession:
             error = "Tempo esgotado ao abrir o Edge. Confira o conector e o WebSocket da API."
         except Exception as exc:
             print(f"[PUBLICADOR] Falha na Área Restrita: {type(exc).__name__}", flush=True)
-            error = "Não foi possível abrir a Área Restrita. Confira o conector no servidor."
         async with self.lock:
             if self.startup_task is asyncio.current_task() and self.token:
                 token = self.token
@@ -627,16 +447,7 @@ class BrowserSession:
             start_new_session=True,
         )
         await self._wait_for_chromium()
-        await self._connect_automation()
-        await self._select_login_location()
-        self.login_focus = await self._measure_login_focus()
-        print(
-            "[PUBLICADOR] RECORTE_LOGIN "
-            + json.dumps(self.login_focus or {}, ensure_ascii=False),
-            flush=True,
-        )
-
-        self.status_message = "Aguardando autenticação no eCrie."
+        self.status_message = "Selecione São Paulo e São Francisco e faça o login no eCrie."
         self.authenticated = False
         self.licitacao_id = None
         self.creation_pending = False
@@ -644,117 +455,6 @@ class BrowserSession:
         self.touch()
         self.cleanup_task = asyncio.create_task(self._watch_idle(self.token))
         return self.token
-
-    async def _measure_login_focus(self) -> dict[str, int | float | bool] | None:
-        if not self.page or self.page.is_closed():
-            return None
-        last_focus = None
-        for _ in range(12):
-            try:
-                focus = await self.page.evaluate("""() => {
-                    const visible = (element) => {
-                        const rect = element.getBoundingClientRect();
-                        const style = getComputedStyle(element);
-                        return rect.width > 2 && rect.height > 2 &&
-                            style.display !== "none" &&
-                            style.visibility !== "hidden" &&
-                            Number(style.opacity) !== 0;
-                    };
-
-                    const fields = Array.from(document.querySelectorAll(
-                        'input[id$="txtUsuario"], input[name$="txtUsuario"], ' +
-                        'input[id$="txtPalavra"], input[name$="txtPalavra"]'
-                    )).filter(visible);
-                    if (fields.length < 2) return null;
-
-                    const challenges = Array.from(document.querySelectorAll(
-                        'iframe, .cf-turnstile, .g-recaptcha, [data-sitekey], ' +
-                        '[id*="captcha" i], [class*="captcha" i], [id*="turnstile" i]'
-                    )).filter((element) => {
-                        const identity = [
-                            element.getAttribute("src") || "",
-                            element.getAttribute("title") || "",
-                            element.getAttribute("id") || "",
-                            element.getAttribute("class") || "",
-                            element.getAttribute("aria-label") || ""
-                        ].join(" ").toLowerCase();
-                        return visible(element) &&
-                            /cloudflare|turnstile|recaptcha|re-captcha|captcha|cf-chl|challenge/.test(identity);
-                    });
-
-                    const submit = Array.from(document.querySelectorAll(
-                        'input[type="submit"], button'
-                    )).filter((element) => {
-                        const label = (
-                            element.value || element.textContent || ""
-                        ).trim().toLowerCase();
-                        return visible(element) &&
-                            /acessar|entrar|login/.test(label);
-                    }).slice(0, 1);
-
-                    const branding = Array.from(document.querySelectorAll(
-                        'img, svg, [role="img"], [class*="logo" i], [id*="logo" i], ' +
-                        '[class*="brasao" i], [id*="brasao" i]'
-                    )).filter((element) => {
-                        const rect = element.getBoundingClientRect();
-                        return visible(element) && rect.left < 620 && rect.top < 420;
-                    });
-
-                    const elements = Array.from(new Set([
-                        ...branding,
-                        ...fields,
-                        ...challenges,
-                        ...submit
-                    ]));
-
-                    const rects = elements.map((element) => element.getBoundingClientRect());
-                    const top = Math.min(...rects.map((r) => r.top));
-                    const bottom = Math.max(...rects.map((r) => r.bottom));
-
-                    const loginInput = fields[0];
-                    let whiteContainer = loginInput.parentElement;
-                    while (whiteContainer && whiteContainer !== document.body) {
-                        const rect = whiteContainer.getBoundingClientRect();
-                        if (rect.width >= 380 && rect.width <= 600) {
-                            break;
-                        }
-                        whiteContainer = whiteContainer.parentElement;
-                    }
-                    const whiteColumnRight = whiteContainer && whiteContainer !== document.body
-                        ? Math.floor(whiteContainer.getBoundingClientRect().right) + 50
-                        : 470;
-
-                    const chromeBarHeight = window.outerHeight - window.innerHeight;
-                    const offsetY = chromeBarHeight > 0 ? chromeBarHeight : 82;
-
-                    const x = 0;
-                    const y = Math.max(0, Math.floor(offsetY + top - 28));
-                    const width = whiteColumnRight;
-
-                    const extraBottomForCloudflare = challenges.length > 0 ? 45 : 135;
-                    const targetBottom = offsetY + bottom + extraBottomForCloudflare;
-                    const height = Math.max(1, Math.min(900 - y, Math.ceil(targetBottom - y)));
-
-                    return {
-                        x,
-                        y,
-                        width,
-                        height,
-                        has_challenge: challenges.length > 0,
-                        has_branding: branding.length > 0,
-                        field_count: fields.length,
-                        challenge_count: challenges.length,
-                        branding_count: branding.length
-                    };
-                }""")
-            except Exception:
-                return last_focus
-            if focus:
-                last_focus = focus
-                if focus.get("has_challenge") and focus.get("has_branding"):
-                    return focus
-            await asyncio.sleep(0.5)
-        return last_focus
 
     async def _watch_idle(self, session_token: str) -> None:
         try:
@@ -816,15 +516,15 @@ class BrowserSession:
             )
             if not authenticated_target:
                 self.authenticated = False
-                self.status_message = "Aguardando autenticação no eCrie."
+                self.status_message = "Selecione São Paulo e São Francisco e faça o login no eCrie."
                 return False
 
             try:
-                await self._connect_automation()
+                await self._connect_automation(authenticated_target["url"])
             except Exception as exc:
                 self.authenticated = False
                 self.status_message = "O acesso foi realizado, mas não foi possível concluir a conexão. Tente novamente ou contate o suporte."
-                print(f"[PUBLICADOR] Falha ao conectar ao Chromium via CDP após login: {exc}", flush=True)
+                print(f"[PUBLICADOR] Falha ao conectar ao Chromium após login: {type(exc).__name__}", flush=True)
                 return False
 
         if not self.page or self.page.is_closed():
@@ -2253,7 +1953,7 @@ async def _pesquisar_lista_licitacoes(
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "service": "publicador-editais", "sandbox": windows.enabled(),
-            "commit": DEPLOYED_COMMIT}
+            "login": "windows" if windows.enabled() else "remote", "commit": DEPLOYED_COMMIT}
 
 
 @app.post("/api/iniciar")
@@ -2292,7 +1992,6 @@ async def iniciar(origin: str | None = Header(default=None), x_publicador_acesso
                 "token": token,
                 "message": session.status_message,
                 "viewer": "sandbox" if session.sandbox else "remote",
-                "focus": session.login_focus,
             }
         except Exception as exc:
             await session.close()
@@ -2314,20 +2013,15 @@ async def status(x_publicador_token: str | None = Header(default=None)):
         if time.monotonic() - session.last_activity > SESSION_IDLE_SECONDS:
             await session.close()
             raise HTTPException(status_code=401, detail="Sessão encerrada por inatividade.")
-        was_authenticated = session.authenticated
         authenticated = await session.refresh_authentication()
         if session.sandbox and not session.starting and not authenticated:
-            if (session.sandbox.done.is_set() or was_authenticated
-                    or not session.page or session.page.is_closed() or not session.browser
-                    or not session.browser.is_connected() or not login_url(session.page.url)):
-                message = "A sessão do Edge foi encerrada ou expirou. Inicie outro acesso."
-                await session.close()
-                raise HTTPException(status_code=410, detail=message)
+            await session.close()
+            raise HTTPException(status_code=410, detail="A sessão do Edge foi encerrada ou expirou. Inicie outro acesso.")
         return {
             "authenticated": authenticated,
             "starting": session.starting,
-            "challenge": session.challenge,
-            "show_viewer": session.challenge or (not session.automatic and not session.starting and not authenticated),
+            "waiting_for_login": session.waiting_for_login,
+            "show_viewer": False,
             "message": session.status_message,
             "licitacao_id": session.licitacao_id,
         }
@@ -2337,35 +2031,22 @@ async def status(x_publicador_token: str | None = Header(default=None)):
 async def edge_agent(websocket: WebSocket):
     sandbox = session.sandbox
     if sandbox is None:
-        await websocket.close(code=1008)
+        await windows.close_socket(websocket, code=1008)
         return
     await sandbox.accept(websocket)
 
 
 @app.websocket("/api/sandbox/login")
 async def edge_login(websocket: WebSocket):
-    await login_view(websocket, session, ALLOWED_ORIGIN)
-
-
-@app.get("/api/foco-login")
-async def foco_login(x_publicador_token: str | None = Header(default=None)):
-    if not session.authorized(x_publicador_token):
-        raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
-    async with session.lock:
-        if session.sandbox or not session.authorized(x_publicador_token):
-            raise HTTPException(status_code=403, detail="Enquadramento indisponível.")
-        focus = await session._measure_login_focus()
-        if focus:
-            session.login_focus = focus
-            session.touch()
-        return {"focus": focus}
+    # Do not expose the server login to a remote browser, including older clients.
+    await windows.close_socket(websocket, code=1008)
 
 
 @app.websocket("/api/remote/{token}")
 async def remote_view(websocket: WebSocket, token: str):
     origin = websocket.headers.get("origin")
     if origin != ALLOWED_ORIGIN or not session.authorized(token) or not session.vnc_port:
-        await websocket.close(code=1008)
+        await windows.close_socket(websocket, code=1008)
         return
     await websocket.accept()
     session.touch()
@@ -2411,10 +2092,7 @@ async def remote_view(websocket: WebSocket, token: str):
                 await writer.wait_closed()
             except Exception:
                 pass
-        try:
-            await websocket.close()
-        except Exception:
-            pass
+        await windows.close_socket(websocket)
 
 
 @app.post("/api/analisar-pdf")
