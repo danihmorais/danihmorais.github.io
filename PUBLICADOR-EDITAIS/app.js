@@ -13,7 +13,10 @@ const state = { sandbox: false, edge: null, pollingToken: null, token: null, aut
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (state.token) headers.set("X-Publicador-Token", state.token);
-  const response = await fetch(API_BASE + path, { ...options, headers });
+  const url = new URL(API_BASE + path, window.location.href);
+  // Avoid reusing an older cached error. Never put the session token in a URL.
+  if (!options.method || options.method === "GET") url.searchParams.set("_", crypto.randomUUID());
+  const response = await fetch(url, { ...options, headers, cache: "no-store" });
   let body = {};
   try { body = await response.json(); } catch {}
   if (!response.ok) {
