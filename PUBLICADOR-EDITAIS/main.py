@@ -53,6 +53,33 @@ SESSION_IDLE_SECONDS = 30 * 60
 app = FastAPI(title="Publicador de Editais", docs_url=None, redoc_url=None)
 
 
+def _deployed_commit():
+    # Capture at import so a subsequent checkout cannot change a running worker's version.
+    if not (BASE_DIR.parent / ".git").exists():
+        return None
+    try:
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "--verify", "HEAD"], cwd=BASE_DIR.parent,
+            stderr=subprocess.DEVNULL, text=True, timeout=2,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None
+
+
+DEPLOYED_COMMIT = _deployed_commit()
+
+
+@app.middleware("http")
+async def prevent_session_cache(request, call_next):
+    response = await call_next(request)
+    # Include HTTPException responses (especially cacheable 410 startup failures).
+    response.headers["Cache-Control"] = "private, no-store"
+    if DEPLOYED_COMMIT:
+        response.headers["X-Publicador-Commit"] = DEPLOYED_COMMIT
+    return response
+
+
 class BrowserSession:
     def __init__(self) -> None:
         self.sandbox: windows.EdgeSandbox | None = None
@@ -2225,7 +2252,8 @@ async def _pesquisar_lista_licitacoes(
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "service": "publicador-editais", "sandbox": windows.enabled()}
+    return {"status": "ok", "service": "publicador-editais", "sandbox": windows.enabled(),
+            "commit": DEPLOYED_COMMIT}
 
 
 @app.post("/api/iniciar")
