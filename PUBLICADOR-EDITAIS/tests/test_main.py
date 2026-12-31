@@ -12,8 +12,6 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from main import (
     BrowserSession,
-    ECRIE_CITY_VALUE,
-    ECRIE_STATE_VALUE,
     _id_por_titulo_em_linhas,
     _confirmacao_gravacao,
     _avaliar_resultado_anexo,
@@ -418,10 +416,6 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
             BrowserSession._is_authenticated_url("https://example.com/Sistema/Autenticado/")
         )
 
-    def test_ecrie_location_values_are_configured(self):
-        self.assertEqual(ECRIE_STATE_VALUE, "25")
-        self.assertEqual(ECRIE_CITY_VALUE, "saofrancisco")
-
     def test_management_url_uses_the_created_ecrie_id(self):
         self.assertEqual(
             _url_gerenciar("69571"),
@@ -594,37 +588,6 @@ class PublicadorAsyncTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaisesRegex(RuntimeError, "postback de anexos"):
             await _abrir_painel_anexo(page)
-
-    async def test_login_focus_measurement_includes_branding_and_captcha(self):
-        page = Mock()
-        page.is_closed.return_value = False
-        page.evaluate = AsyncMock(return_value={
-            "x": 320,
-            "y": 180,
-            "width": 610,
-            "height": 520,
-            "has_challenge": True,
-            "has_branding": True,
-            "field_count": 2,
-            "challenge_count": 1,
-            "branding_count": 1,
-        })
-        session = BrowserSession()
-        session.page = page
-
-        result = await session._measure_login_focus()
-
-        self.assertEqual(result["width"], 610)
-        self.assertTrue(result["has_branding"])
-        self.assertTrue(result["has_challenge"])
-        script = page.evaluate.await_args.args[0]
-        self.assertIn('img, svg, [role="img"]', script)
-        self.assertIn('[class*="brasao" i]', script)
-        self.assertIn('[id*="brasao" i]', script)
-        self.assertIn("recaptcha", script)
-        self.assertIn("Math.floor(whiteContainer.getBoundingClientRect().right) + 50", script)
-        self.assertIn('input[id$="txtUsuario"]', script)
-        self.assertIn('input[id$="txtPalavra"]', script)
 
 
 if __name__ == "__main__":

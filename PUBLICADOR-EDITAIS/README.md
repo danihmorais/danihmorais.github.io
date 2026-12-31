@@ -2,10 +2,10 @@
 
 O [Publicador de Editais](https://danihmorais.github.io/PUBLICADOR-EDITAIS/) usa o backend FastAPI do repositório em `/publicador-api`. A equipe acessa a página sem instalar programas ou extensões. Há duas opções de navegador no servidor.
 
-- **Windows Sandbox** abre o Microsoft Edge em uma Área Restrita nova. A página mostra apenas a aba de acesso do eCrie.
+- **Windows Sandbox** abre o Microsoft Edge em uma Área Restrita nova. O operador precisa ter acesso à janela do Edge na sessão Windows do servidor.
 - **Ubuntu** é o padrão enquanto o Sandbox estiver desativado. Usa Chromium ou Chrome, Xvfb e noVNC.
 
-Nos dois modos, o Playwright seleciona São Paulo e São Francisco. No modo manual, o usuário digita as credenciais e conclui a verificação de segurança. O Publicador só libera o cadastro quando detecta o acesso autenticado. A escolha do navegador não garante a aprovação da verificação pelo portal.
+Nos dois modos, o operador seleciona São Paulo e São Francisco, digita as credenciais e conclui a verificação de segurança. O Playwright só se conecta depois que o eCrie abre a área autenticada. O Publicador só libera o cadastro quando detecta o acesso autenticado. A escolha do navegador não garante a aprovação da verificação pelo portal.
 
 ## Ativar o Windows Sandbox no servidor
 
@@ -40,7 +40,7 @@ A API envia pedidos de verificação, início e parada por arquivos temporários
 
 ### Senha da equipe
 
-Com o Sandbox ativado, o administrador pode cadastrar uma senha alternativa para iniciar o Publicador. A chave original continua válida. Sem as credenciais padrão, cada operador também faz login no eCrie. Prefira uma frase longa e exclusiva do Publicador. Não reutilize senhas pessoais ou de outros sistemas.
+Com o Sandbox ativado, o administrador pode cadastrar uma senha alternativa para iniciar o Publicador. A chave original continua válida. Cada operador também faz login no eCrie diretamente no servidor. Prefira uma frase longa e exclusiva do Publicador. Não reutilize senhas pessoais ou de outros sistemas.
 
 Após o deploy, abra outra janela do PowerShell na conta Windows do servidor. Com a API em execução, use o comando abaixo para cadastrar ou trocar a senha. O exemplo usa o Ubuntu com o usuário `daniel`, o mesmo do serviço.
 
@@ -60,31 +60,21 @@ As alterações valem para novos acessos, sem reiniciar a API ou interromper a s
 
 O Ubuntu guarda um verificador scrypt com salt aleatório em `~/.local/state/publicador/senha-equipe`, com permissão 600, fora do projeto e da pasta compartilhada. Evite registrar o cabeçalho `X-Publicador-Acesso` no proxy. Após cinco falhas em um minuto, a API limita novas verificações da senha para toda a equipe. A chave original permanece disponível, respeitando a ocupação da sessão e o intervalo de abertura.
 
-### Acesso automático pelo Windows e pelo eCrie
+### Login no Edge do servidor
 
-Depois de cadastrar a senha da equipe, mantenha a URL e a chave em `/etc/publicador-sandbox.env` e adicione as duas variáveis abaixo com `sudoedit /etc/publicador-sandbox.env`. Use um arquivo privado com permissão 600, fora do repositório. Todos os operadores autorizados, incluindo quem utiliza a chave administrativa, poderão usar a conta configurada.
+Mantenha a URL e a chave do Sandbox em `/etc/publicador-sandbox.env`. A API ignora `PUBLICADOR_ECRIE_USER` e `PUBLICADOR_ECRIE_PASSWORD`. Remova essas duas variáveis se ainda estiverem configuradas. O canal local `conector-v1` também dispensa SSH e as credenciais do Windows. O acesso legado só é selecionado se o diretório do canal estiver ausente.
 
-```dotenv
-PUBLICADOR_ECRIE_USER='usuario do portal'
-PUBLICADOR_ECRIE_PASSWORD='senha do portal'
-```
+Para atualizar uma instalação que já usa o conector local, atualize o repositório e execute `sudo systemctl restart python-api.service` quando o serviço estiver livre. Em `/publicador-api/api/health`, confira `"sandbox":true` e `"login":"windows"`. O auxiliar do Edge é compilado dentro de cada Sandbox. Esta mudança dispensa reinstalar a tarefa do Windows.
 
-Na migração remova `PUBLICADOR_WINDOWS_HOST`, `PUBLICADOR_WINDOWS_USER` e `PUBLICADOR_WINDOWS_PASSWORD`. O canal local dispensa senha do Windows, SSH, sshpass e o arquivo interop. O fluxo legado só é selecionado se o diretório do canal estiver ausente. Para voltar ao conector legado, pare a tarefa sem sessão ativa, renomeie a pasta `conector-v1` e execute `conectar.sh` pelo WSL da conta Windows.
+Digite a senha da equipe no Publicador. Mantenha essa página aberta. Quando a Área Restrita abrir no servidor Windows, use **o Edge dessa janela** para entrar no eCrie. Uma sessão aberta em outro navegador não será usada. Há 15 minutos para concluir o login a partir da conexão do auxiliar. Se o Cloudflare solicitar verificação, siga as instruções no próprio Edge. Em caso de falha, tente novamente nessa janela ou encerre a sessão no Publicador para liberar o servidor.
 
-Se o ambiente mudou, execute `sudo systemctl restart python-api.service` quando o serviço estiver livre. Informe a senha da equipe e pressione Enter. A API confirma a comunicação, abre o Edge, seleciona o município e aguarda o Turnstile. Se a verificação ficar pendente por sete segundos, resolva o desafio na tela. A transmissão é interrompida antes de preencher os dados. A API envia o formulário uma vez e exige a confirmação de acesso do portal. Para usar credenciais individuais, remova as duas variáveis do eCrie e reinicie o serviço.
-
-### Se a verificação falhar
-
-- **Reconectar vídeo** retoma a transmissão da mesma página se o WebSocket cair. A desconexão da tela, por si só, mantém a sessão do Edge.
-- **Recarregar verificação** fica disponível durante a verificação do acesso automático. Ao clicar, você solicita uma nova página de login no mesmo Sandbox. A API seleciona o município novamente. Essa ação só está disponível antes do envio das credenciais e mantém o prazo total de cinco minutos.
-- Quando o Turnstile fornece um código de erro no console, o Publicador mostra o código e uma orientação. O log de verificação registra apenas os seis algarismos. Consulte os [códigos do Turnstile](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/).
-- A aprovação depende do portal e do Cloudflare. O [Cloudflare não oferece suporte ao Playwright para resolver desafios em produção](https://developers.cloudflare.com/cloudflare-challenges/reference/supported-browsers/). Se o problema persistir, acesse o eCrie diretamente em um navegador compatível. A sessão externa é independente. Encerre o acesso no Publicador para liberar o servidor.
+Ao detectar a entrada, o Publicador carrega as opções do eCrie automaticamente. Volte à página do Publicador e deixe o Edge aberto sem navegar nele até encerrar a sessão.
 
 ### Rede e ciclo de vida da sessão
 
-- Use HTTPS com certificado válido para o Edge e os clientes. O proxy deve encaminhar os upgrades de WebSocket nas rotas `/publicador-api/api/sandbox/edge` e `/publicador-api/api/sandbox/login`, preservar `Authorization` e `Origin` quando enviados e permitir conexões longas. O convidado precisa alcançar o eCrie e a própria API. Evite registro de cabeçalhos, mensagens, imagens e dados digitados no proxy.
+- Use HTTPS com certificado válido para o Edge e os clientes. O proxy deve encaminhar os upgrades de WebSocket na rota `/publicador-api/api/sandbox/edge`, preservar `Authorization` e `Origin` quando enviados e permitir conexões longas. O convidado precisa alcançar o eCrie e a própria API. Evite registro de cabeçalhos, mensagens, imagens e dados digitados no proxy.
 - A sessão recebe um identificador aleatório. O servidor mapeia apenas sua subpasta temporária em `C:\Publicador` como leitura, desabilita vGPU e redirecionamentos de áudio de entrada, câmera, impressora e área de transferência. O `LogonCommand` compila o auxiliar com o .NET Framework dentro do convidado. O Edge usa um perfil temporário e se comunica localmente com o auxiliar. Este abre uma conexão WSS de saída com uma credencial exclusiva. Os dois pontos de depuração ficam em loopback. Não é preciso abrir portas de depuração no firewall.
-- A tela de login usa WebRTC sem servidores externos de sinalização, STUN ou TURN. Enquanto o vídeo estiver indisponível, os quadros seguem pelo WebSocket autenticado. A API processa transitoriamente os comandos de teclado e mouse. O visualizador permite um único operador e se desliga ao sair da página de login. O mesmo Edge continua disponível para o cadastro e os anexos.
+- Durante o login, o auxiliar consulta localmente `/json/list` do Edge e aguarda duas leituras consecutivas de uma aba em `https://ecrie.com.br/Sistema/Autenticado/` ou subdomínio autorizado do eCrie. Nesse período, ele responde ao pedido de status com `waiting`. Ao confirmar, informa apenas o endereço base da área autenticada, sem parâmetros nem lista de abas. Só então a API abre o canal de automação local e inicia o Playwright. Ele confere novamente a aba antes de usá-la. A detecção usa a URL. Se o portal mudar a rota de destino, será necessário atualizar o auxiliar e a API.
 - **Encerrar sessão** cancela a inicialização ou fecha a sessão em andamento. O servidor também encerra por inatividade após 30 minutos. O comando de parada usa somente o identificador criado para aquela sessão. Se a conexão com o Windows for interrompida, verifique se a Área Restrita ficou aberta antes de iniciar novamente.
 - Para voltar ao Ubuntu, encerre a sessão, pare e desative a tarefa PublicadorConector, execute `bash PUBLICADOR-EDITAIS/sandbox/configurar.sh desativar` na raiz do repositório e reinicie `python-api.service` quando estiver livre. Isso remove a configuração criada pelo script. O modo Ubuntu requer os componentes abaixo.
 
@@ -117,7 +107,7 @@ Use o caminho real retornado pelo comando `command -v`. Instale as dependências
     python -m pip install -r PUBLICADOR-EDITAIS/requirements.txt
     sudo systemctl restart python-api.service
 
-Não é necessário executar `python -m playwright install chromium` para iniciar o navegador deste teste. O Playwright usa CDP para a seleção de localidade e as operações após o login.
+Não é necessário executar `python -m playwright install chromium` para iniciar o navegador deste teste. A API usa a lista local de abas para detectar a área autenticada. O Playwright se conecta via CDP após o login.
 
 Os binários Xvfb, x11vnc e Chromium são iniciados por sessão. O VNC e o CDP escutam somente em loopback; não abra essas portas na firewall.
 
@@ -131,11 +121,11 @@ O backend principal libera CORS para `https://danihmorais.github.io`. O subapp u
 
 ## Fluxo de uso
 
-1. Abra o Publicador, informe a senha da equipe ou a chave se solicitado e clique em **Acessar eCrie**. No acesso automático, resolva o desafio se aparecer e siga para a etapa 5.
-2. Aguarde a seleção de São Paulo e São Francisco. Confira a localidade. Se necessário, clique no campo e use as setas e Enter para escolher a opção.
+1. Abra o Publicador, informe a senha da equipe ou a chave se solicitado e clique em **Acessar eCrie**.
+2. No Edge da Área Restrita do servidor Windows ou na janela remota do modo Ubuntu, selecione **São Paulo** e **São Francisco**.
 3. Informe usuário e senha diretamente na página do eCrie.
-4. Resolva manualmente o Cloudflare Turnstile e clique em Acessar.
-5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, a aplicação identifica a autenticação, encerra a visualização remota e libera a etapa de seleção do PDF. O navegador continua aberto no servidor para executar o cadastro e o anexo.
+4. Conclua a verificação do Cloudflare se solicitada e clique em **Acessar**.
+5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, a aplicação conecta o Playwright à mesma sessão, fecha a visualização remota no modo Ubuntu e libera a etapa de seleção do PDF. O navegador continua aberto no servidor para executar o cadastro e o anexo.
 6. Selecione o **Edital (PDF)** e o **AVISO DE LICITAÇÃO (Word .docx)**. O edital é lido para extrair os dados do cadastro e será anexado à licitação após a criação. O aviso Word será convertido para HTML, mantendo negrito, itálico, sublinhado, fontes, tamanhos, cores, alinhamentos e tabelas.
 7. O campo de conteúdo recebe primeiro a expressão **CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL**, centralizada e em Times New Roman 12 pt, e, em seguida, o conteúdo do aviso Word com sua formatação. O campo Número da licitação é enviado ao eCrie como somente 2 ou 3 dígitos, sem `/AAAA`; o campo Número do processo mantém o formato completo `XX/AAAA` ou `XXX/AAAA`. O título mantém o ano no padrão `Processo Administrativo nº XX/XXXX - Modalidade nº XX/XXXX`. A hora de publicação recebe a hora local do usuário com minutos `00`, e o status padrão é `Aberto`. Revise os dados e cadastre a licitação.
 8. Após a confirmação, o Publicador consulta a licitação pela **Listagem.aspx**, abre diretamente `Gerenciar.aspx?id=ID`, clica no controle `lnkDivAnexo` para disparar o postback do eCrie e só então aguarda o carregamento dos tipos de anexo. O link **Abrir gerenciamento da licitação no eCrie** permanece disponível na etapa de anexo.
@@ -145,13 +135,13 @@ O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o i
 
 ## Segurança e limitações
 
-- Os dados digitados passam pela API para encaminhamento ao navegador remoto. O Publicador não grava o vídeo. No modo automático, as credenciais padrão ficam no ambiente da API. Use somente servidores e proxies de confiança.
+- No Windows, o Publicador não transmite o vídeo, os cliques nem as teclas do login. No Ubuntu, os comandos da janela remota passam pela API. Use somente servidores e proxies de confiança.
 - O perfil do navegador é exclusivo da sessão, criado em diretório temporário e removido ao encerrar a sessão.
 - A porta CDP é aleatória e escuta somente em `127.0.0.1`. Não a publique na internet.
 - Cookies HttpOnly permanecem sob controle do navegador remoto. O backend não os exporta nem os copia.
-- O Turnstile é resolvido pelo usuário na janela remota; não há bypass ou resolução automatizada.
+- O usuário conclui o Turnstile no próprio navegador. A aprovação depende do Cloudflare e do portal.
 - O endpoint de início aceita apenas a origem do GitHub Pages e aplica intervalo entre inicializações. Use HTTPS no backend.
-- No modo Ubuntu, o enquadramento da janela é calculado a partir dos campos de login e do widget, com o recorte deslocado para cima e para a esquerda para reduzir o conteúdo visível à direita, zoom fixo e arraste desativado.
+- No modo Ubuntu, o noVNC exibe a janela inteira para permitir a seleção manual de estado e município.
 - Após confirmar a gravação, a automação abre diretamente `Licitacoes/Listagem.aspx`, pesquisa pelo título cadastrado e obtém o ID na linha correspondente; em resultados duplicados, escolhe o maior ID numérico.
 - A aplicação foi construída a partir dos nomes dos campos observados nas requisições reais fornecidas. Respostas do eCrie e seletores podem variar.
 - A leitura automática dos dados do edital continua dependendo de PDF com camada de texto. O aviso deve ser enviado em Word `.docx` com texto editável.

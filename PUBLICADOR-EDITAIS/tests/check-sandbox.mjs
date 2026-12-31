@@ -1,79 +1,76 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { loginKey, position, openEdge } from "../sandbox-view.js";
+import { runInNewContext } from "node:vm";
+import { webcrypto } from "node:crypto";
 
-const surface = {getBoundingClientRect: () => ({left:20, top:30, width:550, height:390})};
-assert.deepEqual(position({clientX:295, clientY:225}, surface, 1100, 780), {x:550, y:390});
-assert.equal(position({clientX:570, clientY:30}, surface, 1100, 780), null);
-assert.deepEqual(loginKey({key:"ç"}), {type:"text", text:"ç"});
-assert.deepEqual(loginKey({key:"Tab", shiftKey:true}), {type:"key", key:"Shift+Tab"});
-assert.equal(loginKey({key:"F12"}), null);
-assert.equal(loginKey({key:"l", ctrlKey:true}), null);
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-const elements = new Map();
-function element() {
-  return Object.assign(new EventTarget(), {
-    getContext: () => ({ clearRect() {}, drawImage() {} }),
-    style: {}, replaceChildren(...items) { this.children = items; }
-  });
-}
-globalThis.document = {
-  createElement: element,
-  getElementById(id) {
-    assert.ok(html.includes('id="' + id + '"'));
-    if (!elements.has(id)) elements.set(id, element());
-    return elements.get(id);
-  }
-};
-let ws;
-globalThis.WebSocket = class {
-  static OPEN = 1;
-  constructor(url) { ws = this; this.url = url.href; this.readyState = 1; this.sent = []; }
-  send(data) { this.sent.push(data); }
-  close() { this.readyState = 3; }
-};
-globalThis.createImageBitmap = async () => ({ close() {} });
-assert.throws(() => openEdge("http://api.test", "secret"), /HTTPS/);
-const viewer = openEdge("https://api.test/publicador-api", "secret");
-assert.equal(ws.url,"wss://api.test/publicador-api/api/sandbox/login");
-ws.onopen();
-assert.deepEqual(ws.sent, ["secret"]);
-const screen = elements.get("edge-surface");
-const key = () => screen.dispatchEvent(Object.assign(new Event("keydown"), {key:"a"}));
-key();
-assert.equal(ws.sent.length, 1);
-await ws.onmessage({ data: JSON.stringify({ type:"size", width:1100, height:780 }) });
-await ws.onmessage({ data: new Blob(["image"]) });
-key();
-assert.deepEqual(JSON.parse(ws.sent[1]), {type:"text", text:"a"});
-ws.onclose();
-assert.equal(elements.get("edge-retry").hidden, false);
-const first = ws;
-elements.get("edge-retry").dispatchEvent(new Event("click"));
-assert.notEqual(first, ws);
-first.onclose();
-assert.equal(elements.get("edge-retry").hidden, true);
-viewer.disconnect();
-assert.equal(ws.readyState, 3);
-assert.equal(elements.get("edge-panel").hidden, true);
-assert.deepEqual(screen.children, []);
-console.log("Visualização do Sandbox, teclado, reconexão e encerramento validados.");
+const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+assert.doesNotMatch(html, /edge-panel|edge-surface|edge-refresh/);
+assert.doesNotMatch(source, /sandbox-view|sandbox\/login/);
 
-const refresh = elements.get("edge-refresh");
-const alternative = elements.get("edge-alternative");
-assert.equal(refresh.hidden, true);
-assert.equal(alternative.hidden, true);
-const challenge = openEdge("https://api.test/publicador-api", "session", 1);
-ws.onopen();
-await ws.onmessage({data:JSON.stringify({type:"size", width:1100, height:780})});
-assert.equal(refresh.hidden, false);
-assert.equal(alternative.hidden, false);
-refresh.dispatchEvent(new Event("click"));
-refresh.dispatchEvent(new Event("click"));
-assert.deepEqual(ws.sent, ["session", JSON.stringify({type:"refresh_verification"})]);
-await ws.onmessage({data:JSON.stringify({type:"refreshing"})});
-ws.onclose();
-assert.equal(elements.get("edge-retry").hidden, true);
-assert.equal(refresh.hidden, true);
-challenge.disconnect();
-console.log("Recarga manual da verificação separada da reconexão de vídeo.");
+const elements = new Map();
+function getElementById(id) {
+  if (!elements.has(id)) {
+    const tag = html.match(new RegExp('<[^>]*id="' + id + '"[^>]*>'))?.[0];
+    assert.ok(tag, id);
+    elements.set(id, {
+      value: "", style: {}, classList: {toggle() {}},
+      hidden: tag.includes(" hidden"), disabled: tag.includes(" disabled"),
+      addEventListener(type, handler) { this[type] = handler; },
+      replaceChildren() {}, add() {}
+    });
+  }
+  return elements.get(id);
+}
+const requests = [];
+let authenticated = false;
+let poll;
+async function fetch(url, options) {
+  const route = url.pathname.split("/").at(-1);
+  requests.push(route);
+  if (route === "iniciar") assert.equal(options.headers.get("X-Publicador-Acesso"), "team");
+  if (["status", "opcoes", "encerrar"].includes(route))
+    assert.equal(options.headers.get("X-Publicador-Token"), "current");
+  const responses = {
+    health: {sandbox:true, login:"windows"},
+    iniciar: {token:"current", viewer:"sandbox", message:"Iniciando"},
+    status: {authenticated, starting:!authenticated, waiting_for_login:!authenticated, message:"Entre no Edge do servidor"},
+    opcoes: {status:[{label:"Aberto", value:"1"}]},
+    encerrar: {}
+  };
+  assert.ok(Object.hasOwn(responses, route));
+  return {ok:true, json:async () => responses[route]};
+}
+const scope = {
+  window: { PUBLICADOR_CONFIG: {API_BASE_URL:"https://api.test/publicador-api"}, location:{}, addEventListener() {} },
+  document: { getElementById }, fetch, console, Headers, URL, crypto:webcrypto,
+  RFB: class { constructor() { throw Error("Unexpected remote desktop"); } },
+  Option: class {}, setInterval(handler) { poll = handler; return 1; }, clearInterval() { poll = null; }
+};
+runInNewContext(source.replace('import RFB from "./vendor/novnc/core/rfb.js";', ""), scope);
+await new Promise(resolve => setImmediate(resolve));
+const el = getElementById;
+assert.equal(el("access-label").hidden, false);
+assert.match(el("login-instructions").textContent, /Edge no servidor Windows/);
+el("access-key").value = "team";
+await el("login-form").submit({preventDefault() {}});
+assert.equal(el("access-key").value, "");
+assert.equal(el("pdf-file").disabled, true);
+assert.equal(el("remote-wrap").hidden, true);
+assert.match(el("login-button").textContent, /Aguardando login no servidor/);
+assert.equal(el("login-notice").textContent, "Entre no Edge do servidor");
+assert.deepEqual(requests, ["health", "iniciar", "status"]);
+authenticated = true;
+await poll();
+await poll();
+assert.equal(el("login-form").hidden, true);
+assert.equal(el("remote-wrap").hidden, true);
+assert.equal(el("pdf-file").disabled, false);
+assert.equal(el("aviso-file").disabled, false);
+assert.equal(requests.filter(r => r === "opcoes").length, 1);
+await el("logout-button").click();
+assert.equal(poll, null);
+assert.equal(requests.at(-1), "encerrar");
+assert.equal(el("access-label").hidden, false);
+assert.equal(el("pdf-file").disabled, true);
+console.log("Login no Edge do servidor e liberação dos arquivos após autenticação validados.");

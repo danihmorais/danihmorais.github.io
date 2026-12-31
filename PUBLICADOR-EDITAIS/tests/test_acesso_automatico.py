@@ -2,7 +2,9 @@ import asyncio
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from playwright.async_api import async_playwright
@@ -33,111 +35,73 @@ class ConnectorTests(unittest.IsolatedAsyncioTestCase):
             await windows.ensure_connector()
             run.assert_not_called()
 
-    async def test_viewer_blocked_outside_challenge(self):
+
+class ManualLoginTests(unittest.IsolatedAsyncioTestCase):
+    async def test_untrusted_urls_never_start_playwright(self):
         session = main.BrowserSession()
-        session.automatic = True
-        session.token = "demo"
-        session.sandbox = windows.EdgeSandbox()
-        session.page = Mock(url=main.LOGIN_URL)
-        socket = AsyncMock()
-        socket.headers = {"origin": main.ALLOWED_ORIGIN}
-        socket.receive_text.return_value = "demo"
-        for session.starting in (True, False):
-            await main.login_view(socket, session, main.ALLOWED_ORIGIN)
-        socket.send_json.assert_not_called()
-        self.assertEqual(socket.close.await_count, 2)
+        with patch.object(main, "async_playwright") as playwright:
+            for url in (main.LOGIN_URL, main.LOGIN_URL + "?next=/Sistema/Autenticado/",
+                        "https://ecrie.com.br.invalid/Sistema/Autenticado/",
+                        "http://ecrie.com.br/Sistema/Autenticado/",
+                        "https://user@ecrie.com.br/Sistema/Autenticado/",
+                        "https://ecrie.com.br:9000/Sistema/Autenticado/",
+                        "https://ecrie.com.br/Sistema/AutenticadoFake/", "about:blank"):
+                with self.subTest(url=url), self.assertRaises(RuntimeError):
+                    await session._connect_automation(url, endpoint="local")
+            playwright.assert_not_called()
 
-    async def test_incomplete_credentials_stop_before_launch(self):
+    async def test_ubuntu_waits_for_authenticated_page(self):
         session = main.BrowserSession()
-        session.sandbox = Mock(launch=AsyncMock())
-        with patch.dict(os.environ, PUBLICADOR_ECRIE_USER="operator", PUBLICADOR_ECRIE_PASSWORD=""):
-            await session._open_sandbox()
-        session.sandbox.launch.assert_not_awaited()
+        session.chromium_process = Mock()
+        session.chromium_process.poll.return_value = None
+        session._read_cdp_targets = AsyncMock(return_value=[
+            {"type": "page", "url": main.LOGIN_URL},
+            {"type": "iframe", "url": main.LICITACAO_URL},
+            {"type": "page", "url": "https://example.test/Sistema/Autenticado/"},
+        ])
+        with patch.object(main, "async_playwright") as playwright:
+            await session._wait_for_chromium()
+            self.assertFalse(await session.refresh_authentication())
+            playwright.assert_not_called()
 
+    async def test_redirect_to_login_during_attach_discards_connection(self):
+        session = main.BrowserSession()
+        driver = Mock(stop=AsyncMock())
+        page = Mock(url=main.LOGIN_URL)
+        page.is_closed.return_value = False
+        driver.chromium.connect_over_cdp = AsyncMock(return_value=Mock(contexts=[Mock(pages=[page])]))
+        with patch.object(main, "async_playwright") as pw:
+            pw.return_value.start = AsyncMock(return_value=driver)
+            with self.assertRaises(RuntimeError):
+                await session._connect_automation(main.LICITACAO_URL, endpoint="local")
+        driver.stop.assert_awaited_once()
+        self.assertIsNone(session.page)
+        self.assertIsNone(session.playwright)
 
-class PortalTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        pw = await async_playwright().start()
-        self.addAsyncCleanup(pw.stop)
-        binary = shutil.which("google-chrome") or shutil.which("chromium") or pw.chromium.executable_path
-        if not os.path.isfile(binary) or subprocess.run(
-                [binary, "--version"], capture_output=True, timeout=10).returncode:
+    async def test_attach_to_same_chromium_tab_after_login_on_simulated_portal(self):
+        # The independent harness serves both pages locally. Only the application attach is under test.
+        binary = shutil.which("google-chrome") or shutil.which("chromium")
+        if not binary or subprocess.run([binary, "--version"], capture_output=True, timeout=10).returncode:
             self.skipTest("Chromium indisponível")
-        browser = await pw.chromium.launch(executable_path=binary)
-        self.addAsyncCleanup(browser.close)
-        self.session = main.BrowserSession()
-        self.page = self.session.page = await browser.new_page()
-        self.requests = []
-
-        async def respond(route):
-            if route.request.method == "POST":
-                self.requests.append((route.request.post_data, self.session.challenge))
-                await route.fulfill(body="ok")
-            else:
-                await route.fulfill(content_type="text/html", body="""
-                    <form method="post" action="/Sistema/Autenticado/Inicio.aspx">
-                    <select id="ddlEstados"><option value="25">SP</option></select>
-                    <select id="ddlCidades"><option value="saofrancisco">SF</option></select>
-                    <input id="txtUsuario" name="u"><input id="txtPalavra" name="p" type="password">
-                    <input name="cf-turnstile-response" type="hidden" value="ok">
-                    <input type="submit" value="Acessar"></form>""")
-        await self.page.route("**/*", respond)
-        await self.page.goto(main.LOGIN_URL)
-
-    async def test_no_interaction(self):
-        await self.session._automatic_login("operator", "fake")
-        self.assertEqual(self.requests, [("u=operator&p=fake&cf-turnstile-response=ok", False)])
-
-    async def test_challenge_precedes_credentials(self):
-        await self.page.eval_on_selector("input[type=hidden]", "el=>el.value=''")
-        task = asyncio.create_task(self.session._automatic_login("operator", "fake"))
-        try:
-            async with asyncio.timeout(12):
-                while not self.session.challenge:
-                    await asyncio.sleep(0.1)
-            self.assertEqual(await self.page.input_value("#txtPalavra"), "")
-            self.assertEqual(await self.page.input_value("#txtUsuario"), "")
-            await self.page.eval_on_selector("input[type=hidden]", "el=>el.value='done'")
-            await task
-            self.assertEqual(self.requests, [("u=operator&p=fake&cf-turnstile-response=done", False)])
-        finally:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-
-    async def test_failed_verification_can_be_reloaded_before_a_single_submission(self):
-        await self.page.eval_on_selector("input[type=hidden]", "el=>el.value=''")
-        task = asyncio.create_task(self.session._automatic_login("operator", "fake"))
-        try:
-            async with asyncio.timeout(12):
-                while not self.session.challenge:
-                    await asyncio.sleep(.1)
-                await self.page.evaluate("""() => console.warn('[Cloudflare Turnstile] Error: 600010.')""")
-                while "600010" not in self.session.status_message:
-                    await asyncio.sleep(.1)
-            self.assertEqual(self.requests, [])
-            self.assertEqual(await self.page.input_value("#txtPalavra"), "")
-            self.session.refresh_verification = True
-            await asyncio.wait_for(task, 10)
-            self.assertEqual(self.requests, [("u=operator&p=fake&cf-turnstile-response=ok", False)])
-            self.assertFalse(self.session.challenge)
-            self.assertIsNone(self.session.turnstile_code)
-        finally:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-
-    async def test_rejected_login_is_never_retried(self):
-        await self.page.eval_on_selector("form", "el=>el.action='/Sistema/Default.aspx'")
-        with patch.object(self.page, "wait_for_url", side_effect=main.PlaywrightTimeoutError("fake")), \
-             self.assertRaises(windows.SandboxError) as error:
-            await self.session._automatic_login("operator", "fake")
-        self.assertEqual(len(self.requests), 1)
-        self.assertNotIn("fake", str(error.exception))
-        self.assertFalse(self.session.challenge)
-
-    async def test_untrusted_action_stops_without_credentials(self):
-        await self.page.eval_on_selector("form", "el=>el.action='https://other.test/'")
-        with self.assertRaises(windows.SandboxError) as error:
-            await self.session._automatic_login("operator", "fake")
-        self.assertNotIn("fake", str(error.exception))
-        self.assertFalse(self.requests)
-        self.assertEqual(await self.page.input_value("#txtPalavra"), "")
+        harness = await async_playwright().start()
+        self.addAsyncCleanup(harness.stop)
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        context = await harness.chromium.launch_persistent_context(
+            folder, executable_path=binary, args=["--remote-debugging-port=0"])
+        self.addAsyncCleanup(context.close)
+        page = context.pages[0]
+        await page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<p>Simulação</p>"))
+        await page.goto(main.LOGIN_URL)
+        await page.evaluate("window.sessionStorage.setItem('test', 'same-tab')")
+        session = main.BrowserSession()
+        session.cdp_port = int((Path(folder) / "DevToolsActivePort").read_text().splitlines()[0])
+        session.chromium_process = Mock()
+        session.chromium_process.poll.return_value = None
+        with patch.object(main, "async_playwright", wraps=async_playwright) as pw:
+            self.assertFalse(await session.refresh_authentication())
+            pw.assert_not_called()
+            await page.goto(main.LICITACAO_URL)
+            self.assertTrue(await session.refresh_authentication())
+            self.addAsyncCleanup(session.playwright.stop)
+            pw.assert_called_once()
+            self.assertEqual(await session.page.evaluate("window.sessionStorage.getItem('test')"), "same-tab")

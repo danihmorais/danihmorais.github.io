@@ -226,7 +226,7 @@ class EdgeSandbox:
         self.agent = None
         self.client = None
         self.listener = None
-        self.viewer = None
+        self.login_confirmed = False
         self.connect_process = None
         self.channel = None
 
@@ -275,6 +275,27 @@ class EdgeSandbox:
         await asyncio.wait_for(self.ready.wait(), 85)
         if self.done.is_set() or self.agent is None:
             raise SandboxError("O Edge perdeu a conexão com a API durante a abertura.")
+
+    async def wait_for_login(self) -> str:
+        # During manual login the guest accepts only a status query. No CDP relay yet.
+        try:
+            while not self.done.is_set() and self.agent:
+                async with asyncio.timeout(20):
+                    await self.agent.send_text("login-status")
+                    status = await self.agent.receive_text()
+                if status != "waiting":
+                    if not re.fullmatch(r"https://(?:[a-z0-9-]+\.)*ecrie\.com\.br/Sistema/Autenticado/", status):
+                        raise SandboxError("O Edge não confirmou o acesso ao eCrie.")
+                    self.login_confirmed = True
+                    return status
+                await asyncio.sleep(1)
+        except (WebSocketDisconnect, OSError, RuntimeError, KeyError):
+            pass
+        raise SandboxError("A comunicação com o Edge foi interrompida durante o login no servidor.")
+
+    async def open_relay(self) -> str:
+        if not self.login_confirmed or self.done.is_set() or not self.agent or self.listener:
+            raise SandboxError("O Edge não está disponível para conectar à aba autenticada.")
         self.listener = await serve(self._local, "127.0.0.1", 0, max_size=64 * 1024 * 1024,
                                     compression=None, origins=[None], close_timeout=1)
         port = self.listener.sockets[0].getsockname()[1]
