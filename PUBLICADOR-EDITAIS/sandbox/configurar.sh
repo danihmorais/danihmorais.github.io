@@ -15,16 +15,10 @@ case "${1:-}" in
             echo "Configuração já instalada em $dropin. Desative antes de configurar outra chave." >&2
             exit 1
         fi
-        read -r -p 'URL HTTPS da API, incluindo /publicador-api: ' url
-        url=${url%/}
-        if [[ ! $url =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9._-]+)*/publicador-api$ ]]; then
-            echo 'Endereço inválido.' >&2
-            exit 1
-        fi
         key=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
         temp=$(mktemp)
         trap 'rm -f -- "$temp"' EXIT
-        printf '%s\n' "PUBLICADOR_SANDBOX_URL=$url" "PUBLICADOR_SANDBOX_KEY=$key" > "$temp"
+        printf '%s\n' "PUBLICADOR_SANDBOX_KEY=$key" > "$temp"
         sudo install -m 600 "$temp" "$envfile"
         printf '%s\n' '[Service]' "EnvironmentFile=$envfile" > "$temp"
         sudo install -D -m 644 "$temp" "$dropin"
@@ -32,7 +26,7 @@ case "${1:-}" in
         ;;
     senha|remover-senha)
         if [[ "$1" == senha && ! -f "$envfile" ]]; then
-            echo 'Ative o Sandbox antes de cadastrar a senha da equipe.' >&2
+            echo 'Configure a chave do Publicador antes de cadastrar a senha da equipe.' >&2
             exit 1
         fi
         exec python3 -I "$(dirname "$0")/../publicador_acesso.py" "$1"
