@@ -474,17 +474,15 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertIn('api("/api/anexar"', script)
         self.assertIn("state.creationCompleted = true", script)
 
-    def test_system_chromium_uses_local_debugging_and_temporary_profile(self):
+    def test_system_chromium_starts_without_debugging_in_temporary_profile(self):
         profile = Path("/tmp/publicador-test-profile")
         command = BrowserSession._build_chromium_command(
             "/usr/bin/chromium",
             profile,
-            9234,
         )
         self.assertEqual(command[0], "/usr/bin/chromium")
         self.assertIn(f"--user-data-dir={profile}", command)
-        self.assertIn("--remote-debugging-address=127.0.0.1", command)
-        self.assertIn("--remote-debugging-port=9234", command)
+        self.assertFalse(any("remote-debugging" in arg for arg in command))
         self.assertEqual(command[-1], "https://ecrie.com.br/Sistema/Default.aspx")
         self.assertFalse(any("enable-automation" in item for item in command))
         self.assertFalse(any(item.startswith("--headless") for item in command))

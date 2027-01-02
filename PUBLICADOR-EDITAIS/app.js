@@ -155,6 +155,8 @@ function closeViewer() {
   state.rfb = null;
   viewer?.disconnect();
   $("remote-wrap").hidden = true;
+  $("connect-tools").hidden = true;
+  $("connect-button").disabled = false;
 }
 
 async function pollStatus() {
@@ -186,7 +188,13 @@ async function pollStatus() {
       await endSession();
       notice("login-notice", "A sessão do eCrie expirou. Inicie outra sessão.", "error");
     } else if (!result.authenticated && result.message) {
-      notice("login-notice", result.message, "info");
+      const tools = $("connect-tools");
+      if (tools.hidden === Boolean(result.ready_to_connect)) {
+        tools.hidden = !result.ready_to_connect;
+        notice("login-notice", result.ready_to_connect ? "Área do eCrie detectada. Autorize o acesso na janela remota." : result.message, "info");
+      } else if (tools.hidden) {
+        notice("login-notice", result.message, "info");
+      }
     }
   } catch (error) {
     if (state.token !== current) return;
@@ -196,6 +204,26 @@ async function pollStatus() {
     if (state.pollingToken === current) state.pollingToken = null;
   }
 }
+
+$("connect-button").addEventListener("click", async () => {
+  const current = state.token;
+  const button = $("connect-button");
+  if (!current || button.disabled || $("connect-tools").hidden) return;
+  button.disabled = true;
+  notice("login-notice", "Permita a conexão na janela do Chrome abaixo.", "info");
+  try {
+    const result = await api("/api/conectar", {method:"POST"});
+    if (state.token !== current) return;
+    if (!result.authenticated) throw new Error("Confira se a aba do eCrie continua autenticada.");
+    await pollStatus();
+  } catch (error) {
+    if (state.token !== current) return;
+    if ([401, 403, 410].includes(error.status)) await endSession();
+    notice("login-notice", error.message, "error");
+  } finally {
+    if (state.token === current) button.disabled = false;
+  }
+});
 
 function stopPolling() {
   if (state.polling) clearInterval(state.polling);

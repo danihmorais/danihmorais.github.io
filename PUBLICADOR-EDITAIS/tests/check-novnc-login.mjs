@@ -23,17 +23,23 @@ function getElementById(id) {
   return elements.get(id);
 }
 const requests = [];
-let authenticated = false;
+let authenticated = false, ready = false, allow = false;
 let poll, viewer;
 async function fetch(url, options) {
   const route = url.pathname.split("/").at(-1);
   requests.push(route);
   if (route === "iniciar") assert.equal(options.headers.get("X-Publicador-Acesso"), "team");
-  if (["status", "opcoes", "encerrar"].includes(route))
+  if (["status", "conectar", "opcoes", "encerrar"].includes(route))
     assert.equal(options.headers.get("X-Publicador-Token"), "current");
+  if (route === "conectar") {
+    assert.equal(options.method, "POST");
+    if (!allow) return {ok:false, status:502, json:async () => ({detail:"Recusado"})};
+    authenticated = true;
+  }
   const responses = {
+    conectar: {authenticated},
     iniciar: {token:"current", viewer:"remote", message:"Iniciando"},
-    status: {authenticated, message:"Faça login no eCrie"},
+    status: {authenticated, ready_to_connect:ready, message:"Faça login no eCrie"},
     opcoes: {status:[{label:"Aberto", value:"1"}]},
     encerrar: {}
   };
@@ -67,8 +73,21 @@ assert.equal(el("remote-wrap").hidden, false);
 assert.equal(viewer.scaleViewport, true);
 assert.equal(el("login-notice").textContent, "Faça login no eCrie");
 assert.deepEqual(requests, ["iniciar", "status"]);
-authenticated = true;
+assert.equal(el("connect-tools").hidden, true);
+await el("connect-button").click();
+assert.ok(!requests.includes("conectar"));
+ready = true;
 await poll();
+assert.equal(el("connect-tools").hidden, false);
+assert.equal(viewer.closed, undefined);
+await el("connect-button").click();
+await poll();
+assert.equal(el("login-notice").textContent, "Recusado");
+assert.equal(el("remote-wrap").hidden, false);
+assert.equal(el("pdf-file").disabled, true);
+allow = true;
+await el("connect-button").click();
+assert.equal(el("connect-tools").hidden, true);
 await poll();
 assert.equal(viewer.closed, true);
 assert.equal(el("login-form").hidden, true);

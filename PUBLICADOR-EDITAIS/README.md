@@ -46,7 +46,7 @@ Instale os componentes gráficos:
     sudo apt-get update
     sudo apt-get install -y xvfb x11vnc
 
-Instale um Chromium ou Google Chrome do sistema e confirme o executável:
+Use Google Chrome 144 ou superior ou um Chromium compatível com a [autorização de depuração no navegador](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session). Confirme o executável e a disponibilidade de `chrome://inspect/#remote-debugging` no Ubuntu.
 
     command -v chromium
     command -v chromium-browser
@@ -68,7 +68,9 @@ Use o caminho real retornado pelo comando `command -v`. Instale as dependências
     python -m pip install -r PUBLICADOR-EDITAIS/requirements.txt
     sudo systemctl restart python-api.service
 
-Não é necessário executar `python -m playwright install chromium` para iniciar o navegador deste teste. A API usa a lista local de abas para detectar a área autenticada. O Playwright se conecta via CDP após o login.
+Atualize juntos a página e a API. O Chrome inicia sem parâmetros de depuração, com perfil temporário novo. A API aguarda a criação do perfil. Durante o login, `GET /api/status` consulta em modo somente leitura a última visita ao eCrie em `Default/History` desse perfil. O histórico pode demorar alguns segundos para ser gravado. Se o navegador estiver com histórico desativado ou o banco estiver indisponível, o botão ficará oculto. Verifique as políticas do navegador e se o perfil usa a pasta Default.
+
+O indicador `ready_to_connect` apenas libera as instruções. A URL não sai na resposta. Após o clique, `POST /api/conectar` valida origem, token, validade da sessão e última visita, lê `DevToolsActivePort` do mesmo perfil e solicita autorização pelo WebSocket local do Chrome. O Playwright confere a aba HTTPS aberta no mesmo host do eCrie e o caminho autenticado antes de liberar os documentos. Uma visita anterior sozinha não autoriza o cadastro. A confirmação do navegador é manual a cada sessão.
 
 Os binários Xvfb, x11vnc e Chromium são iniciados por sessão. O VNC e o CDP escutam somente em loopback; não abra essas portas na firewall.
 
@@ -86,7 +88,7 @@ O backend principal libera CORS para `https://danihmorais.github.io`. O subapp u
 2. Na janela do noVNC, selecione **São Paulo** e **São Francisco**.
 3. Informe usuário e senha diretamente na página do eCrie.
 4. Conclua a verificação do Cloudflare se solicitada e clique em **Acessar**.
-5. Quando o eCrie abrir uma página em `/Sistema/Autenticado/`, a aplicação conecta o Playwright à mesma sessão, fecha a visualização remota e libera a etapa de seleção do PDF. O navegador continua aberto no servidor para executar o cadastro e o anexo.
+5. Após entrar em `/Sistema/Autenticado/`, aguarde as instruções acima da janela. Preserve a aba do eCrie. Abra outra aba **dentro do noVNC**, digite `chrome://inspect/#remote-debugging` e ative a depuração remota. Clique em **Conectar** no Publicador e permita a conexão solicitada pelo Chrome remoto em até 25 segundos. A visualização fecha após a validação. Se recusar ou expirar, confira a aba do eCrie e clique novamente. Não autorize solicitações inesperadas.
 6. Selecione o **Edital (PDF)** e o **AVISO DE LICITAÇÃO (Word .docx)**. O edital é lido para extrair os dados do cadastro e será anexado à licitação após a criação. O aviso Word será convertido para HTML, mantendo negrito, itálico, sublinhado, fontes, tamanhos, cores, alinhamentos e tabelas.
 7. O campo de conteúdo recebe primeiro a expressão **CLIQUE EM ARQUIVOS PARA BAIXAR O EDITAL**, centralizada e em Times New Roman 12 pt, e, em seguida, o conteúdo do aviso Word com sua formatação. O campo Número da licitação é enviado ao eCrie como somente 2 ou 3 dígitos, sem `/AAAA`; o campo Número do processo mantém o formato completo `XX/AAAA` ou `XXX/AAAA`. O título mantém o ano no padrão `Processo Administrativo nº XX/XXXX - Modalidade nº XX/XXXX`. A hora de publicação recebe a hora local do usuário com minutos `00`, e o status padrão é `Aberto`. Revise os dados e cadastre a licitação.
 8. Após a confirmação, o Publicador consulta a licitação pela **Listagem.aspx**, abre diretamente `Gerenciar.aspx?id=ID`, clica no controle `lnkDivAnexo` para disparar o postback do eCrie e só então aguarda o carregamento dos tipos de anexo. O link **Abrir gerenciamento da licitação no eCrie** permanece disponível na etapa de anexo.
@@ -98,7 +100,7 @@ O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o i
 
 - O vídeo e os comandos da janela remota passam pela API. Use somente servidores e proxies de confiança.
 - O perfil do navegador é exclusivo da sessão, criado em diretório temporário e removido ao encerrar a sessão.
-- A porta CDP é aleatória e escuta somente em `127.0.0.1`. Não a publique na internet.
+- O Chrome escolhe a porta CDP. A API conecta somente em `127.0.0.1`. Não publique essa porta. O Publicador não impede que um operador com controle do navegador altere as configurações manualmente antes do login.
 - Cookies HttpOnly permanecem sob controle do navegador remoto. O backend não os exporta nem os copia.
 - O usuário conclui o Turnstile no próprio navegador. A aprovação depende do Cloudflare e do portal.
 - O endpoint de início aceita apenas a origem do GitHub Pages e aplica intervalo entre inicializações. Use HTTPS no backend.
@@ -122,4 +124,4 @@ node tests/check-novnc-login.mjs
 bash -n sandbox/configurar.sh
 ```
 
-No servidor, confira que uma senha inválida não abre o navegador. Com a senha correta, verifique vídeo, teclado e mouse, tente abrir outra sessão e confirme que ela é recusada. Após o login no eCrie, confira se a janela fecha e os campos de documentos são liberados. Encerre sem publicar e repita com a chave original após o intervalo de 30 segundos.
+No servidor, confira que uma senha inválida não abre o navegador. Com a senha correta, verifique vídeo, teclado e mouse, tente abrir outra sessão e confirme que ela é recusada. Antes do login, confirme que o processo não recebeu parâmetros de depuração e que o botão Conectar está oculto. Após o login, habilite a depuração, recuse o primeiro pedido e confira que o noVNC continua aberto e os documentos bloqueados. Repita e permita a conexão. Confira se a janela fecha e os campos de documentos são liberados. Encerre sem publicar e repita com a chave original após o intervalo de 30 segundos.

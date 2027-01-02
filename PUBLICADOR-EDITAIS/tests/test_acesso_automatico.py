@@ -1,3 +1,4 @@
+import sqlite3
 import shutil
 import subprocess
 import tempfile
@@ -24,19 +25,75 @@ class ManualLoginTests(unittest.IsolatedAsyncioTestCase):
                     await session._connect_automation(url, endpoint="local")
             playwright.assert_not_called()
 
-    async def test_ubuntu_waits_for_authenticated_page(self):
+    def prepare(self):
         session = main.BrowserSession()
         session.chromium_process = Mock()
         session.chromium_process.poll.return_value = None
-        session._read_cdp_targets = AsyncMock(return_value=[
-            {"type": "page", "url": main.LOGIN_URL},
-            {"type": "iframe", "url": main.LICITACAO_URL},
-            {"type": "page", "url": "https://example.test/Sistema/Autenticado/"},
-        ])
-        with patch.object(main, "async_playwright") as playwright:
-            await session._wait_for_chromium()
-            self.assertFalse(await session.refresh_authentication())
-            playwright.assert_not_called()
+        session.token = "current"
+        session.chromium_profile_dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        profile = session.chromium_profile_dir / "Default"
+        profile.mkdir()
+        self.enterContext(patch.object(main, "session", session))
+        self.db = sqlite3.connect(profile / "History")
+        self.addCleanup(self.db.close)
+        self.db.execute("CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, last_visit_time INTEGER)")
+        return session
+
+    def visit(self, url):
+        self.db.execute("INSERT INTO urls(url, last_visit_time) VALUES (?, 1)", (url,))
+        self.db.commit()
+
+    async def test_status_and_early_click_never_connect(self):
+        session = self.prepare()
+        await session._wait_for_chromium()
+        with patch.object(main, "async_playwright") as pw, patch.object(session, "_debug_endpoint") as endpoint:
+            for url in (main.LOGIN_URL, "https://ecrie.com.br.invalid/Sistema/Autenticado/"):
+                self.visit(url)
+                self.assertFalse((await main.status("current"))["ready_to_connect"])
+                with self.assertRaises(main.HTTPException) as caught:
+                    await main.conectar(main.ALLOWED_ORIGIN, "current")
+                self.assertEqual(caught.exception.status_code, 409)
+            self.visit(main.LICITACAO_URL)
+            self.assertTrue((await main.status("current"))["ready_to_connect"])
+            self.visit(main.LOGIN_URL)
+            self.assertFalse((await main.status("current"))["ready_to_connect"])
+            endpoint.assert_not_called()
+            pw.assert_not_called()
+
+    async def test_authorization_and_endpoint_validation(self):
+        session = self.prepare()
+        self.visit(main.LICITACAO_URL)
+        for origin, token, code in ((main.ALLOWED_ORIGIN, "wrong", 401), ("https://invalid.test", "current", 403),
+                                    (main.ALLOWED_ORIGIN, "current", 409)):
+            with self.assertRaises(main.HTTPException) as caught:
+                await main.conectar(origin, token)
+            self.assertEqual(caught.exception.status_code, code)
+        port = session.chromium_profile_dir / "DevToolsActivePort"
+        for data in ("0", "65536", "1234\n//example.com", "1234\n/devtools/browser@host", ""):
+            port.write_text(data)
+            self.assertIsNone(session._debug_endpoint())
+        port.write_text("9222")
+        self.assertEqual(session._debug_endpoint(), "ws://127.0.0.1:9222/devtools/browser")
+
+    async def test_denial_and_explicit_retry_on_same_session(self):
+        session = self.prepare()
+        self.visit(main.LICITACAO_URL)
+        (session.chromium_profile_dir / "DevToolsActivePort").write_text("9222\n/devtools/browser/abc")
+        page = Mock(url=main.LICITACAO_URL)
+        page.is_closed.return_value = False
+        driver = Mock(stop=AsyncMock())
+        driver.chromium.connect_over_cdp = AsyncMock(side_effect=[TimeoutError(), Mock(contexts=[Mock(pages=[page])])])
+        with patch.object(main, "async_playwright") as pw:
+            pw.return_value.start = AsyncMock(return_value=driver)
+            with self.assertRaises(main.HTTPException) as caught:
+                await main.conectar(main.ALLOWED_ORIGIN, "current")
+            self.assertEqual(caught.exception.status_code, 502)
+            self.assertFalse((await main.status("current"))["authenticated"])
+            driver.stop.assert_awaited_once()
+            for _ in range(2):
+                self.assertTrue((await main.conectar(main.ALLOWED_ORIGIN, "current"))["authenticated"])
+            self.assertEqual(driver.chromium.connect_over_cdp.await_count, 2)
+            self.assertIs(session.page, page)
 
     async def test_redirect_to_login_during_attach_discards_connection(self):
         session = main.BrowserSession()
@@ -68,13 +125,14 @@ class ManualLoginTests(unittest.IsolatedAsyncioTestCase):
         await page.goto(main.LOGIN_URL)
         await page.evaluate("window.sessionStorage.setItem('test', 'same-tab')")
         session = main.BrowserSession()
-        session.cdp_port = int((Path(folder) / "DevToolsActivePort").read_text().splitlines()[0])
+        session.chromium_profile_dir = Path(folder)
         session.chromium_process = Mock()
         session.chromium_process.poll.return_value = None
         with patch.object(main, "async_playwright", wraps=async_playwright) as pw:
             self.assertFalse(await session.refresh_authentication())
             pw.assert_not_called()
             await page.goto(main.LICITACAO_URL)
+            await session._connect_automation(page.url, endpoint=session._debug_endpoint())
             self.assertTrue(await session.refresh_authentication())
             self.addAsyncCleanup(session.playwright.stop)
             pw.assert_called_once()
