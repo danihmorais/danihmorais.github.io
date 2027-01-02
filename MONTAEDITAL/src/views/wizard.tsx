@@ -1,3 +1,4 @@
+import { numeroModalidadeValido, numeroProcessoValido } from "../utils/numeroProcesso";
 import React, { useState, useEffect, useRef, useContext } from "react";
 
 import Step1 from "./steps/step1";
@@ -229,10 +230,6 @@ export default function Wizard() {
     return () => window.clearTimeout(timer);
   }, [notificacao]);
 
-function numeroProcessoValido(valor: string): boolean {
-    return /^(?:\d{2}|\d{3})\/\d{4}$/.test(valor);
-  }
-
   const validarEtapa = () => {
     const isLeilao = dados.modalidade === "LEILAO_ELETRONICO";
 
@@ -240,7 +237,7 @@ function numeroProcessoValido(valor: string): boolean {
       case 0:
         return !!(
           numeroProcessoValido(dados.numeroProcesso) &&
-          numeroProcessoValido(dados.numeroModalidade) &&
+          numeroModalidadeValido(dados.numeroModalidade) &&
           dados.modalidade &&
           dados.criterios &&
           dados.instrumento &&

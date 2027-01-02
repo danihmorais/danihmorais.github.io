@@ -1,3 +1,4 @@
+import { completarAnoProcesso, formatarProcesso, numeroProcessoValido } from "../../utils/numeroProcesso";
 import React from "react";
 
 function anoAtual(): string {
@@ -134,13 +135,27 @@ export default function Step1({ dados, atualizarDados }: any) {
         </div>
         <div className="wiz-grid-2">
           <div className="wiz-field">
-            <label className="wiz-label">
+            <label className="wiz-label" htmlFor="numeroProcesso">
               Número do Processo <span className="req-star">*</span>
             </label>
-            <MascaraNumero
-              valor={dados.numeroProcesso || ""}
-              onChange={(valor) => atualizarDados({ numeroProcesso: valor })}
+            <input
+              id="numeroProcesso"
+              className="wiz-input"
+              type="text"
+              value={dados.numeroProcesso || ""}
+              placeholder="42/2026 ou 3549003.429.00000001/2025-24"
+              aria-describedby="formatoProcesso"
+              onChange={(e) => atualizarDados({ numeroProcesso: formatarProcesso(e.target.value) })}
+              onBlur={(e) => {
+                const numeroProcesso = completarAnoProcesso(e.target.value);
+                if (numeroProcesso !== e.target.value) atualizarDados({ numeroProcesso });
+              }}
             />
+            <small id="formatoProcesso" className="wiz-card-subtitle">
+              {dados.numeroProcesso && !numeroProcessoValido(completarAnoProcesso(dados.numeroProcesso))
+                ? "Use 42/2026 ou 3549003.429.00000001/2025-24."
+                : "Digite o número ou cole o SEI com ou sem pontuação."}
+            </small>
           </div>
           <div className="wiz-field">
             <label className="wiz-label">
