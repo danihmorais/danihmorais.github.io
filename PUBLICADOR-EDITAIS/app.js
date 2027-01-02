@@ -6,7 +6,7 @@ function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
 }
-const state = { sandbox: false, pollingToken: null, token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, creationCompleted: false, rfb: null, polling: null, pdfReading: false };
+const state = { pollingToken: null, token: null, authenticated: false, file: null, avisoFile: null, licitacaoId: null, creationCompleted: false, rfb: null, polling: null, pdfReading: false };
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -142,11 +142,18 @@ function createRemoteViewer(token) {
   state.rfb.showDotCursor = true;
   state.rfb.dragViewport = false;
   state.rfb.clipViewport = false;
+  const viewer = state.rfb;
+  viewer.addEventListener("disconnect", async () => {
+    if (state.rfb !== viewer || state.token !== token) return;
+    await endSession();
+    notice("login-notice", "A conexão com a janela remota caiu. Inicie outra sessão.", "error");
+  });
 }
 
 function closeViewer() {
-  state.rfb?.disconnect();
+  const viewer = state.rfb;
   state.rfb = null;
+  viewer?.disconnect();
   $("remote-wrap").hidden = true;
 }
 
@@ -157,9 +164,6 @@ async function pollStatus() {
   try {
     const result = await api("/api/status");
     if (state.token !== current) return;
-    if (state.sandbox && !result.authenticated && !state.authenticated) {
-      setText("login-button", result.waiting_for_login ? "Aguardando login no servidor…" : "Conectando…");
-    }
     if (result.authenticated && !state.authenticated) {
       closeViewer();
       $("login-form").hidden = true;
@@ -198,20 +202,6 @@ function stopPolling() {
   state.polling = null;
 }
 
-let needsAccess = false;
-function showAccess() {
-  needsAccess = true;
-  setText("login-instructions", "A senha da equipe abre o Edge no servidor Windows. Faça o login no eCrie diretamente nessa janela.");
-  $("access-label").hidden = false;
-  $("access-key").required = true;
-}
-
-if (API_BASE) {
-  api("/api/health", {cache: "no-store"}).then(info => {
-    if (info.sandbox && !state.token) showAccess();
-  }).catch(() => {}); // Older deployments still signal the password requirement via 401.
-}
-
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!API_BASE || state.token || $("login-button").disabled) return;
@@ -228,19 +218,19 @@ $("login-form").addEventListener("submit", async (event) => {
       method: "POST", headers: access ? {"X-Publicador-Acesso": encodeURIComponent(access)} : {}
     });
     state.token = result.token;
-    state.sandbox = result.viewer === "sandbox";
+    $("login-form").hidden = true;
     $("access-label").hidden = true;
     $("logout-button").hidden = false;
-    if (!state.sandbox) createRemoteViewer(result.token);
+    createRemoteViewer(result.token);
     notice("login-notice", result.message, "info");
     setText("login-button", "Aguardando acesso…");
     state.polling = setInterval(pollStatus, 1800);
     await pollStatus();
   } catch (error) {
+    if (state.token) await endSession();
     $("login-button").disabled = false;
     setText("login-button", "Acessar eCrie");
     if (error.status === 401) {
-      showAccess();
       $("access-key").focus();
     }
     notice("login-notice", error.message, error.status === 401 && !access ? "info" : "error");
@@ -463,7 +453,6 @@ async function endSession() {
   closeViewer();
   const closing = state.token ? api("/api/encerrar", {method:"POST"}).catch(() => {}) : null;
   state.token = null;
-  state.sandbox = false;
   $("logout-button").disabled = true;
   notice("login-notice", "Encerrando o acesso ao eCrie…", "info");
   await closing;
@@ -475,7 +464,7 @@ async function endSession() {
   $("login-button").disabled = false;
   setText("login-button", "Acessar eCrie");
   $("login-form").hidden = false;
-  if (needsAccess) showAccess();
+  $("access-label").hidden = false;
   $("logout-button").hidden = true;
   $("remote-wrap").hidden = true;
   setText("file-name", "");

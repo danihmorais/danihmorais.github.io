@@ -54,7 +54,7 @@ jobs:
         run: |
           node --check PUBLICADOR-EDITAIS/app.js
           node PUBLICADOR-EDITAIS/tests/check-local-novnc.mjs
-          node PUBLICADOR-EDITAIS/tests/check-sandbox.mjs
+          node PUBLICADOR-EDITAIS/tests/check-novnc-login.mjs
 
   montaedital:
     name: MontaEdital — frontend

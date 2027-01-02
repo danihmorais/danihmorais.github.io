@@ -24,12 +24,11 @@ class StatusCacheTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_expired_session_and_new_session(self):
         session = main.BrowserSession()
-        session.startup_error = ("old", "old failure")
         session.token = "new"
         with patch.object(main, "DEPLOYED_COMMIT", "a" * 40), patch.object(main, "session", session):
-            self.assertEqual((await self.request("/api/status", "old"))[0], 410)
+            self.assertEqual((await self.request("/api/status", "old"))[0], 401)
             self.assertEqual((await self.request("/api/status", "invalid"))[0], 401)
             status, body = await self.request("/api/status", "new")
             self.assertEqual(status, 200)
-            self.assertNotIn(b"old failure", body)
+            self.assertNotIn(b"new", body)
             self.assertIn(b"a" * 40, (await self.request("/api/health"))[1])

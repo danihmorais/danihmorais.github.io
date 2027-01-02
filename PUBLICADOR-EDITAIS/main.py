@@ -15,6 +15,7 @@ import tempfile
 import time
 import unicodedata
 import urllib.request
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -32,7 +33,7 @@ from docx.text.paragraph import Paragraph as WordParagraph
 from docx.text.run import Run as WordRun
 from playwright.async_api import Browser, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError, async_playwright
 
-import publicador_sandbox as windows
+from starlette.websockets import WebSocketState
 from publicador_acesso import TeamPassword, TooManyAttempts
 
 
@@ -77,13 +78,21 @@ async def prevent_session_cache(request, call_next):
     return response
 
 
+def child_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("PUBLICADOR_")}
+
+
+async def close_socket(socket: WebSocket, *, code=1000):
+    # The peer may have gone away between the last frame and the close handshake.
+    if (socket.client_state is WebSocketState.DISCONNECTED
+            or socket.application_state is WebSocketState.DISCONNECTED):
+        return
+    with suppress(WebSocketDisconnect, OSError, RuntimeError):
+        await socket.close(code=code)
+
+
 class BrowserSession:
     def __init__(self) -> None:
-        self.sandbox: windows.EdgeSandbox | None = None
-        self.waiting_for_login = False
-        self.starting = False
-        self.startup_error: tuple[str, str] | None = None
-        self.startup_task: asyncio.Task | None = None
         self.playwright: Playwright | None = None
         self.browser: Browser | None = None
         self.context: BrowserContext | None = None
@@ -123,13 +132,6 @@ class BrowserSession:
         self.creation_pending = False
         self.attachment_pending = False
 
-        startup, self.startup_task = self.startup_task, None
-        if startup and startup is not asyncio.current_task():
-            startup.cancel()
-            await asyncio.gather(startup, return_exceptions=True)
-        self.waiting_for_login = False
-        self.starting = False
-        self.startup_error = None
         if self.browser:
             try:
                 await asyncio.wait_for(self.browser.close(), 5)
@@ -140,10 +142,6 @@ class BrowserSession:
                 await asyncio.wait_for(self.playwright.stop(), 5)
             except Exception:
                 pass
-
-        if self.sandbox:
-            sandbox, self.sandbox = self.sandbox, None
-            await sandbox.close()
 
         if self.chromium_process and self.chromium_process.poll() is None:
             try:
@@ -340,57 +338,8 @@ class BrowserSession:
                 pass
             raise
 
-    async def _open_sandbox(self):
-        error = "Não foi possível abrir a Área Restrita. Confira o conector no servidor."
-        try:
-            async with asyncio.timeout(windows.LOGIN_TIMEOUT):
-                await windows.ensure_connector()
-                await self.sandbox.launch()
-            self.waiting_for_login = True
-            self.status_message = (
-                "No Edge da Área Restrita do servidor Windows, selecione São Paulo e São Francisco, "
-                "faça o login e conclua a verificação do eCrie. Esta página continuará automaticamente."
-            )
-            try:
-                async with asyncio.timeout(15 * 60):
-                    area = await self.sandbox.wait_for_login()
-            except TimeoutError:
-                raise windows.SandboxError("O prazo de 15 minutos para entrar no eCrie terminou. Inicie outro acesso.") from None
-            finally:
-                self.waiting_for_login = False
-            if not self._is_authenticated_url(area):
-                raise windows.SandboxError("O Edge não confirmou o acesso ao eCrie.")
-            self.status_message = "Acesso identificado. Conectando à aba autenticada…"
-            error = "Não foi possível conectar à aba autenticada do eCrie. Inicie outro acesso."
-            endpoint = await self.sandbox.open_relay()
-            await self._connect_automation(area, endpoint=endpoint)
-            self.touch()
-            self.starting = False
-            return
-        except windows.SandboxError as exc:
-            error = str(exc)
-        except TimeoutError:
-            error = "Tempo esgotado ao abrir o Edge. Confira o conector e o WebSocket da API."
-        except Exception as exc:
-            print(f"[PUBLICADOR] Falha na Área Restrita: {type(exc).__name__}", flush=True)
-        async with self.lock:
-            if self.startup_task is asyncio.current_task() and self.token:
-                token = self.token
-                await self.close()
-                self.startup_error = (token, error)
-
     async def start_login(self) -> str:
         await self.close()
-        if windows.enabled():
-            self.token = secrets.token_urlsafe(32)
-            self.sandbox = windows.EdgeSandbox()
-            self.starting = True
-            self.status_message = "Iniciando o Windows Sandbox no servidor…"
-            self.touch()
-            self.startup_task = asyncio.create_task(self._open_sandbox())
-            self.cleanup_task = asyncio.create_task(self._watch_idle(self.token))
-            return self.token
-
         missing = [name for name in ("Xvfb", "x11vnc") if shutil.which(name) is None]
         if missing:
             raise RuntimeError(
@@ -412,7 +361,7 @@ class BrowserSession:
                 "Xvfb", self.display, "-screen", "0", "1440x900x24",
                 "-nolisten", "tcp", "-ac",
             ],
-            env=windows.child_env(),
+            env=child_env(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -424,7 +373,7 @@ class BrowserSession:
                 "x11vnc", "-display", self.display, "-localhost", "-nopw",
                 "-forever", "-shared", "-rfbport", str(self.vnc_port), "-quiet",
             ],
-            env=windows.child_env(),
+            env=child_env(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -432,7 +381,7 @@ class BrowserSession:
         await self._wait_for_process(self.x11vnc)
         await self._wait_for_tcp(self.vnc_port)
 
-        browser_env = windows.child_env()
+        browser_env = child_env()
         browser_env["DISPLAY"] = self.display
         self.chromium_process = subprocess.Popen(
             self._build_chromium_command(
@@ -482,15 +431,6 @@ class BrowserSession:
         raise RuntimeError("O servidor de janela remota não iniciou.")
 
     async def refresh_authentication(self) -> bool:
-        if self.sandbox:
-            if self.starting or self.sandbox.done.is_set():
-                return False
-            if not self.page or self.page.is_closed() or not self.browser or not self.browser.is_connected():
-                return False
-            self.authenticated = self._is_authenticated_url(self.page.url)
-            if self.authenticated:
-                self.status_message = "Acesso conectado ao eCrie."
-            return self.authenticated
         if self.page and self.page.is_closed():
             self.page = None
             self.context = None
@@ -543,7 +483,7 @@ class BrowserSession:
 
 
 session = BrowserSession()
-last_login_attempt = 0.0
+last_login_attempt = -30.0
 team_password = TeamPassword()
 
 
@@ -1952,8 +1892,8 @@ async def _pesquisar_lista_licitacoes(
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "service": "publicador-editais", "sandbox": windows.enabled(),
-            "login": "windows" if windows.enabled() else "remote", "commit": DEPLOYED_COMMIT}
+    return {"status": "ok", "service": "publicador-editais", "sandbox": False,
+            "login": "remote", "commit": DEPLOYED_COMMIT}
 
 
 @app.post("/api/iniciar")
@@ -1961,24 +1901,23 @@ async def iniciar(origin: str | None = Header(default=None), x_publicador_acesso
     global last_login_attempt
     if origin != ALLOWED_ORIGIN:
         raise HTTPException(status_code=403, detail="Acesso permitido somente pela interface oficial do Publicador.")
-    if windows.enabled():
-        key = os.environ.get("PUBLICADOR_SANDBOX_KEY", "")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{24,256}", key):
-            raise HTTPException(status_code=503, detail="A chave da Área Restrita precisa ser configurada no servidor.")
-        access = x_publicador_acesso or ""
-        if not access:
-            raise HTTPException(status_code=401, detail="Informe a senha da equipe ou a chave do Publicador.")
-        if not secrets.compare_digest(key.encode(), access.encode()):
-            try:
-                valid = await team_password.verify(access)
-            except TooManyAttempts:
-                raise HTTPException(
-                    status_code=429,
-                    detail="Aguarde um minuto para tentar a senha novamente ou use a chave do Publicador.",
-                    headers={"Retry-After": "60"},
-                ) from None
-            if not valid:
-                raise HTTPException(status_code=401, detail="Senha ou chave do Publicador inválida.")
+    key = os.environ.get("PUBLICADOR_SANDBOX_KEY", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{24,256}", key):
+        raise HTTPException(status_code=503, detail="A chave do Publicador precisa ser configurada no servidor.")
+    access = x_publicador_acesso or ""
+    if not access:
+        raise HTTPException(status_code=401, detail="Informe a senha da equipe ou a chave do Publicador.")
+    if not secrets.compare_digest(key.encode(), access.encode()):
+        try:
+            valid = await team_password.verify(access)
+        except TooManyAttempts:
+            raise HTTPException(
+                status_code=429,
+                detail="Aguarde um minuto para tentar a senha novamente ou use a chave do Publicador.",
+                headers={"Retry-After": "60"},
+            ) from None
+        if not valid:
+            raise HTTPException(status_code=401, detail="Senha ou chave do Publicador inválida.")
     async with session.lock:
         now = time.monotonic()
         if session.token and now - session.last_activity <= SESSION_IDLE_SECONDS:
@@ -1991,7 +1930,7 @@ async def iniciar(origin: str | None = Header(default=None), x_publicador_acesso
             return {
                 "token": token,
                 "message": session.status_message,
-                "viewer": "sandbox" if session.sandbox else "remote",
+                "viewer": "remote",
             }
         except Exception as exc:
             await session.close()
@@ -2002,58 +1941,34 @@ async def iniciar(origin: str | None = Header(default=None), x_publicador_acesso
 @app.get("/api/status")
 async def status(x_publicador_token: str | None = Header(default=None)):
     async with session.lock:
-        if session.startup_error and secrets.compare_digest(
-            session.startup_error[0].encode(), (x_publicador_token or "").encode()
-        ):
-            message = session.startup_error[1]
-            session.startup_error = None
-            raise HTTPException(status_code=410, detail=message)
         if not session.authorized(x_publicador_token):
             raise HTTPException(status_code=401, detail="Sessão do Publicador inválida ou expirada.")
         if time.monotonic() - session.last_activity > SESSION_IDLE_SECONDS:
             await session.close()
             raise HTTPException(status_code=401, detail="Sessão encerrada por inatividade.")
         authenticated = await session.refresh_authentication()
-        if session.sandbox and not session.starting and not authenticated:
-            await session.close()
-            raise HTTPException(status_code=410, detail="A sessão do Edge foi encerrada ou expirou. Inicie outro acesso.")
         return {
             "authenticated": authenticated,
-            "starting": session.starting,
-            "waiting_for_login": session.waiting_for_login,
-            "show_viewer": False,
             "message": session.status_message,
             "licitacao_id": session.licitacao_id,
         }
-
-
-@app.websocket("/api/sandbox/edge")
-async def edge_agent(websocket: WebSocket):
-    sandbox = session.sandbox
-    if sandbox is None:
-        await windows.close_socket(websocket, code=1008)
-        return
-    await sandbox.accept(websocket)
-
-
-@app.websocket("/api/sandbox/login")
-async def edge_login(websocket: WebSocket):
-    # Do not expose the server login to a remote browser, including older clients.
-    await windows.close_socket(websocket, code=1008)
 
 
 @app.websocket("/api/remote/{token}")
 async def remote_view(websocket: WebSocket, token: str):
     origin = websocket.headers.get("origin")
     if origin != ALLOWED_ORIGIN or not session.authorized(token) or not session.vnc_port:
-        await windows.close_socket(websocket, code=1008)
+        await close_socket(websocket, code=1008)
         return
+    port = session.vnc_port
     await websocket.accept()
     session.touch()
     reader = None
     writer = None
     try:
-        reader, writer = await asyncio.open_connection("127.0.0.1", session.vnc_port)
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        if not session.authorized(token):
+            return
 
         async def browser_to_vnc():
             while True:
@@ -2092,7 +2007,7 @@ async def remote_view(websocket: WebSocket, token: str):
                 await writer.wait_closed()
             except Exception:
                 pass
-        await windows.close_socket(websocket)
+        await close_socket(websocket)
 
 
 @app.post("/api/analisar-pdf")

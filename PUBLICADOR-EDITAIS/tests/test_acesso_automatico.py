@@ -1,5 +1,3 @@
-import asyncio
-import os
 import shutil
 import subprocess
 import tempfile
@@ -10,30 +8,6 @@ from unittest.mock import AsyncMock, Mock, patch
 from playwright.async_api import async_playwright
 
 import main
-import publicador_sandbox as windows
-
-
-class ConnectorTests(unittest.IsolatedAsyncioTestCase):
-    async def test_connector_uses_private_stdin_and_fixed_task(self):
-        env = dict(PUBLICADOR_WINDOWS_HOST="win.test", PUBLICADOR_WINDOWS_USER="operador",
-                   PUBLICADOR_WINDOWS_PASSWORD="secret-test", PUBLICADOR_ECRIE_PASSWORD="portal-test")
-        proc = Mock(returncode=0, communicate=AsyncMock())
-        with patch.dict(os.environ, env), patch.object(windows, "interop_env",
-                side_effect=[windows.SandboxError(), {}]), patch.object(
-                asyncio, "create_subprocess_exec", return_value=proc) as run:
-            await windows.ensure_connector()
-        proc.communicate.assert_awaited_once_with(b"secret-test\n")
-        self.assertNotIn("secret-test", str(run.call_args))
-        self.assertNotIn("portal-test", str(run.call_args))
-        self.assertEqual(run.call_args.args[-1], "schtasks.exe /Run /TN PublicadorConector")
-        self.assertIn("StrictHostKeyChecking=yes", run.call_args.args)
-
-    async def test_existing_connector_is_reused(self):
-        with patch.dict(os.environ, PUBLICADOR_WINDOWS_HOST="win.test", PUBLICADOR_WINDOWS_USER="op",
-                        PUBLICADOR_WINDOWS_PASSWORD="test"), patch.object(windows, "interop_env",
-                        return_value={}), patch.object(asyncio, "create_subprocess_exec") as run:
-            await windows.ensure_connector()
-            run.assert_not_called()
 
 
 class ManualLoginTests(unittest.IsolatedAsyncioTestCase):

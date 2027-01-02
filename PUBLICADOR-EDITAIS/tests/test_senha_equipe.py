@@ -53,6 +53,7 @@ class SenhaEquipeTests(unittest.IsolatedAsyncioTestCase):
         await self.reject(self.header, 403, "https://other.test")
         await self.reject(self.header + "x")
         result = await main.iniciar(main.ALLOWED_ORIGIN, self.header)
+        self.assertEqual(result["viewer"], "remote")
         self.assertEqual(result["token"], "token-de-teste")
         self.assertNotIn(self.password, str(result))
         self.assertNotIn("k" * 32, str(result))
@@ -121,3 +122,19 @@ class SenhaEquipeTests(unittest.IsolatedAsyncioTestCase):
             await self.reject(self.header, 429)
             release.set()
             self.assertFalse(await first)
+
+    async def test_remote_requires_access_even_without_windows_and_preserves_owner(self):
+        with patch.dict(os.environ, PUBLICADOR_SANDBOX_URL=""):
+            await self.reject("")
+            await self.reject("incorreta")
+            result = await main.iniciar(main.ALLOWED_ORIGIN, "k" * 32)
+            self.assertEqual(result["viewer"], "remote")
+            self.session.token = result["token"]
+            with self.assertRaises(HTTPException) as raised:
+                await main.iniciar(main.ALLOWED_ORIGIN, "k" * 32)
+            self.assertEqual(raised.exception.status_code, 409)
+            self.session.start_login.assert_awaited_once()
+        info = await main.health()
+        self.assertFalse(info["sandbox"])
+        self.assertEqual(info["login"], "remote")
+        self.assertNotIn("PUBLICADOR_SANDBOX_KEY", main.child_env())

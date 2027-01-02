@@ -24,7 +24,7 @@ function getElementById(id) {
 }
 const requests = [];
 let authenticated = false;
-let poll;
+let poll, viewer;
 async function fetch(url, options) {
   const route = url.pathname.split("/").at(-1);
   requests.push(route);
@@ -32,9 +32,8 @@ async function fetch(url, options) {
   if (["status", "opcoes", "encerrar"].includes(route))
     assert.equal(options.headers.get("X-Publicador-Token"), "current");
   const responses = {
-    health: {sandbox:true, login:"windows"},
-    iniciar: {token:"current", viewer:"sandbox", message:"Iniciando"},
-    status: {authenticated, starting:!authenticated, waiting_for_login:!authenticated, message:"Entre no Edge do servidor"},
+    iniciar: {token:"current", viewer:"remote", message:"Iniciando"},
+    status: {authenticated, message:"Faça login no eCrie"},
     opcoes: {status:[{label:"Aberto", value:"1"}]},
     encerrar: {}
   };
@@ -44,25 +43,34 @@ async function fetch(url, options) {
 const scope = {
   window: { PUBLICADOR_CONFIG: {API_BASE_URL:"https://api.test/publicador-api"}, location:{}, addEventListener() {} },
   document: { getElementById }, fetch, console, Headers, URL, crypto:webcrypto,
-  RFB: class { constructor() { throw Error("Unexpected remote desktop"); } },
+  RFB: class {
+    constructor(screen, url) {
+      assert.equal(screen, getElementById("remote-screen"));
+      assert.equal(url, "wss://api.test/publicador-api/api/remote/current");
+      viewer = this;
+    }
+    addEventListener(type, handler) { this[type + "Handler"] = handler; }
+    disconnect() { this.closed = true; this.disconnectHandler(); }
+  },
   Option: class {}, setInterval(handler) { poll = handler; return 1; }, clearInterval() { poll = null; }
 };
 runInNewContext(source.replace('import RFB from "./vendor/novnc/core/rfb.js";', ""), scope);
 await new Promise(resolve => setImmediate(resolve));
 const el = getElementById;
 assert.equal(el("access-label").hidden, false);
-assert.match(el("login-instructions").textContent, /Edge no servidor Windows/);
+assert.match(html, /id="access-key" required/);
 el("access-key").value = "team";
 await el("login-form").submit({preventDefault() {}});
 assert.equal(el("access-key").value, "");
 assert.equal(el("pdf-file").disabled, true);
-assert.equal(el("remote-wrap").hidden, true);
-assert.match(el("login-button").textContent, /Aguardando login no servidor/);
-assert.equal(el("login-notice").textContent, "Entre no Edge do servidor");
-assert.deepEqual(requests, ["health", "iniciar", "status"]);
+assert.equal(el("remote-wrap").hidden, false);
+assert.equal(viewer.scaleViewport, true);
+assert.equal(el("login-notice").textContent, "Faça login no eCrie");
+assert.deepEqual(requests, ["iniciar", "status"]);
 authenticated = true;
 await poll();
 await poll();
+assert.equal(viewer.closed, true);
 assert.equal(el("login-form").hidden, true);
 assert.equal(el("remote-wrap").hidden, true);
 assert.equal(el("pdf-file").disabled, false);
@@ -73,4 +81,12 @@ assert.equal(poll, null);
 assert.equal(requests.at(-1), "encerrar");
 assert.equal(el("access-label").hidden, false);
 assert.equal(el("pdf-file").disabled, true);
-console.log("Login no Edge do servidor e liberação dos arquivos após autenticação validados.");
+authenticated = false;
+el("access-key").value = "team";
+await el("login-form").submit({preventDefault() {}});
+await viewer.disconnectHandler();
+assert.equal(requests.at(-1), "encerrar");
+assert.equal(el("login-form").hidden, false);
+assert.equal(el("remote-wrap").hidden, true);
+assert.match(el("login-notice").textContent, /conexão.*caiu/);
+console.log("Acesso noVNC, autenticação e desconexão validados.");
