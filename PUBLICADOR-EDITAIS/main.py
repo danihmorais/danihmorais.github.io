@@ -10,12 +10,12 @@ import secrets
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import time
 import unicodedata
-import urllib.request
-from contextlib import suppress
+from contextlib import closing, suppress
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -101,7 +101,6 @@ class BrowserSession:
         self.x11vnc: subprocess.Popen | None = None
         self.chromium_process: subprocess.Popen | None = None
         self.chromium_profile_dir: Path | None = None
-        self.cdp_port: int | None = None
         self.display: str | None = None
         self.vnc_port: int | None = None
         self.token: str | None = None
@@ -178,7 +177,6 @@ class BrowserSession:
         self.x11vnc = None
         self.chromium_process = None
         self.chromium_profile_dir = None
-        self.cdp_port = None
         self.display = None
         self.vnc_port = None
         self.status_message = "Sessão encerrada."
@@ -238,13 +236,10 @@ class BrowserSession:
     def _build_chromium_command(
         executable: str,
         profile_dir: Path,
-        cdp_port: int,
     ) -> list[str]:
         return [
             executable,
             f"--user-data-dir={profile_dir}",
-            "--remote-debugging-address=127.0.0.1",
-            f"--remote-debugging-port={cdp_port}",
             "--window-position=0,0",
             "--window-size=1440,900",
             "--no-first-run",
@@ -267,58 +262,59 @@ class BrowserSession:
         except (ValueError, AttributeError):
             return False
 
-    async def _read_cdp_targets(self) -> list[dict]:
-        if not self.cdp_port:
-            return []
-
-        def read_targets() -> list[dict]:
-            url = f"http://127.0.0.1:{self.cdp_port}/json/list"
-            with urllib.request.urlopen(url, timeout=1.5) as response:
-                payload = json.load(response)
-            return payload if isinstance(payload, list) else []
-
+    def _last_portal_visit(self) -> str | None:
+        if not self.chromium_profile_dir:
+            return None
+        history = self.chromium_profile_dir / "Default" / "History"
         try:
-            return await asyncio.to_thread(read_targets)
-        except (OSError, ValueError, TimeoutError):
-            return []
+            with closing(sqlite3.connect(history.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
+                rows = db.execute(
+                    "SELECT url FROM urls WHERE url LIKE '%ecrie.com.br%' ORDER BY last_visit_time DESC, id DESC"
+                )
+                for (url,) in rows:
+                    host = (urlparse(url).hostname or "").casefold()
+                    if host == "ecrie.com.br" or host.endswith(".ecrie.com.br"):
+                        return url if self._is_authenticated_url(url) else None
+        except (sqlite3.Error, ValueError):
+            return None
+        return None
+
+    def _debug_endpoint(self) -> str | None:
+        if not self.chromium_profile_dir:
+            return None
+        try:
+            lines = (self.chromium_profile_dir / "DevToolsActivePort").read_text("ascii").splitlines()
+            if len(lines) == 1:
+                lines.append("/devtools/browser")
+            port, path = lines
+        except (OSError, ValueError):
+            return None
+        if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+            return None
+        if not re.fullmatch(r"/devtools/browser(?:/[a-zA-Z0-9-]+)?", path):
+            return None
+        return f"ws://127.0.0.1:{int(port)}{path}"
 
     async def _wait_for_chromium(self) -> None:
         for _ in range(80):
             if not self.chromium_process or self.chromium_process.poll() is not None:
-                raise RuntimeError(
-                    "O Chromium do sistema encerrou antes de abrir a página do eCrie. "
-                    "Confira a instalação e os logs do serviço."
-                )
-            targets = await self._read_cdp_targets()
-            if any(
-                target.get("type") == "page"
-                and (
-                    (urlparse(target.get("url", "")).hostname or "").casefold() == "ecrie.com.br"
-                    or (urlparse(target.get("url", "")).hostname or "").casefold().endswith(".ecrie.com.br")
-                )
-                for target in targets
-            ):
+                raise RuntimeError("O navegador encerrou antes de abrir o eCrie.")
+            if self.chromium_profile_dir and (self.chromium_profile_dir / "Default").is_dir():
                 return
             await asyncio.sleep(0.25)
-        raise RuntimeError(
-            "O Chromium abriu, mas não disponibilizou a janela do eCrie pela interface local de depuração."
-        )
+        raise RuntimeError("O navegador não iniciou o perfil temporário.")
 
-    async def _connect_automation(self, authenticated_url: str, *, endpoint=None) -> None:
+    async def _connect_automation(self, authenticated_url: str, *, endpoint: str) -> None:
         if not self._is_authenticated_url(authenticated_url):
             raise RuntimeError("Aguardando o acesso autenticado ao eCrie.")
         if self.page and not self.page.is_closed():
             return
-        if not endpoint and not self.cdp_port:
-            raise RuntimeError("A porta local do Chromium não está disponível.")
-
         playwright = await async_playwright().start()
         try:
             browser = await playwright.chromium.connect_over_cdp(
-                endpoint or f"http://127.0.0.1:{self.cdp_port}",
-                timeout=15000,
+                endpoint,
+                timeout=25000,
             )
-            # Recheck after attaching. A redirect or logout can occur between observations.
             host = urlparse(authenticated_url).hostname
             pages = [p for ctx in browser.contexts for p in ctx.pages
                      if not p.is_closed() and self._is_authenticated_url(p.url)
@@ -350,9 +346,6 @@ class BrowserSession:
         chromium_executable = self._find_chromium()
         self.display = self._allocate_display()
         self.vnc_port = self._allocate_port()
-        self.cdp_port = self._allocate_port()
-        while self.cdp_port == self.vnc_port:
-            self.cdp_port = self._allocate_port()
         self.chromium_profile_dir = Path(tempfile.mkdtemp(prefix="publicador-ecrie-"))
         self.token = secrets.token_urlsafe(32)
 
@@ -387,7 +380,6 @@ class BrowserSession:
             self._build_chromium_command(
                 chromium_executable,
                 self.chromium_profile_dir,
-                self.cdp_port,
             ),
             env=browser_env,
             stdin=subprocess.DEVNULL,
@@ -445,31 +437,7 @@ class BrowserSession:
                 )
                 return False
 
-            targets = await self._read_cdp_targets()
-            authenticated_target = next(
-                (
-                    target for target in targets
-                    if target.get("type") == "page"
-                    and self._is_authenticated_url(target.get("url", ""))
-                ),
-                None,
-            )
-            if not authenticated_target:
-                self.authenticated = False
-                self.status_message = "Selecione São Paulo e São Francisco e faça o login no eCrie."
-                return False
-
-            try:
-                await self._connect_automation(authenticated_target["url"])
-            except Exception as exc:
-                self.authenticated = False
-                self.status_message = "O acesso foi realizado, mas não foi possível concluir a conexão. Tente novamente ou contate o suporte."
-                print(f"[PUBLICADOR] Falha ao conectar ao Chromium após login: {type(exc).__name__}", flush=True)
-                return False
-
-        if not self.page or self.page.is_closed():
             self.authenticated = False
-            self.status_message = "O acesso ao eCrie foi encerrado. Inicie uma nova sessão."
             return False
 
         self.authenticated = self._is_authenticated_url(self.page.url)
@@ -1947,11 +1915,43 @@ async def status(x_publicador_token: str | None = Header(default=None)):
             await session.close()
             raise HTTPException(status_code=401, detail="Sessão encerrada por inatividade.")
         authenticated = await session.refresh_authentication()
+        ready = bool(not session.page and session.chromium_process
+                     and session.chromium_process.poll() is None
+                     and await asyncio.to_thread(session._last_portal_visit))
         return {
+            "ready_to_connect": ready,
             "authenticated": authenticated,
             "message": session.status_message,
             "licitacao_id": session.licitacao_id,
         }
+
+
+@app.post("/api/conectar")
+async def conectar(origin: str | None = Header(default=None), x_publicador_token: str | None = Header(default=None)):
+    if origin != ALLOWED_ORIGIN:
+        raise HTTPException(status_code=403, detail="Origem inválida.")
+    async with session.lock:
+        if not session.authorized(x_publicador_token):
+            raise HTTPException(status_code=401, detail="Sessão inválida.")
+        if time.monotonic() - session.last_activity > SESSION_IDLE_SECONDS:
+            await session.close()
+            raise HTTPException(status_code=401, detail="Sessão encerrada por inatividade.")
+        if await session.refresh_authentication():
+            return {"authenticated": True}
+        if session.page or not session.chromium_process or session.chromium_process.poll() is not None:
+            raise HTTPException(status_code=409, detail="Encerre a sessão e inicie outro acesso.")
+        url = await asyncio.to_thread(session._last_portal_visit)
+        if not url:
+            raise HTTPException(status_code=409, detail="Conclua o login no eCrie e aguarde alguns segundos.")
+        endpoint = session._debug_endpoint()
+        if not endpoint:
+            raise HTTPException(status_code=409, detail="Ative a depuração no Chrome remoto e tente novamente.")
+        try:
+            await session._connect_automation(url, endpoint=endpoint)
+        except Exception as exc:
+            print(f"[PUBLICADOR] Falha na conexão autorizada: {type(exc).__name__}", flush=True)
+            raise HTTPException(status_code=502, detail="Confira a aba do eCrie e autorize a conexão no Chrome remoto. Tente novamente.") from None
+        return {"authenticated": await session.refresh_authentication()}
 
 
 @app.websocket("/api/remote/{token}")
