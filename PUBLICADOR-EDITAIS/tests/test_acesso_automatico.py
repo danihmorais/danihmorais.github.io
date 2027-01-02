@@ -45,6 +45,7 @@ class ManualLoginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_status_and_early_click_never_connect(self):
         session = self.prepare()
+        (session.chromium_profile_dir / "SingletonLock").symlink_to("host-123")
         await session._wait_for_chromium()
         with patch.object(main, "async_playwright") as pw, patch.object(session, "_debug_endpoint") as endpoint:
             for url in (main.LOGIN_URL, "https://ecrie.com.br.invalid/Sistema/Autenticado/"):

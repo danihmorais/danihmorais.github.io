@@ -474,7 +474,7 @@ As referências legais à dispensa de licitação não alteram a modalidade dest
         self.assertIn('api("/api/anexar"', script)
         self.assertIn("state.creationCompleted = true", script)
 
-    def test_system_chromium_starts_without_debugging_in_temporary_profile(self):
+    def test_system_chromium_starts_without_debugging_in_team_profile(self):
         profile = Path("/tmp/publicador-test-profile")
         command = BrowserSession._build_chromium_command(
             "/usr/bin/chromium",
