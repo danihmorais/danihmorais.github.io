@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import html
 import io
 import json
@@ -47,6 +48,8 @@ ALLOWED_ORIGIN = "https://danihmorais.github.io"
 MAX_PDF_BYTES = 40 * 1024 * 1024
 MAX_DOCX_BYTES = 40 * 1024 * 1024
 SESSION_IDLE_SECONDS = 30 * 60
+CHROME_PROFILE = Path.home() / ".local" / "state" / "publicador" / "chrome-ecrie"
+CHROME_EPOCH_US = 11644473600 * 1_000_000
 
 app = FastAPI(title="Publicador de Editais", docs_url=None, redoc_url=None)
 
@@ -101,6 +104,8 @@ class BrowserSession:
         self.x11vnc: subprocess.Popen | None = None
         self.chromium_process: subprocess.Popen | None = None
         self.chromium_profile_dir: Path | None = None
+        self.profile_fd: int | None = None
+        self.visit_start_us = 0
         self.display: str | None = None
         self.vnc_port: int | None = None
         self.token: str | None = None
@@ -166,8 +171,10 @@ class BrowserSession:
                 except subprocess.TimeoutExpired:
                     process.kill()
 
-        if self.chromium_profile_dir:
-            shutil.rmtree(self.chromium_profile_dir, ignore_errors=True)
+        if self.profile_fd is not None:
+            os.close(self.profile_fd)
+            self.profile_fd = None
+        self.visit_start_us = 0
 
         self.playwright = None
         self.browser = None
@@ -240,6 +247,7 @@ class BrowserSession:
         return [
             executable,
             f"--user-data-dir={profile_dir}",
+            "--profile-directory=Default",
             "--window-position=0,0",
             "--window-size=1440,900",
             "--no-first-run",
@@ -262,6 +270,44 @@ class BrowserSession:
         except (ValueError, AttributeError):
             return False
 
+    @staticmethod
+    def _reset_debugging(profile: Path) -> None:
+        state = profile / "Local State"
+        if state.is_symlink():
+            raise RuntimeError("Arquivo de estado do Chrome inválido.")
+        if state.exists():
+            data = json.loads(state.read_text(encoding="utf-8"))
+            debugging = data.get("devtools", {}).get("remote_debugging", {})
+            if debugging.get("user-enabled"):
+                debugging["user-enabled"] = False
+                with tempfile.NamedTemporaryFile(dir=profile, mode="w", encoding="utf-8", delete=False) as tmp:
+                    pending = Path(tmp.name)
+                    try:
+                        json.dump(data, tmp, ensure_ascii=False, separators=(",", ":"))
+                        tmp.flush()
+                        os.fsync(tmp.fileno())
+                        pending.replace(state)
+                    finally:
+                        pending.unlink(missing_ok=True)
+        (profile / "DevToolsActivePort").unlink(missing_ok=True)
+
+    def _acquire_profile(self) -> None:
+        CHROME_PROFILE.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(CHROME_PROFILE, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if os.fstat(fd).st_uid != os.geteuid():
+                raise RuntimeError("O perfil do Chrome pertence a outro usuário.")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.path.lexists(CHROME_PROFILE / "SingletonLock"):
+                raise BlockingIOError("O perfil já está aberto no Chrome.")
+            os.fchmod(fd, 0o700)
+            self._reset_debugging(CHROME_PROFILE)
+        except BaseException:
+            os.close(fd)
+            raise
+        self.profile_fd = fd
+        self.chromium_profile_dir = CHROME_PROFILE
+
     def _last_portal_visit(self) -> str | None:
         if not self.chromium_profile_dir:
             return None
@@ -269,7 +315,9 @@ class BrowserSession:
         try:
             with closing(sqlite3.connect(history.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
                 rows = db.execute(
-                    "SELECT url FROM urls WHERE url LIKE '%ecrie.com.br%' ORDER BY last_visit_time DESC, id DESC"
+                    "SELECT url FROM urls WHERE last_visit_time BETWEEN ? AND ? "
+                    "AND url LIKE '%ecrie.com.br%' ORDER BY last_visit_time DESC, id DESC",
+                    (self.visit_start_us, CHROME_EPOCH_US + time.time_ns() // 1000),
                 )
                 for (url,) in rows:
                     host = (urlparse(url).hostname or "").casefold()
@@ -299,10 +347,11 @@ class BrowserSession:
         for _ in range(80):
             if not self.chromium_process or self.chromium_process.poll() is not None:
                 raise RuntimeError("O navegador encerrou antes de abrir o eCrie.")
-            if self.chromium_profile_dir and (self.chromium_profile_dir / "Default").is_dir():
+            if (self.chromium_profile_dir and (self.chromium_profile_dir / "Default").is_dir()
+                    and (self.chromium_profile_dir / "SingletonLock").is_symlink()):
                 return
             await asyncio.sleep(0.25)
-        raise RuntimeError("O navegador não iniciou o perfil temporário.")
+        raise RuntimeError("O navegador não iniciou o perfil da equipe.")
 
     async def _connect_automation(self, authenticated_url: str, *, endpoint: str) -> None:
         if not self._is_authenticated_url(authenticated_url):
@@ -346,7 +395,7 @@ class BrowserSession:
         chromium_executable = self._find_chromium()
         self.display = self._allocate_display()
         self.vnc_port = self._allocate_port()
-        self.chromium_profile_dir = Path(tempfile.mkdtemp(prefix="publicador-ecrie-"))
+        self._acquire_profile()
         self.token = secrets.token_urlsafe(32)
 
         self.xvfb = subprocess.Popen(
@@ -376,6 +425,7 @@ class BrowserSession:
 
         browser_env = child_env()
         browser_env["DISPLAY"] = self.display
+        self.visit_start_us = CHROME_EPOCH_US + time.time_ns() // 1000
         self.chromium_process = subprocess.Popen(
             self._build_chromium_command(
                 chromium_executable,
@@ -388,7 +438,7 @@ class BrowserSession:
             start_new_session=True,
         )
         await self._wait_for_chromium()
-        self.status_message = "Selecione São Paulo e São Francisco e faça o login no eCrie."
+        self.status_message = "Use somente a conta da equipe. Se o eCrie solicitar, selecione São Paulo e São Francisco e faça login."
         self.authenticated = False
         self.licitacao_id = None
         self.creation_pending = False
@@ -1900,6 +1950,9 @@ async def iniciar(origin: str | None = Header(default=None), x_publicador_acesso
                 "message": session.status_message,
                 "viewer": "remote",
             }
+        except BlockingIOError:
+            await session.close()
+            raise HTTPException(status_code=409, detail="O perfil do Chrome está ocupado. Confira se há outra janela aberta no servidor.") from None
         except Exception as exc:
             await session.close()
             print(f"[PUBLICADOR] Falha ao iniciar: {type(exc).__name__}", flush=True)

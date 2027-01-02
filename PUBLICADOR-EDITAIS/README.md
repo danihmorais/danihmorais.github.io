@@ -39,6 +39,14 @@ As alterações valem para novos acessos, sem reiniciar a API ou interromper a s
 
 O Ubuntu guarda um verificador scrypt com salt aleatório em `~/.local/state/publicador/senha-equipe`, com permissão 600, fora do projeto. Evite registrar o cabeçalho `X-Publicador-Acesso` no proxy. Após cinco falhas em um minuto, a API limita novas verificações da senha para toda a equipe. A chave original permanece disponível, respeitando a ocupação da sessão e o intervalo de abertura.
 
+## Perfil compartilhado da equipe
+
+A API cria `~/.local/state/publicador/chrome-ecrie` com permissão 700 no primeiro acesso após a atualização. O caminho é relativo à conta Linux que executa o serviço. Mantenha a mesma conta e um diretório pessoal gravável e persistente. O perfil fica fora do repositório, separado do Chrome pessoal e do arquivo de senha da equipe. Os perfis temporários antigos não são importados. Não é preciso cadastrar a senha novamente.
+
+Cada acesso abre um novo processo do Chrome no noVNC com o mesmo perfil `Default`. **Encerrar sessão** fecha o navegador, encerra o acesso remoto e invalida o token do Publicador. As preferências, o histórico e os dados que o Chrome mantém em disco continuam disponíveis para o próximo operador, inclusive cookies persistentes. Quem tiver acesso ao Publicador poderá encontrar o eCrie já conectado. Use apenas a conta institucional compartilhada. Não entre em contas pessoais nem salve senhas no navegador. Para sair da conta do portal, use a opção de saída do próprio eCrie antes de encerrar o acesso remoto.
+
+A API bloqueia o uso simultâneo do diretório. Se o perfil aparecer ocupado, confira se existe outro acesso ou processo do Chrome usando esse diretório no Ubuntu. A API preserva o bloqueio do Chrome mesmo após uma interrupção inesperada. Não remova arquivos de bloqueio com o navegador em execução. Se precisar recomeçar com um perfil limpo, pare o serviço, confirme o encerramento do navegador e mova somente a pasta `chrome-ecrie` para um local privado antes de reiniciar. Preserve o diretório pai e o arquivo `senha-equipe`.
+
 ## Preparar o modo Ubuntu
 
 Instale os componentes gráficos:
@@ -68,7 +76,7 @@ Use o caminho real retornado pelo comando `command -v`. Instale as dependências
     python -m pip install -r PUBLICADOR-EDITAIS/requirements.txt
     sudo systemctl restart python-api.service
 
-Atualize juntos a página e a API. O Chrome inicia sem parâmetros de depuração, com perfil temporário novo. A API aguarda a criação do perfil. Durante o login, `GET /api/status` consulta em modo somente leitura a última visita ao eCrie em `Default/History` desse perfil. O histórico pode demorar alguns segundos para ser gravado. Se o navegador estiver com histórico desativado ou o banco estiver indisponível, o botão ficará oculto. Verifique as políticas do navegador e se o perfil usa a pasta Default.
+Atualize juntos a página e a API. Antes de iniciar o Chrome, a API desativa a preferência de depuração remota do acesso anterior em `Local State` e remove a referência antiga de `DevToolsActivePort`. O Chrome inicia sem parâmetros de depuração. A API aguarda o bloqueio do Chrome e o diretório Default. Durante o login, `GET /api/status` consulta em modo somente leitura a última visita ao eCrie registrada desde a abertura atual em `Default/History` desse perfil. O histórico pode demorar alguns segundos para ser gravado. Se o navegador estiver com histórico desativado ou o banco estiver indisponível, o botão ficará oculto. Verifique as políticas do navegador e se o perfil usa a pasta Default.
 
 O indicador `ready_to_connect` apenas libera as instruções. A URL não sai na resposta. Após o clique, `POST /api/conectar` valida origem, token, validade da sessão e última visita, lê `DevToolsActivePort` do mesmo perfil e solicita autorização pelo WebSocket local do Chrome. O Playwright confere a aba HTTPS aberta no mesmo host do eCrie e o caminho autenticado antes de liberar os documentos. Uma visita anterior sozinha não autoriza o cadastro. A confirmação do navegador é manual a cada sessão.
 
@@ -85,7 +93,7 @@ O backend principal libera CORS para `https://danihmorais.github.io`. O subapp u
 ## Fluxo de uso
 
 1. Abra o Publicador, informe a senha da equipe ou a chave e clique em **Acessar eCrie**.
-2. Na janela do noVNC, selecione **São Paulo** e **São Francisco**.
+2. Se a sessão do portal ainda estiver válida, abra a área autenticada e siga para o passo 5. Se o login for solicitado na janela do noVNC, selecione **São Paulo** e **São Francisco**.
 3. Informe usuário e senha diretamente na página do eCrie.
 4. Conclua a verificação do Cloudflare se solicitada e clique em **Acessar**.
 5. Após entrar em `/Sistema/Autenticado/`, aguarde as instruções acima da janela. Preserve a aba do eCrie. Abra outra aba **dentro do noVNC**, digite `chrome://inspect/#remote-debugging` e ative a depuração remota. Clique em **Conectar** no Publicador e permita a conexão solicitada pelo Chrome remoto em até 25 segundos. A visualização fecha após a validação. Se recusar ou expirar, confira a aba do eCrie e clique novamente. Não autorize solicitações inesperadas.
@@ -99,7 +107,7 @@ O cadastro e o anexo são operações separadas no eCrie. O sistema preserva o i
 ## Segurança e limitações
 
 - O vídeo e os comandos da janela remota passam pela API. Use somente servidores e proxies de confiança.
-- O perfil do navegador é exclusivo da sessão, criado em diretório temporário e removido ao encerrar a sessão.
+- O perfil do navegador é compartilhado pela equipe. A validade do login e as verificações a cada acesso dependem do portal.
 - O Chrome escolhe a porta CDP. A API conecta somente em `127.0.0.1`. Não publique essa porta. O Publicador não impede que um operador com controle do navegador altere as configurações manualmente antes do login.
 - Cookies HttpOnly permanecem sob controle do navegador remoto. O backend não os exporta nem os copia.
 - O usuário conclui o Turnstile no próprio navegador. A aprovação depende do Cloudflare e do portal.
@@ -124,4 +132,4 @@ node tests/check-novnc-login.mjs
 bash -n sandbox/configurar.sh
 ```
 
-No servidor, confira que uma senha inválida não abre o navegador. Com a senha correta, verifique vídeo, teclado e mouse, tente abrir outra sessão e confirme que ela é recusada. Antes do login, confirme que o processo não recebeu parâmetros de depuração e que o botão Conectar está oculto. Após o login, habilite a depuração, recuse o primeiro pedido e confira que o noVNC continua aberto e os documentos bloqueados. Repita e permita a conexão. Confira se a janela fecha e os campos de documentos são liberados. Encerre sem publicar e repita com a chave original após o intervalo de 30 segundos.
+No servidor, confira que uma senha inválida não abre o navegador. Com a senha correta, verifique vídeo, teclado e mouse, tente abrir outra sessão e confirme que ela é recusada. Antes do login, confirme que o processo não recebeu parâmetros de depuração e que o botão Conectar está oculto. Após o login, habilite a depuração, recuse o primeiro pedido e confira que o noVNC continua aberto e os documentos bloqueados. Repita e permita a conexão. Confira se a janela fecha e os campos de documentos são liberados. Crie um favorito de teste antes de conectar. Encerre sem publicar e repita com a chave original após o intervalo de 30 segundos. Confirme que o favorito continua disponível e a depuração começa desativada. Se o portal pedir login, confira que o histórico antigo não libera Conectar. Exclua o favorito ao final.
